@@ -1,0 +1,51 @@
+## distribution/fleet_updater.src -- Differential HTTP Range 206 fleet updater
+## bounds, constant-time chunk verification, and fail-closed apply guard.
+use core/crypto/ct_primitives
+use std/json
+
+fn lc_upd_range_valid(offset: int, chunk_len: int, total_size: int) -> int
+  requires offset >= 0 and chunk_len >= 0 and total_size >= 0
+  requires offset <= 1000000000 and chunk_len <= 100000000 and total_size <= 1000000000
+  ensures result == 0 or (chunk_len >= 1 and offset + chunk_len <= total_size)
+= if chunk_len >= 1 and offset + chunk_len <= total_size then 1 else 0
+
+law lc_upd_zero_chunk_invalid(o: int, t: int) =
+  if o >= 0 and t >= 0 and o <= 1000000000 and t <= 1000000000 then
+    lc_upd_range_valid(o, 0, t) == 0
+  else 1 == 1
+
+fn lc_upd_range_header(offset: int, chunk_len: int) -> str =
+    if offset < 0 or chunk_len <= 0 then
+        ""
+    else
+        "bytes=" + str(offset) + "-" + str(offset + chunk_len - 1)
+
+fn lc_upd_verify_chunk(chunk_bytes: str, expected_sha256: str) -> int =
+    if count(expected_sha256) != 64 then
+        0
+    else
+        lc_crypto_ct_eq(lc_crypto_sha256_hex(chunk_bytes), expected_sha256)
+
+fn lc_upd_can_apply(sig_ok: int, chunks_ok: int, backup_ok: int) -> int
+  requires sig_ok == 0 or sig_ok == 1
+  requires chunks_ok == 0 or chunks_ok == 1
+  requires backup_ok == 0 or backup_ok == 1
+  ensures result == 0 or (sig_ok == 1 and chunks_ok == 1 and backup_ok == 1)
+= if sig_ok == 1 and chunks_ok == 1 and backup_ok == 1 then 1 else 0
+
+law lc_upd_unsigned_never_applies(c: int, b: int) =
+  if (c == 0 or c == 1) and (b == 0 or b == 1) then
+    lc_upd_can_apply(0, c, b) == 0
+  else 1 == 1
+
+law lc_upd_no_backup_never_applies(s: int, c: int) =
+  if (s == 0 or s == 1) and (c == 0 or c == 1) then
+    lc_upd_can_apply(s, c, 0) == 0
+  else 1 == 1
+
+## --- Tests ---
+
+fn test_lc_upd_range_chunk_and_apply() =
+    let data = "block-payload-206" in
+    let h = lc_crypto_sha256_hex(data) in
+    lc_upd_range_valid(0, 1024, 4096) == 1 and lc_upd_range_valid(4000, 1024, 4096) == 0 and lc_upd_range_header(100, 50) == "bytes=100-149" and lc_upd_verify_chunk(data, h) == 1 and lc_upd_verify_chunk(data + "x", h) == 0 and lc_upd_can_apply(1, 1, 1) == 1 and lc_upd_can_apply(0, 1, 1) == 0 and lc_upd_can_apply(1, 0, 1) == 0 and lc_upd_can_apply(1, 1, 0) == 0

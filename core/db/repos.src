@@ -1,0 +1,111 @@
+## core/db/repos.src -- Real parameterized SQLite CRUD repositories over
+## native OS SQLite (System32\winsqlite3.dll via std/sqlite + schema_v178).
+use std/sqlite
+use core/db/schema_v178
+use std/json
+
+priv fn lc_repo_first_int(q) -> int = if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+fn lc_repo_workspace_upsert(db, id: str, name: str, root_path: str, profile: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO workspaces (id, name, root_path, sandbox_profile, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [id, name, root_path, profile]) in
+  r.ok
+
+fn lc_repo_workspace_count(db) -> int = lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM workspaces;", Nil))
+
+fn lc_repo_session_create(db, id: str, title: str, workspace_id: str, model: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO sessions (id, title, workspace_id, model, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'active', datetime('now'), datetime('now'));", [id, title, workspace_id, model]) in
+  r.ok
+
+fn lc_repo_message_append(db, id: str, session_id: str, role: str, content: str, tin: int, tout: int) -> int =
+  let r = sqlite_query(db, "INSERT INTO messages (id, session_id, role, content, tokens_in, tokens_out, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [id, session_id, role, content, str(tin), str(tout)]) in
+  r.ok
+
+fn lc_repo_session_msg_count(db, session_id: str) -> int =
+  lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [session_id]))
+
+fn lc_repo_agent_upsert(db, id: str, name: str, role: str, model: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO agents (id, name, role, model, enabled, config_json, updated_at) VALUES (?1, ?2, ?3, ?4, 1, '{}', datetime('now'));", [id, name, role, model]) in
+  r.ok
+
+fn lc_repo_agent_count(db) -> int = lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM agents;", Nil))
+
+fn lc_repo_mcp_upsert(db, id: str, name: str, cmd: str, desc: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO mcp_servers (id, name, command, description, enabled, updated_at) VALUES (?1, ?2, ?3, ?4, 1, datetime('now'));", [id, name, cmd, desc]) in
+  r.ok
+
+fn lc_repo_mcp_count(db) -> int = lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM mcp_servers;", Nil))
+
+fn lc_repo_kanban_board_create(db, id: str, workspace_id: str, name: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO kanban_boards (id, workspace_id, name, created_at) VALUES (?1, ?2, ?3, datetime('now'));", [id, workspace_id, name]) in
+  r.ok
+
+fn lc_repo_kanban_board_count(db) -> int = lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM kanban_boards;", Nil))
+
+fn lc_repo_kanban_card_upsert(db, id: str, board_id: str, title: str, col_name: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO kanban_cards (id, board_id, title, col_name, position, updated_at) VALUES (?1, ?2, ?3, ?4, 0, datetime('now'));", [id, board_id, title, col_name]) in
+  r.ok
+
+fn lc_repo_kanban_card_move(db, card_id: str, new_col: str) -> int =
+  let r = sqlite_query(db, "UPDATE kanban_cards SET col_name = ?1, updated_at = datetime('now') WHERE id = ?2;", [new_col, card_id]) in
+  if r.ok == 1 and sqlite_changes(db) > 0 then 1 else 0
+
+fn lc_repo_kanban_card_count(db, board_id: str) -> int =
+  lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM kanban_cards WHERE board_id = ?1;", [board_id]))
+
+fn lc_repo_spend_record(db, id: str, provider: str, model: str, session_id: str, cost_micro: int, tin: int, tout: int) -> int =
+  let r = sqlite_query(db, "INSERT INTO ai_spend_ledger (id, provider, model, session_id, cost_micro_usd, tokens_in, tokens_out, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'));", [id, provider, model, session_id, str(cost_micro), str(tin), str(tout)]) in
+  r.ok
+
+fn lc_repo_spend_total_micro(db) -> int = lc_repo_first_int(sqlite_query(db, "SELECT COALESCE(SUM(cost_micro_usd), 0) FROM ai_spend_ledger;", Nil))
+
+fn lc_repo_audit_append(db, category: str, action: str, actor: str, detail: str) -> int =
+  let r = sqlite_query(db, "INSERT INTO audit_log (category, action, actor, detail, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [category, action, actor, detail]) in
+  r.ok
+
+fn lc_repo_audit_count(db) -> int = lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM audit_log;", Nil))
+
+fn lc_repo_memory_insert(db, id: str, scope_v: str, scope_id: str, tier: str, content: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO semantic_memories (id, scope, scope_id, tier, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'));", [id, scope_v, scope_id, tier, content]) in
+  r.ok
+
+fn lc_repo_memory_count_scoped(db, scope_v: str, scope_id: str) -> int =
+  lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM semantic_memories WHERE scope = ?1 AND scope_id = ?2;", [scope_v, scope_id]))
+
+fn lc_repo_receipt_insert(db, id: str, run_id: str, prev_hash: str, payload_hash: str, sig: str, kid: str) -> int =
+  let r = sqlite_query(db, "INSERT INTO flight_receipts (id, run_id, prev_hash, payload_hash, ed25519_sig, signer_kid, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [id, run_id, prev_hash, payload_hash, sig, kid]) in
+  r.ok
+
+fn lc_repo_receipt_count(db, run_id: str) -> int =
+  lc_repo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM flight_receipts WHERE run_id = ?1;", [run_id]))
+
+## --- Tests ---
+
+fn test_lc_repo_full_sqlite_crud_roundtrip() =
+    let o = lc_db_open(":memory:") in
+    if o.ok != 1 then
+        false
+    else
+        let db = o.db in
+        let s = lc_db_apply_schema(db) in
+        let w_ok = lc_repo_workspace_upsert(db, "ws-1", "LUMECLAW", "C:/work/lumeclaw", "isolated-worktree") in
+        let se_ok = lc_repo_session_create(db, "s-1", "Boot", "ws-1", "claude-sonnet") in
+        let m1_ok = lc_repo_message_append(db, "m-1", "s-1", "user", "hi", 5, 0) in
+        let m2_ok = lc_repo_message_append(db, "m-2", "s-1", "assistant", "hello", 5, 10) in
+        let a_ok = lc_repo_agent_upsert(db, "ag-1", "Coder", "engineer", "codex") in
+        let mcp_ok = lc_repo_mcp_upsert(db, "mcp-1", "lumeclaw-kanban", "lumeclaw", "Kanban board MCP") in
+        let kb_ok = lc_repo_kanban_board_create(db, "b-1", "ws-1", "Main") in
+        let kc_ok = lc_repo_kanban_card_upsert(db, "c-1", "b-1", "Ship v0.1", "todo") in
+        let km_ok = lc_repo_kanban_card_move(db, "c-1", "in-progress") in
+        let sp1 = lc_repo_spend_record(db, "sp-1", "claude", "claude-sonnet", "s-1", 2500, 100, 50) in
+        let sp2 = lc_repo_spend_record(db, "sp-2", "codex", "gpt-5", "s-1", 7500, 200, 100) in
+        let au = lc_repo_audit_append(db, "boot", "init", "system", "ok") in
+        let mem1 = lc_repo_memory_insert(db, "mem-1", "workspace", "ws-1", "L2", "alpha") in
+        let mem2 = lc_repo_memory_insert(db, "mem-2", "workspace", "ws-2", "L2", "beta") in
+        let rc = lc_repo_receipt_insert(db, "rc-1", "run-1", "0000", "abcd", "sig", "kid1") in
+        let ok_all = s.ok == 1 and w_ok == 1 and lc_repo_workspace_count(db) == 1 and se_ok == 1 and m1_ok == 1 and m2_ok == 1 and lc_repo_session_msg_count(db, "s-1") == 2 and a_ok == 1 and lc_repo_agent_count(db) == 1 and mcp_ok == 1 and lc_repo_mcp_count(db) == 1 and kb_ok == 1 and lc_repo_kanban_board_count(db) == 1 and kc_ok == 1 and km_ok == 1 and lc_repo_kanban_card_count(db, "b-1") == 1 and sp1 == 1 and sp2 == 1 and lc_repo_spend_total_micro(db) == 10000 and au == 1 and lc_repo_audit_count(db) == 1 and mem1 == 1 and mem2 == 1 and lc_repo_memory_count_scoped(db, "workspace", "ws-1") == 1 and rc == 1 and lc_repo_receipt_count(db, "run-1") == 1 in
+        let cl = sqlite_close(db) in
+        ok_all and cl == 1

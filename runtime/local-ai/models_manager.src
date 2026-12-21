@@ -1,0 +1,51 @@
+## runtime/local-ai/models_manager.src -- Local sovereign model catalog and
+## constant-time SHA-256 integrity verifier prior to activation.
+use core/crypto/ct_primitives
+use std/json
+
+fn lc_mm_catalog_count() -> int = 4
+
+fn lc_mm_lookup(model_id: str) =
+    if model_id == "whisper-small" then
+        {ok: 1, id: model_id, kind: "stt", approx_mb: 466}
+    else if model_id == "piper-pt-br" then
+        {ok: 1, id: model_id, kind: "tts", approx_mb: 63}
+    else if model_id == "qwen2.5-coder:7b" then
+        {ok: 1, id: model_id, kind: "llm", approx_mb: 4700}
+    else if model_id == "nomic-embed-text" then
+        {ok: 1, id: model_id, kind: "embed", approx_mb: 274}
+    else
+        {ok: 0, id: "", kind: "", approx_mb: 0}
+
+fn lc_mm_verify_bytes(raw: str, expected_sha256: str) -> int =
+    if count(expected_sha256) != 64 then
+        0
+    else
+        lc_crypto_ct_eq(lc_crypto_sha256_hex(raw), expected_sha256)
+
+fn lc_mm_verify_file(path: str, expected_sha256: str) =
+    if count(path) == 0 or fs_path_exists(path) != 1 then
+        {ok: 0, sha256: "", err: "model file not found"}
+    else if count(expected_sha256) != 64 then
+        {ok: 0, sha256: "", err: "invalid expected sha256 length"}
+    else
+        let raw = fs_read_file(path) in
+        let actual = lc_crypto_sha256_hex(raw) in
+        if lc_crypto_ct_eq(actual, expected_sha256) == 1 then
+            {ok: 1, sha256: actual, err: ""}
+        else
+            {ok: 0, sha256: actual, err: "model sha256 mismatch"}
+
+priv fn lc_mm_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_mm_catalog_and_sha256_gate() =
+    let p = lc_mm_tmp_dir() + "/lumeclaw_model_probe_" + str(os_getpid()) + ".bin" in
+    let blob = "sovereign-model-weights-sample" in
+    let want = lc_crypto_sha256_hex(blob) in
+    let w = fs_write_sync(p, blob) in
+    let ok_f = lc_mm_verify_file(p, want) in
+    let bad_f = lc_mm_verify_file(p, "0" + slice(want, 1, 64)) in
+    let z = fs_remove(p) in
+    lc_mm_catalog_count() == 4 and (lc_mm_lookup("whisper-small")).ok == 1 and (lc_mm_lookup("piper-pt-br")).ok == 1 and (lc_mm_lookup("missing-model")).ok == 0 and lc_mm_verify_bytes(blob, want) == 1 and lc_mm_verify_bytes(blob + "!", want) == 0 and w == 1 and ok_f.ok == 1 and bad_f.ok == 0

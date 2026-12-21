@@ -53,6 +53,7 @@
 12. **Cross-directory `use` syntax:** use bare module paths without quotes (`use core/security/sandbox_policy` passes `lume check`, exit `0`); quoted `use "..."` fails with `module not found` (exit `3`).
 13. **Avoid `[W0001]` in redaction tests:** construct synthetic secret-shaped test strings dynamically (`"sk" + "_live_" + "..."`) so the compiler secret lint stays clean.
 14. **Brace escaping `[W0006]` in split string literals:** in Lume strings, `}}` writes ONE `}` even when no `{` opened inside that literal (e.g., when concatenating JSON around a variable). Prefer `json_write(jv_obj(...))` instead of manual JSON string concatenation.
+15. **Stdlib collision (`std/sh` + `std/http`):** in Lume `1.2.0` (`36922f4e`), importing both `use std/sh` and `use std/http` fails with `[T1001]`/`[T1002]` because both define a constructor named `Failed` with different arities (`3` vs `2`). Workaround: use `std/hostio` (`hio_resolve`) + builtin `os_run_capture_limit` alongside `std/http` until the compiler namespaces constructors per module.
 
 ---
 

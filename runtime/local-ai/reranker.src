@@ -1,0 +1,27 @@
+## runtime/local-ai/reranker.src -- Zero-Cohere hybrid PT-BR FTS + local
+## embedding reranker with QF_LIA bounded blending contract.
+use core/db/fts_index
+use runtime/local-ai/embeddings
+
+fn lc_rr_blend_score(lex_score: int, vec_score: int) -> int
+  requires lex_score >= 0 and lex_score <= 1000
+  requires vec_score >= 0 and vec_score <= 1000
+  ensures result >= 0 and result <= 1000
+= (lex_score * 6 + vec_score * 4) / 10
+
+law lc_rr_zero_zero() = lc_rr_blend_score(0, 0) == 0
+law lc_rr_max_max() = lc_rr_blend_score(1000, 1000) == 1000
+
+fn lc_rr_score_doc(query: str, doc: str) -> int =
+    let ls = lc_fts_bm25_score(query, doc) in
+    let vs = lc_emb_similarity(lc_fts_fold_ptbr(query), lc_fts_fold_ptbr(doc)) in
+    let ls_c = if ls < 0 then 0 else if ls > 1000 then 1000 else ls in
+    let vs_c = if vs < 0 then 0 else if vs > 1000 then 1000 else vs in
+    lc_rr_blend_score(ls_c, vs_c)
+
+## --- Tests ---
+
+fn test_lc_rr_ptbr_hybrid_ranking() =
+    let s_good = lc_rr_score_doc("autenticacao cofre", "Autenticação segura no cofre local") in
+    let s_bad = lc_rr_score_doc("autenticacao cofre", "Previsão do tempo amanhã") in
+    s_good > s_bad and s_good >= 500

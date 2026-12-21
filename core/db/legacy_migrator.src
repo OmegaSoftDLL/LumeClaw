@@ -1,0 +1,65 @@
+## core/db/legacy_migrator.src -- Safe read-only migrator from OmegaClaw SQLite
+## databases into LUMECLAW v178 schema. Strictly SKIPS auth, licensing, and secrets.
+use std/sqlite
+use core/db/schema_v178
+use core/db/omegaclaw_importer
+use core/db/repos
+
+priv fn lc_mig_has_table(db, table_name: str) -> int =
+  let q = sqlite_query(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?1;", [table_name]) in
+  if q.ok != 1 then 0
+  else
+    match q.rows
+      Nil => 0
+      Cons(row, rest) =>
+        match row
+          Nil => 0
+          Cons(cell, more) => if toint(cell) > 0 then 1 else 0
+
+priv fn lc_mig_copy_ws_rows(dst_db, rows, copied: int) -> int = match rows
+    Nil             => copied
+    Cons(row, rest) => match row
+        Cons(id, Cons(name, Cons(root_path, more))) => let ok = lc_repo_workspace_upsert(dst_db, id, name, root_path, "isolated-worktree") in
+            lc_mig_copy_ws_rows(dst_db, rest, copied + ok)
+        Nil                                         => lc_mig_copy_ws_rows(dst_db, rest, copied)
+        Cons(a, b)                                  => lc_mig_copy_ws_rows(dst_db, rest, copied)
+
+priv fn lc_mig_copy_agent_rows(dst_db, rows, copied: int) -> int = match rows
+    Nil             => copied
+    Cons(row, rest) => match row
+        Cons(id, Cons(name, Cons(role, more))) => let ok = lc_repo_agent_upsert(dst_db, id, name, role, "") in
+            lc_mig_copy_agent_rows(dst_db, rest, copied + ok)
+        Nil                                    => lc_mig_copy_agent_rows(dst_db, rest, copied)
+        Cons(a, b)                             => lc_mig_copy_agent_rows(dst_db, rest, copied)
+
+fn lc_mig_migrate_readonly(source_db_path: str, target_db_path: str) =
+    let src_o = lc_imp_open_ro(source_db_path) in
+    if src_o.ok != 1 then
+        {ok: 0, workspaces_copied: 0, agents_copied: 0, err: src_o.err}
+    else
+        let dst_o = lc_db_open(target_db_path) in
+        if dst_o.ok != 1 then
+            let c = sqlite_close(src_o.db) in
+            {ok: 0, workspaces_copied: 0, agents_copied: 0, err: dst_o.err}
+        else
+            let sch = lc_db_apply_schema(dst_o.db) in
+            if sch.ok != 1 then
+                let c1 = sqlite_close(src_o.db) in
+                let c2 = sqlite_close(dst_o.db) in
+                {ok: 0, workspaces_copied: 0, agents_copied: 0, err: sch.err}
+            else
+                let ws_n = if lc_mig_has_table(src_o.db, "workspaces") == 1 then let q = sqlite_query(src_o.db, "SELECT id, name, root_path FROM workspaces;", Nil) in if q.ok == 1 then lc_mig_copy_ws_rows(dst_o.db, q.rows, 0) else 0 else 0 in
+                let ag_n = if lc_mig_has_table(src_o.db, "agents") == 1 then let q = sqlite_query(src_o.db, "SELECT id, name, role FROM agents;", Nil) in if q.ok == 1 then lc_mig_copy_agent_rows(dst_o.db, q.rows, 0) else 0 else 0 in
+                let c1 = sqlite_close(src_o.db) in
+                let c2 = sqlite_close(dst_o.db) in
+                {ok: if c1 == 1 and c2 == 1 then 1 else 0, workspaces_copied: ws_n, agents_copied: ag_n, err: ""}
+
+priv fn lc_mig_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_mig_skips_auth_and_preserves_source() = let pid_s = str(os_getpid()) in let src_p = lc_mig_tmp_dir() + "/lumeclaw_mig_src_" + pid_s + ".db" in let dst_p = lc_mig_tmp_dir() + "/lumeclaw_mig_dst_" + pid_s + ".db" in let w = lc_db_open(src_p) in if w.ok != 1 then false else let ddl = sqlite_exec(w.db, "CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT, root_path TEXT); CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT, role TEXT); CREATE TABLE auth (id INTEGER PRIMARY KEY, password_hash TEXT); INSERT INTO workspaces VALUES ('w1', 'Demo', 'C:/demo'); INSERT INTO agents VALUES ('a1', 'Coder', 'engineer'); INSERT INTO auth VALUES (1, 'must-never-migrate');") in let cw = sqlite_close(w.db) in let mr = lc_mig_migrate_readonly(src_p, dst_p) in let dst_chk = lc_db_open(dst_p) in let auth_q = sqlite_query(dst_chk.db, "SELECT COUNT(*) FROM auth;", Nil) in let ws_cnt = lc_repo_workspace_count(dst_chk.db) in let ag_cnt = lc_repo_agent_count(dst_chk.db) in let cd = sqlite_close(dst_chk.db) in let auth_n = match auth_q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell) in let z1 = fs_remove(src_p) in let z2 = fs_remove(src_p + "-wal") in let z3 = fs_remove(src_p + "-shm") in let z4 = fs_remove(dst_p) in let z5 = fs_remove(dst_p + "-wal") in let z6 = fs_remove(dst_p + "-shm") in ddl.ok == 1 and cw == 1 and mr.ok == 1 and mr.workspaces_copied == 1 and mr.agents_copied == 1 and ws_cnt == 1 and ag_cnt == 1 and auth_n == 0 and cd == 1

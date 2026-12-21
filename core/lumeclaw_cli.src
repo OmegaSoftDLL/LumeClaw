@@ -1,0 +1,86 @@
+## core/lumeclaw_cli.src -- Native headless LUMECLAW CLI executable.
+## Commands: --version, --health, --discover-clis, --init-db <path>, --inspect-legacy <path>.
+use std/json
+use std/sqlite
+use core/db/schema_v178
+use core/db/repos
+use core/db/omegaclaw_importer
+use runtime/providers/live_drivers
+
+fn lc_cli_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("mode", jv_str("headless-cli")),
+    jv_field("lume_edition", jv_str("2026")),
+    jv_field("schema_target", jv_int(lc_db_schema_target())),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_cli_health_json() -> str =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("status", jv_str("error")), jv_field("err", jv_str(o.err))]))
+  else
+    let sv_dll = sqlite_version(o.db) in
+    let sch = lc_db_apply_schema(o.db) in
+    let tc = lc_db_table_count(o.db) in
+    let sv = lc_db_current_version(o.db) in
+    let au = lc_repo_audit_append(o.db, "cli", "health", "lumeclaw-cli", "ok") in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("status", jv_str(if sch.ok == 1 and au == 1 and cl == 1 then "ok" else "error")),
+      jv_field("sqlite_version", jv_str(sv_dll)),
+      jv_field("schema_version", jv_int(sv)),
+      jv_field("table_count", jv_int(tc)),
+      jv_field("platform", jv_str(os_platform()))
+    ]))
+
+fn lc_cli_init_db_json(db_path: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let au = lc_repo_audit_append(o.db, "cli", "init-db", "lumeclaw-cli", db_path) in
+    let tc = lc_db_table_count(o.db) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and au == 1 and cl == 1)),
+      jv_field("path", jv_str(db_path)),
+      jv_field("schema_version", jv_int(lc_db_schema_target())),
+      jv_field("table_count", jv_int(tc))
+    ]))
+
+fn lc_cli_inspect_legacy_json(db_path: str) -> str =
+  let r = lc_imp_inspect(db_path) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(r.ok == 1)),
+    jv_field("read_only", jv_bool(true)),
+    jv_field("schema_version", jv_int(r.schema_version)),
+    jv_field("table_count", jv_int(r.table_count)),
+    jv_field("err", jv_str(r.err))
+  ]))
+
+fn lc_cli_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_cli_health_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_cli_version_json()
+    else if cmd == "--health" then lc_cli_health_json()
+    else if cmd == "--discover-clis" then lc_drv_discover_clis_json()
+    else if cmd == "--init-db" and argc >= 3 then lc_cli_init_db_json(os_arg_at(2))
+    else if cmd == "--inspect-legacy" and argc >= 3 then lc_cli_inspect_legacy_json(os_arg_at(2))
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_cli_version_and_health() =
+    let v = lc_cli_version_json() in
+    let h = lc_cli_health_json() in
+    let pv = json_parse(v) in
+    let ph = json_parse(h) in
+    pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and ph.ok and json_str(json_get(ph.value, "status")) == "ok" and json_int(json_get(ph.value, "schema_version")) == 178
+
+print lc_cli_dispatch()

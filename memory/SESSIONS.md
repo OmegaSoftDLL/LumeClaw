@@ -53,3 +53,10 @@
     - Built `protocols/sync/{sync_allowlist,sync_crypto}.src`, `protocols/channels/{web_companion,browser_agent}.src`, `protocols/a2a/{a2a_tasks,tailscale_mesh}.src`, `intelligence/cognitive-os/{eval_lab,war_room,darwin_godel,worktree_race,auto_calibration}.src`, and `verification/phase7_8_domain_gate.src`.
     - Verified `lume verify --jobs=2`: **`12 passed, 0 failed`** (`1m01s`), `lume run verification/phase7_8_domain_gate.src` exit `0`, `lume audit unsafe`: **`11/11` zero unsafe lines**, `CRLF_COUNT=0`.
     - **Status:** **`72/72` `.src` files** verified — **all pure-Lume domain engines complete!** Final batch uncommitted pending approval.
+12. **Phase 7/8 Domain Batch Committed (`cc6d493`) & Complete Zero-Rework Backend Wave + Native CLI (`86/86`!):**
+    - Ricardo Bueno instructed finishing everything doable with zero rework (`"ok siga sua sugestao a te acabar tudo"`).
+    - Committed `cc6d493` (`16 files changed, 575 insertions(+), 19 deletions(-)`).
+    - Built & verified 14 new files: `core/db/{repos,fts_index,legacy_migrator}.src`, `runtime/providers/live_drivers.src`, `runtime/local-ai/{embeddings,reranker,models_manager}.src`, `mcp-servers/sqlite_backed_servers.src`, `intelligence/code-intel/archmap_engine.src`, `distribution/{release_signer,fleet_updater,deploy_check}.src`, `core/lumeclaw_cli.src`, `verification/phase_backend_complete_gate.src`.
+    - Fixed `scope` reserved word (`[P0002]`), exact squared-norm cosine scaling in `embeddings.src`, and documented/worked around Lume `1.2.0` `std/sh` + `std/http` `Failed` constructor clash (via `std/hostio` + `os_run_capture_limit`).
+    - Compiled & live-tested native **`build/lumeclaw-cli.exe` (`700,928` B)** against real `winsqlite3.dll` `3.53.4` and installed CLIs (`git`, `codex`, `agy`, `kimi`, `grok`, `ollama`).
+    - **Status:** **`86/86` `.src` files** verified, `CRLF_COUNT=0`, `0` new unsafe lines; final backend wave uncommitted pending approval.

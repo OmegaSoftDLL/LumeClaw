@@ -1,0 +1,79 @@
+## runtime/local-ai/embeddings.src -- Deterministic offline lume-local-hash-v1
+## 16-bucket integer feature embeddings & cosine-proxy similarity (zero floats).
+use std/text
+
+fn lc_emb_dims() -> int = 16
+
+priv fn lc_emb_fold_char(c: int) -> int = if c >= 65 and c <= 90 then c + 32 else c
+
+priv fn lc_emb_fnv_word(s: str, i: int, h: int) -> int =
+    if i >= count(s) then
+        h
+    else
+        let c = lc_emb_fold_char(ord_at(s, i)) in
+        lc_emb_fnv_word(s, i + 1, bit_and(h * 31 + c, 1073741823))
+
+priv fn lc_emb_inc_at(xs, idx: int, pos: int) = match xs
+    Nil        => Nil
+    Cons(h, t) => if pos == idx then Cons(h + 1, t) else Cons(h, lc_emb_inc_at(t, idx, pos + 1))
+
+priv fn lc_emb_zeros16() = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+priv fn lc_emb_add_tokens(toks, vec) = match toks
+    Nil        => vec
+    Cons(w, t) => if count(w) < 2 then
+            lc_emb_add_tokens(t, vec)
+        else
+            let bucket = lc_emb_fnv_word(w, 0, 7) % 16 in
+            lc_emb_add_tokens(t, lc_emb_inc_at(vec, bucket, 0))
+
+fn lc_emb_hash_vec(text: str) =
+    if count(text) == 0 then
+        lc_emb_zeros16()
+    else
+        lc_emb_add_tokens(str_split(text, " "), lc_emb_zeros16())
+
+priv fn lc_emb_dot(a, b, acc: int) -> int = match a
+    Nil          => acc
+    Cons(ha, ta) => match b
+        Nil          => acc
+        Cons(hb, tb) => lc_emb_dot(ta, tb, acc + ha * hb)
+
+priv fn lc_emb_isqrt_go(n: int, lo: int, hi: int) -> int =
+    if lo >= hi then
+        lo
+    else
+        let mid = (lo + hi + 1) / 2 in
+        if mid * mid <= n then
+            lc_emb_isqrt_go(n, mid, hi)
+        else
+            lc_emb_isqrt_go(n, lo, mid - 1)
+
+priv fn lc_emb_isqrt(n: int) -> int = if n <= 0 then 0 else lc_emb_isqrt_go(n, 0, if n < 1000000 then n else 1000000)
+
+## Cosine similarity scaled to 0..1000 via exact squared-norm scaling
+## (isqrt(dot^2 * 1_000_000 / (||a||^2 * ||b||^2))) to avoid early norm truncation.
+fn lc_emb_similarity(text_a: str, text_b: str) -> int =
+    let va = lc_emb_hash_vec(text_a) in
+    let vb = lc_emb_hash_vec(text_b) in
+    let dot = lc_emb_dot(va, vb, 0) in
+    let na2 = lc_emb_dot(va, va, 0) in
+    let nb2 = lc_emb_dot(vb, vb, 0) in
+    if na2 == 0 or nb2 == 0 or dot <= 0 then
+        0
+    else
+        let scaled = dot * dot * 1000000 / (na2 * nb2) in
+        let s = lc_emb_isqrt(scaled) in
+        if s > 1000 then
+            1000
+        else
+            s
+
+## --- Tests ---
+
+fn test_lc_emb_deterministic_and_similarity() =
+    let same = lc_emb_similarity("lume pure sovereign ai", "lume pure sovereign ai") in
+    let near = lc_emb_similarity("lume sovereign ai", "lume sovereign runtime") in
+    let far = lc_emb_similarity("lume sovereign ai", "xyz qqq rrr") in
+    let empty = lc_emb_similarity("", "lume") in
+    same == 1000 and near > far and empty == 0

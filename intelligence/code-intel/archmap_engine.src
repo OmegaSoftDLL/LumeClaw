@@ -1,0 +1,66 @@
+## intelligence/code-intel/archmap_engine.src -- Archmap graph normalizer,
+## architectural layer community counters, and deterministic tour JSON builder.
+use intelligence/code-intel/repo_graph
+use std/json
+
+priv fn lc_ame_edge_exists(edges, src: str, dst: str) -> int = match edges
+    Nil        => 0
+    Cons(e, t) => if e.src == src and e.dst == dst then 1 else lc_ame_edge_exists(t, src, dst)
+
+priv fn lc_ame_rev(xs, acc) = match xs
+    Nil        => acc
+    Cons(h, t) => lc_ame_rev(t, Cons(h, acc))
+
+priv fn lc_ame_norm_go(edges, acc) = match edges
+    Nil        => lc_ame_rev(acc, Nil)
+    Cons(e, t) => if e.src == e.dst or count(e.src) == 0 or count(e.dst) == 0 then
+            lc_ame_norm_go(t, acc)
+        else if lc_ame_edge_exists(acc, e.src, e.dst) == 1 then
+            lc_ame_norm_go(t, acc)
+        else
+            lc_ame_norm_go(t, Cons(e, acc))
+
+fn lc_ame_normalize_edges(edges) = lc_ame_norm_go(edges, Nil)
+
+priv fn lc_ame_len(xs, n: int) -> int = match xs
+    Nil        => n
+    Cons(h, t) => lc_ame_len(t, n + 1)
+
+fn lc_ame_count_layer(paths, target_layer: str, acc: int) -> int = match paths
+    Nil        => acc
+    Cons(p, t) => let add = if lc_rg_layer_of(p) == target_layer then 1 else 0 in
+        lc_ame_count_layer(t, target_layer, acc + add)
+
+fn lc_ame_tour_json(repo_name: str, paths, edges) -> str =
+  let norm = lc_ame_normalize_edges(edges) in
+  let layers = [
+    jv_obj([jv_field("layer", jv_str("core")), jv_field("files", jv_int(lc_ame_count_layer(paths, "core", 0)))]),
+    jv_obj([jv_field("layer", jv_str("runtime")), jv_field("files", jv_int(lc_ame_count_layer(paths, "runtime", 0)))]),
+    jv_obj([jv_field("layer", jv_str("intelligence")), jv_field("files", jv_int(lc_ame_count_layer(paths, "intelligence", 0)))]),
+    jv_obj([jv_field("layer", jv_str("orchestration")), jv_field("files", jv_int(lc_ame_count_layer(paths, "orchestration", 0)))]),
+    jv_obj([jv_field("layer", jv_str("protocols")), jv_field("files", jv_int(lc_ame_count_layer(paths, "protocols", 0)))]),
+    jv_obj([jv_field("layer", jv_str("mcp")), jv_field("files", jv_int(lc_ame_count_layer(paths, "mcp", 0)))])
+  ] in
+  json_write(jv_obj([
+    jv_field("repo", jv_str(repo_name)),
+    jv_field("file_count", jv_int(lc_ame_len(paths, 0))),
+    jv_field("edge_count", jv_int(lc_ame_len(norm, 0))),
+    jv_field("communities", jv_arr(layers))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ame_normalize_and_tour_json() =
+  let paths = ["core/db/schema_v178.src", "core/db/repos.src", "runtime/router/router.src", "protocols/ipc/dispatch.src", "mcp-servers/core_registry.src"] in
+  let edges = [
+    {src: "core/db/repos.src", dst: "core/db/schema_v178.src"},
+    {src: "core/db/repos.src", dst: "core/db/schema_v178.src"},
+    {src: "core/db/repos.src", dst: "core/db/repos.src"},
+    {src: "protocols/ipc/dispatch.src", dst: "core/security/redactor.src"}
+  ] in
+  let norm = lc_ame_normalize_edges(edges) in
+  let tour = lc_ame_tour_json("LUMECLAW", paths, edges) in
+  let p = json_parse(tour) in
+  lc_ame_len(norm, 0) == 2 and
+  lc_ame_count_layer(paths, "core", 0) == 2 and
+  p.ok and json_int(json_get(p.value, "edge_count")) == 2 and json_int(json_get(p.value, "file_count")) == 5

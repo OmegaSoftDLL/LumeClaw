@@ -1,0 +1,88 @@
+## core/db/fts_index.src -- Pure-Lume UTF-8 PT-BR diacritic folding,
+## FTS query sanitizer, and integer BM25-style relevance scorer.
+use std/text
+
+priv fn lc_fts_fold_c3(b2: int) -> str =
+    if b2 >= 160 and b2 <= 165 or b2 >= 128 and b2 <= 133 then
+        "a"
+    else if b2 == 167 or b2 == 135 then
+        "c"
+    else if b2 >= 168 and b2 <= 171 or b2 >= 136 and b2 <= 139 then
+        "e"
+    else if b2 >= 172 and b2 <= 175 or b2 >= 140 and b2 <= 143 then
+        "i"
+    else if b2 >= 178 and b2 <= 182 or b2 >= 146 and b2 <= 150 then
+        "o"
+    else if b2 >= 185 and b2 <= 188 or b2 >= 153 and b2 <= 156 then
+        "u"
+    else if b2 == 177 or b2 == 145 then
+        "n"
+    else
+        ""
+
+priv fn lc_fts_fold_go(s: str, i: int, acc: str) -> str =
+    let n = count(s) in
+    if i >= n then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if c == 195 and i + 1 < n then
+            let f = lc_fts_fold_c3(ord_at(s, i + 1)) in
+            lc_fts_fold_go(s, i + 2, if count(f) > 0 then acc + f else acc)
+        else
+            let lc = if c >= 65 and c <= 90 then c + 32 else c in
+            lc_fts_fold_go(s, i + 1, acc + chr(lc))
+
+fn lc_fts_fold_ptbr(s: str) -> str = lc_fts_fold_go(s, 0, "")
+
+priv fn lc_fts_token_char(c: int) -> int = if c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 95 then 1 else 0
+
+priv fn lc_fts_san_go(s: str, i: int, prev_sp: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if lc_fts_token_char(c) == 1 then
+            lc_fts_san_go(s, i + 1, 0, acc + chr(c))
+        else if prev_sp == 1 or count(acc) == 0 then
+            lc_fts_san_go(s, i + 1, 1, acc)
+        else
+            lc_fts_san_go(s, i + 1, 1, acc + " ")
+
+fn lc_fts_sanitize_query(q: str) -> str =
+    let raw = lc_fts_san_go(lc_fts_fold_ptbr(q), 0, 1, "") in
+    let n = count(raw) in
+    if n > 0 and ord_at(raw, n - 1) == 32 then
+        slice(raw, 0, n - 1)
+    else
+        raw
+
+priv fn lc_fts_count_hits(tokens, doc_fold: str, hits: int) -> int = match tokens
+    Nil        => hits
+    Cons(h, t) => let add = if count(h) > 0 and str_find(doc_fold, h, 0) >= 0 then 1 else 0 in
+        lc_fts_count_hits(t, doc_fold, hits + add)
+
+priv fn lc_fts_len(xs, n: int) -> int = match xs
+    Nil        => n
+    Cons(h, t) => lc_fts_len(t, n + 1)
+
+## Integer BM25-proxy score in 0..1000 (term coverage + exact folded phrase boost).
+fn lc_fts_bm25_score(query: str, doc: str) -> int =
+    let sq = lc_fts_sanitize_query(query) in
+    let sd = lc_fts_fold_ptbr(doc) in
+    if count(sq) == 0 or count(sd) == 0 then
+        0
+    else
+        let toks = str_split(sq, " ") in
+        let tot = lc_fts_len(toks, 0) in
+        let hits = lc_fts_count_hits(toks, sd, 0) in
+        let cov = if tot == 0 then 0 else hits * 750 / tot in
+        let boost = if str_find(sd, sq, 0) >= 0 then 250 else 0 in
+        if cov + boost > 1000 then
+            1000
+        else
+            cov + boost
+
+## --- Tests ---
+
+fn test_lc_fts_ptbr_folding_and_scoring() = lc_fts_fold_ptbr("Configuração Ágil") == "configuracao agil" and lc_fts_sanitize_query("  \"auth:*\" (cofre); --drop  ") == "auth cofre drop" and lc_fts_bm25_score("configuracao agil", "Configuração Ágil do LumeClaw") == 1000 and lc_fts_bm25_score("configuracao", "Nota sobre clima") == 0 and lc_fts_bm25_score("", "texto") == 0

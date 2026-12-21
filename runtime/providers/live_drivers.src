@@ -1,0 +1,71 @@
+## runtime/providers/live_drivers.src -- Live CLI discovery via std/hostio +
+## os_run_capture_limit (avoids std/sh vs std/http `Failed` constructor clash)
+## and SSRF-guarded HTTP/TLS 1.3 requests via std/http (stable).
+use std/hostio
+use std/http
+use std/json
+use core/security/ssrf_guard
+
+priv fn lc_drv_trim_cr(s: str) -> str =
+    let n = count(s) in
+    if n > 0 and ord_at(s, n - 1) == 13 then
+        slice(s, 0, n - 1)
+    else if n > 0 and ord_at(s, n - 1) == 10 then
+        lc_drv_trim_cr(slice(s, 0, n - 1))
+    else
+        s
+
+fn lc_drv_probe_cli(prog: str) =
+    let resolved = hio_resolve(prog) in
+    if fs_path_exists(resolved) != 1 then
+        {name: prog, available: 0, version: ""}
+    else
+        let r = os_run_capture_limit(resolved, ["--version"], 65536, 3000) in
+        if r.timed_out == 0 and r.status >= 0 and r.exit_code == 0 then
+            {name: prog, available: 1, version: lc_drv_trim_cr(r.out)}
+        else
+            {name: prog, available: 0, version: ""}
+
+priv fn lc_drv_item_jv(info) =
+  jv_obj([
+    jv_field("name", jv_str(info.name)),
+    jv_field("available", jv_bool(info.available == 1)),
+    jv_field("version", jv_str(info.version))
+  ])
+
+fn lc_drv_discover_clis_json() -> str =
+  json_write(jv_obj([
+    jv_field("clis", jv_arr([
+      lc_drv_item_jv(lc_drv_probe_cli("git")),
+      lc_drv_item_jv(lc_drv_probe_cli("codex")),
+      lc_drv_item_jv(lc_drv_probe_cli("claude")),
+      lc_drv_item_jv(lc_drv_probe_cli("agy")),
+      lc_drv_item_jv(lc_drv_probe_cli("kimi")),
+      lc_drv_item_jv(lc_drv_probe_cli("grok")),
+      lc_drv_item_jv(lc_drv_probe_cli("ollama"))
+    ]))
+  ]))
+
+fn lc_drv_http_get_guarded(url: str, allow_local: int, timeout_ms: int) =
+    let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+    let sr = lc_ssrf_check_url(url, mode) in
+    if sr.ok != 1 then
+        {ok: 0, status: 0, body: "", err: sr.reason}
+    else
+        let safe_ms = if timeout_ms < 500 then 500 else if timeout_ms > 60000 then 60000 else timeout_ms in
+        let tr = if allow_local == 1 then "https+loopback" else "https" in
+        let r = http_request_policy("GET", url, Nil, "", http_policy(safe_ms, 2097152, tr)) in
+        {ok: r.ok, status: r.status, body: r.body, err: r.err}
+
+## --- Tests ---
+
+fn test_lc_drv_ssrf_blocks_before_socket() =
+    let r_meta = lc_drv_http_get_guarded("http://169.254.169.254/latest/meta-data/", 1, 1000) in
+    let r_file = lc_drv_http_get_guarded("file:///etc/passwd", 1, 1000) in
+    let r_lan = lc_drv_http_get_guarded("http://192.168.1.10/api", 0, 1000) in
+    r_meta.ok == 0 and r_file.ok == 0 and r_lan.ok == 0
+
+fn test_lc_drv_cli_probe_missing_and_git() =
+    let missing = lc_drv_probe_cli("lumeclaw-nonexistent-bin-xyz") in
+    let git_r = lc_drv_probe_cli("git") in
+    missing.available == 0 and (git_r.available == 0 or count(git_r.version) > 0)

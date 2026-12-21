@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `ALL_PURE_LUME_DOMAIN_LAYERS_COMPLETE_72_OF_72`
+> **Phase Marker:** `ALL_ZERO_REWORK_BACKEND_COMPLETE_86_OF_86_CLI_LIVE`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **All Pure-Lume Domain Engines Complete & Verified — `72/72` `.src` files!** (`core/`, `protocols/{ipc,mcp,sync,channels,a2a}/`, `mcp-servers/`, `runtime/{providers,router}/`, `intelligence/{memory,knowledge,code-intel,cognitive-os}/`, `orchestration/{pipelines,workflows,swarm,kanban}/`, `verification/`). Remaining work is specifically what awaits/integrates with live I/O & native UI upgrades: **live streaming TLS/CLI subprocess loops**, **`desktop/os-bridge/` + `desktop/gui/` (32 native screens)**, **`distribution/` packaging & Ed25519 release signing**, and **tri-machine verification**.
+4. **Current Phase:** **100% Zero-Rework Backend Complete & Verified — `86/86` `.src` files + live native `build/lumeclaw-cli.exe` (`700,928` B / ~684 KB)!** Covers SQLite CRUD repos, PT-BR FTS, live CLI/HTTP drivers, Local Sovereign AI (`lume-local-hash-v1` embeddings, hybrid reranker, SHA-256 model gate), live SQLite-backed framed MCP server, Archmap engine, read-only legacy migrator, Ed25519 release signer, differential `HTTP Range 206` fleet updater, and tri-machine deploy check. Only UI/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, concurrent multi-stream live loops, WASM Web Companion & installers) remain awaiting the Lume dev's next drop.
 
 ---
 
@@ -105,9 +105,17 @@
   - `lume verify --jobs=2` (`12` files): **`12 passed, 0 failed`** (`1m01s`), `lume run verification/phase7_8_domain_gate.src` exit `0`, `lume audit unsafe`: **`11/11` zero unsafe lines** in project code, `CRLF_COUNT=0`.
   - **Grand Total:** **`72/72` `.src` files** passing `check`, `test`, `prove`, `fmt`, and `certify` (`65/67` library modules = `0` unsafe lines outside stdlib).
 
+  - Committed locally on `main` as **`cc6d493`** (`16 files changed, 575 insertions(+), 19 deletions(-)`, `0` remotes).
+- **Zero-Rework Backend Wave Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Implemented 13 zero-mock modules + gate: `core/db/{repos,fts_index,legacy_migrator}.src`, `runtime/providers/live_drivers.src` (workaround documented for Lume `1.2.0` `std/sh` + `std/http` `Failed` constructor clash), `runtime/local-ai/{embeddings,reranker,models_manager}.src`, `mcp-servers/sqlite_backed_servers.src`, `intelligence/code-intel/archmap_engine.src`, `distribution/{release_signer,fleet_updater,deploy_check}.src`, `core/lumeclaw_cli.src`, and `verification/phase_backend_complete_gate.src`.
+  - `lume verify --jobs=2` (`14` files): **`14 passed (6 from cache), 0 failed`**, exit `0`.
+  - **Native executable built & live-tested:** `lume build core/lumeclaw_cli.src -o build/lumeclaw-cli.exe` → **`700,928` B (~684 KB)** PE64 (zero Electron/Node/Python/bundled DLL!). Verified `--version`, `--health` (`sqlite_version: "3.53.4"`, `schema_version: 178`, `table_count: 37`), `--discover-clis` (`git 2.56.1`, `codex-cli 0.178.0`, `agy 1.6.1`, `kimi 2.4.1`, `grok 1.0.112`, `ollama 0.40.15`), `--init-db`, and `--inspect-legacy` (`read_only: true`).
+  - `lume audit unsafe`: **0 new unsafe lines** across all 13 modules; `CRLF_COUNT=0`; **`TOTAL_SRC=86`** (`86/86` verified!).
+
 ---
 
-## 5. Resume Protocol (All Pure-Lume Domain Engines Complete — Uncommitted Final Batch)
+## 5. Resume Protocol (86/86 Backend Complete — Uncommitted Final Wave)
 
-1. Commit `protocols/{sync,channels,a2a}/`, `intelligence/cognitive-os/`, and `verification/phase7_8_domain_gate.src` locally when authorized.
-2. When the Lume dev ships the next UI/threading/compiler-perf update, run `lume verify --jobs=2` across all `72` `.src` files to confirm zero regressions, then begin **Phase 3 (`desktop/os-bridge/` + `desktop/gui/`)**, live HTTP/CLI/ConPTY/Web-Companion I/O wiring, and **Phase 8 (`distribution/` packaging & tri-machine deploy)**.
+1. Commit this zero-rework backend wave locally when authorized (`build/` is already gitignored).
+2. Send the documented Lume `1.2.0` findings (`std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`) to the Lume dev.
+3. Once the next Lume UI/threading delivery lands, run `lume verify --jobs=2` across all `86` `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`**, live concurrent streaming loops, installers, and tri-machine verification.

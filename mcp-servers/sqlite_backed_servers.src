@@ -1,0 +1,130 @@
+## mcp-servers/sqlite_backed_servers.src -- Live SQLite-backed MCP server
+## dispatcher with Content-Length stdio framing and zero-arg _meta turn binding.
+use std/json
+use std/sqlite
+use protocols/mcp/turn_binding
+use protocols/mcp/mcp_stdio
+use mcp-servers/shared/server_core
+use core/db/schema_v178
+use core/db/repos
+
+priv fn lc_mcpsq_tools_for(server_name: str) =
+  if server_name == "lumeclaw-kanban" then
+    jv_arr([
+      lc_mcps_tool_def("board_create", "Create Kanban board"),
+      lc_mcps_tool_def("board_list", "List Kanban boards (turn-bound)"),
+      lc_mcps_tool_def("card_create", "Create Kanban card"),
+      lc_mcps_tool_def("card_move", "Move Kanban card")
+    ])
+  else if server_name == "lumeclaw-agents" then
+    jv_arr([
+      lc_mcps_tool_def("agent_upsert", "Upsert agent"),
+      lc_mcps_tool_def("agent_count", "Count agents")
+    ])
+  else if server_name == "memory-search" then
+    jv_arr([
+      lc_mcps_tool_def("memory_save", "Save scoped memory"),
+      lc_mcps_tool_def("memory_count", "Count scoped memories")
+    ])
+  else jv_arr(Nil)
+
+priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
+  let tool = prep.tool_name in
+  let ap = json_parse(prep.args_json) in
+  let args = if ap.ok then ap.value else jv_obj(Nil) in
+  if server_name == "lumeclaw-kanban" and tool == "board_list" then
+    let tb = lc_tb_require_meta(prep.meta) in
+    if tb.ok != 1 then lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(tb.err, 1))
+    else
+      let cnt = lc_repo_kanban_board_count(db) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("board_count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-kanban" and tool == "board_create" then
+    let ok = lc_repo_kanban_board_create(db, json_str(json_get(args, "id")), json_str(json_get(args, "workspace_id")), json_str(json_get(args, "name"))) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(ok == 1))])), if ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-kanban" and tool == "card_create" then
+    let ok = lc_repo_kanban_card_upsert(db, json_str(json_get(args, "id")), json_str(json_get(args, "board_id")), json_str(json_get(args, "title")), json_str(json_get(args, "col"))) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(ok == 1))])), if ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-kanban" and tool == "card_move" then
+    let ok = lc_repo_kanban_card_move(db, json_str(json_get(args, "id")), json_str(json_get(args, "col"))) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(ok == 1))])), if ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-agents" and tool == "agent_upsert" then
+    let ok = lc_repo_agent_upsert(db, json_str(json_get(args, "id")), json_str(json_get(args, "name")), json_str(json_get(args, "role")), json_str(json_get(args, "model"))) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(ok == 1))])), if ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-agents" and tool == "agent_count" then
+    let cnt = lc_repo_agent_count(db) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "memory-search" and tool == "memory_save" then
+    let sc = json_str(json_get(args, "scope")) in
+    let sid = json_str(json_get(args, "scope_id")) in
+    if (sc != "global" and sc != "workspace" and sc != "agent") then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result("invalid scope", 1))
+    else
+      let ok = lc_repo_memory_insert(db, json_str(json_get(args, "id")), sc, sid, "L2", json_str(json_get(args, "content"))) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(ok == 1))])), if ok == 1 then 0 else 1))
+  else if server_name == "memory-search" and tool == "memory_count" then
+    let sc = json_str(json_get(args, "scope")) in
+    let sid = json_str(json_get(args, "scope_id")) in
+    if (sc != "global" and sc != "workspace" and sc != "agent") then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result("invalid scope", 1))
+    else
+      let cnt = lc_repo_memory_count_scoped(db, sc, sid) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else lc_mcps_err_envelope(prep.id_val, 0 - 32602, "unknown tool: " + tool)
+
+fn lc_mcpsq_handle_raw(db, server_name: str, req_json: str) -> str =
+    let prep = lc_mcps_prepare(server_name, "0.1.0", lc_mcpsq_tools_for(server_name), req_json) in
+    if prep.done == 1 then
+        prep.response
+    else
+        lc_mcpsq_run_tool(db, server_name, prep)
+
+fn lc_mcpsq_handle_framed(db, server_name: str, framed_req: str) -> str =
+    let d = lc_mstd_frame_decode(framed_req) in
+    if d.ok != 1 then
+        lc_mstd_frame_encode(lc_mcps_err_envelope(jv_null(), 0 - 32700, d.err))
+    else
+        lc_mstd_frame_encode(lc_mcpsq_handle_raw(db, server_name, d.body))
+
+## --- Tests ---
+
+priv fn lc_mcpsq_make_req(id_n: int, tool: str, args_jv, with_meta: int) -> str =
+  let params = if with_meta == 1 then
+    jv_obj([
+      jv_field("name", jv_str(tool)),
+      jv_field("arguments", args_jv),
+      jv_field("_meta", jv_obj([jv_field("lumeclaw", jv_obj([jv_field("session_id", jv_str("s1")), jv_field("turn_id", jv_str("t1"))]))]))
+    ])
+  else jv_obj([jv_field("name", jv_str(tool)), jv_field("arguments", args_jv)]) in
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(id_n)),
+    jv_field("method", jv_str("tools/call")),
+    jv_field("params", params)
+  ]))
+
+priv fn lc_mcpsq_is_err(raw_resp: str) -> int =
+  let p = json_parse(raw_resp) in
+  if not p.ok then 1
+  else if json_bool(json_get(json_get(p.value, "result"), "isError")) then 1
+  else 0
+
+fn test_lc_mcpsq_live_framed_roundtrip() =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then false
+  else
+    let db = o.db in
+    let s = lc_db_apply_schema(db) in
+    let r_bc = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", lc_mcpsq_make_req(1, "board_create", jv_obj([jv_field("id", jv_str("b1")), jv_field("workspace_id", jv_str("w1")), jv_field("name", jv_str("Core"))]), 1)) in
+    let f_bl_ok = lc_mcpsq_handle_framed(db, "lumeclaw-kanban", lc_mstd_frame_encode(lc_mcpsq_make_req(2, "board_list", jv_obj(Nil), 1))) in
+    let d_bl_ok = lc_mstd_frame_decode(f_bl_ok) in
+    let r_bl_bad = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", lc_mcpsq_make_req(3, "board_list", jv_obj(Nil), 0)) in
+    let r_cc = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", lc_mcpsq_make_req(4, "card_create", jv_obj([jv_field("id", jv_str("c1")), jv_field("board_id", jv_str("b1")), jv_field("title", jv_str("Test")), jv_field("col", jv_str("todo"))]), 1)) in
+    let r_cm = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", lc_mcpsq_make_req(5, "card_move", jv_obj([jv_field("id", jv_str("c1")), jv_field("col", jv_str("done"))]), 1)) in
+    let r_ms = lc_mcpsq_handle_raw(db, "memory-search", lc_mcpsq_make_req(6, "memory_save", jv_obj([jv_field("id", jv_str("m1")), jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1")), jv_field("content", jv_str("fact"))]), 1)) in
+    let r_mc1 = lc_mcpsq_handle_raw(db, "memory-search", lc_mcpsq_make_req(7, "memory_count", jv_obj([jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1"))]), 1)) in
+    let r_mc2 = lc_mcpsq_handle_raw(db, "memory-search", lc_mcpsq_make_req(8, "memory_count", jv_obj([jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w2"))]), 1)) in
+    let cl = sqlite_close(db) in
+    s.ok == 1 and lc_mcpsq_is_err(r_bc) == 0 and d_bl_ok.ok == 1 and
+    lc_mcpsq_is_err(d_bl_ok.body) == 0 and str_find(d_bl_ok.body, "board_count", 0) >= 0 and
+    lc_mcpsq_is_err(r_bl_bad) == 1 and lc_mcpsq_is_err(r_cc) == 0 and lc_mcpsq_is_err(r_cm) == 0 and
+    lc_mcpsq_is_err(r_ms) == 0 and str_find(r_mc1, "1", 0) >= 0 and str_find(r_mc2, "0", 0) >= 0 and cl == 1

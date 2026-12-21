@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `ALL_PURE_LUME_DOMAIN_LAYERS_COMPLETE_72_OF_72`
+> **Phase Marker:** `ALL_ZERO_REWORK_BACKEND_COMPLETE_86_OF_86_CLI_LIVE`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -126,4 +126,13 @@
 - `lume audit unsafe`: **`11/11` modules have `0` unsafe lines** in project code.
 - `CRLF_COUNT=0`.
 - **Grand Total:** **`72/72` `.src` files** verified (`check`, `test`, `prove`, `fmt`, `certify`); **`65/67` library modules = `0` unsafe lines** outside stdlib.
-- **Next Step:** Awaiting approval to commit this final pure-Lume domain batch locally. Next work phase is live I/O wiring, `desktop/os-bridge/` + `desktop/gui/` (32 native screens), and `distribution/`.
+- **Committed locally:** `cc6d493` on `main` (`0` remotes).
+
+## 10. Verified Zero-Rework Backend & Native CLI Baseline (2026-12-21)
+
+- `lume verify --jobs=2` across `14` `.src` files: **`14 passed (6 from cache), 0 failed`**, exit `0`.
+- `lume run verification/phase_backend_complete_gate.src` → exit `0` (`"phase":"backend-complete","module_count":13,"total_verified_files":86,"status":"ready"`).
+- `lume build core/lumeclaw_cli.src -o build/lumeclaw-cli.exe` → **`700,928` B (~684 KB)** native PE64! Live-verified: `--version`, `--health` (SQLite `3.53.4`, schema `178`, `37` tables), `--discover-clis` (`git 2.56.1`, `codex-cli 0.178.0`, `agy 1.6.1`, `kimi 2.4.1`, `grok 1.0.112`, `ollama 0.40.15`), `--init-db`, `--inspect-legacy` (`read_only: true`).
+- `lume audit unsafe`: **0 new unsafe lines**; `CRLF_COUNT=0`; **`TOTAL_SRC=86`**.
+- **Compiler Findings Logged (`memory/LUME_1_2_0_KNOWLEDGE.md`):** `std/sh` + `std/http` `Failed` constructor clash (worked around via `std/hostio` + `os_run_capture_limit`), `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`.
+- **Next Step:** Awaiting Ricardo Bueno's approval to commit this wave locally and wait for Lume UI/threading updates before building `desktop/` & installers.

@@ -1,0 +1,29 @@
+## distribution/deploy_check.src -- ODSI tri-machine fleet verification check.
+use std/json
+
+fn lc_dep_machine_count() -> int = 3
+
+fn lc_dep_machine_ok(level50_errors: int, stray_procs: int, schema_ver: int) -> int
+  requires level50_errors >= 0 and level50_errors <= 10000
+  requires stray_procs >= 0 and stray_procs <= 1000
+  requires schema_ver >= 0 and schema_ver <= 1000
+  ensures result == 0 or (level50_errors == 0 and stray_procs == 0 and schema_ver >= 178)
+= if level50_errors == 0 and stray_procs == 0 and schema_ver >= 178 then 1 else 0
+
+law lc_dep_errors_block() = lc_dep_machine_ok(1, 0, 178) == 0
+law lc_dep_stray_procs_block() = lc_dep_machine_ok(0, 1, 178) == 0
+law lc_dep_old_schema_blocks() = lc_dep_machine_ok(0, 0, 177) == 0
+
+fn lc_dep_fleet_json() -> str =
+  json_write(jv_obj([
+    jv_field("machines", jv_arr([
+      jv_obj([jv_field("name", jv_str("Dell-G3")), jv_field("scope", jv_str("per-user")), jv_field("host", jv_str("local"))]),
+      jv_obj([jv_field("name", jv_str("NOTACER")), jv_field("scope", jv_str("all-users")), jv_field("host", jv_str("100.74.196.89"))]),
+      jv_obj([jv_field("name", jv_str("950NBK")), jv_field("scope", jv_str("per-user")), jv_field("host", jv_str("100.67.85.21"))])
+    ])),
+    jv_field("required_schema", jv_int(178))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_dep_fleet_and_gates() = lc_dep_machine_count() == 3 and lc_dep_machine_ok(0, 0, 178) == 1 and lc_dep_machine_ok(1, 0, 178) == 0 and lc_dep_machine_ok(0, 2, 178) == 0 and lc_dep_machine_ok(0, 0, 177) == 0 and json_valid(lc_dep_fleet_json())

@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`72/72` `.src` files verified** — All Pure-Lume Domain Engines Complete (`b578a5c` + uncommitted final batch). Next: await/sync Lume UI/threading updates, then wire live I/O, `desktop/`, and `distribution/`.
+> **Current Phase:** **`86/86` `.src` files verified + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Zero-Rework Backend Complete (final wave uncommitted). Holding `desktop/` UI & concurrent streaming loops for next Lume release.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -18,6 +18,17 @@
 | **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban **(CORE DONE)** | `orchestration/*` | All 6 pipelines, Design Lock, `std/cron`+`std/tz`, Swarm outbox, Kanban guards PASS |
 | **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A **(DOMAIN CORE DONE)** | `runtime/router`, `protocols/{sync,channels,a2a}` | Router/Budget/Arena + E2EE Sync + Companion + Browser + A2A/Mesh PASS |
 | **Phase 8** | v6/v7 Cognitive OS, Packaging, Signing & Tri-Machine Deploy **(COGNITIVE CORE DONE)** | `intelligence/cognitive-os`, `distribution/`, `verification/` | Eval Lab, War Room DAG, Darwin Gödel, Race, Auto-Calibration PASS |
+
+---
+
+### Zero-Rework Backend, Local AI, Live MCP, Migrator, Distribution & CLI Wave **(COMPLETED 2026-12-21)**
+- [x] `core/db/repos.src` (real parameterized SQLite CRUD over `winsqlite3.dll` `3.53.4`), `core/db/fts_index.src` (PT-BR UTF-8 diacritic folding + query sanitizer + integer BM25), `core/db/legacy_migrator.src` (read-only migrator skipping `auth`/licensing/secrets).
+- [x] `runtime/providers/live_drivers.src` (live CLI probe + SSRF-guarded `std/http` policy client), `runtime/local-ai/{embeddings,reranker,models_manager}.src` (`lume-local-hash-v1` exact squared-norm cosine, zero-Cohere hybrid reranker, constant-time SHA-256 model gate).
+- [x] `mcp-servers/sqlite_backed_servers.src` (live SQLite + `Content-Length` framed MCP server w/ zero-arg `_meta` turn binding).
+- [x] `intelligence/code-intel/archmap_engine.src` (edge normalizer + layer communities + tour JSON).
+- [x] `distribution/{release_signer,fleet_updater,deploy_check}.src` (`SHA256SUMS`, Ed25519 manifest verify, differential `HTTP Range 206` chunk/apply proofs, tri-machine fleet check).
+- [x] `core/lumeclaw_cli.src` -> compiled native **`build/lumeclaw-cli.exe` (`700,928` B / ~684 KB)** and live-tested (`--version`, `--health`, `--discover-clis`, `--init-db`, `--inspect-legacy`).
+- [x] `verification/phase_backend_complete_gate.src` (`14/14` PASS, **`86/86` total `.src`**, `CRLF_COUNT=0`, `0` new unsafe lines).
 
 ---
 
