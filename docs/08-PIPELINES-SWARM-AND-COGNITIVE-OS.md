@@ -54,6 +54,7 @@
 - **Repo-Graph / CodeGraph:** Pure-Lume incremental repository symbol/call graph indexer with turn-budget tracking, staleness detection, cancel/timeout recovery, and `repo-graph` MCP tools.
 - **Archmap:** Pure-Lume 15-language structural extractor (replacing tree-sitter WASM with clean recursive/table-driven parsers for TS/JS, Python, Rust, Go, Java, C#, C++, PHP, Ruby, Kotlin, Scala, Dart, Swift, Lume), graph normalization, layer detector, Louvain community clustering, **`use std/rules`** Datalog dependency queries, architecture tour generator, and interactive native graph canvas.
 - **Reversa / Ghidra:** Built-in zero-external-dep binary lifter powered directly by Lume's **`lume_reversa_engine.src`** (ELF, PE, Mach-O, WASM -> `LumeMIR`), plus optional external Ghidra CLI bridge with non-blocking async prevalidation.
+- **LSP 3.17 Bridge (`intelligence/code-intel/lsp_bridge.src`):** Pure-Lume `Content-Length` framed JSON-RPC 2.0 codec (`initialize`, `textDocument/definition`, `textDocument/references`, `textDocument/hover`), multi-language server resolver (`lume lsp`, `rust-analyzer`, `typescript-language-server`, `pyright-langserver`, `gopls`, `clangd`), and zero-error diagnostics gate feeding **Proof-Carrying Patches** (`verification/patch_certifier.src`). Live stdio wire loop lands post-update.
 
 ---
 

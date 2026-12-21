@@ -1,0 +1,92 @@
+## verification/patch_certifier.src -- Proof-Carrying Patches: issues and
+## verifies Ed25519 "Verified Patch" certificates bound to diff SHA-256.
+use std/json
+use std/encoding
+use core/crypto/ct_primitives
+use core/security/redactor
+
+fn lc_pcert_eligible(
+  lsp_errors: int,
+  tests_failed: int,
+  proofs_failed: int,
+  secrets_found: int,
+  diff_lines: int,
+  max_diff_lines: int
+) -> int
+  requires lsp_errors >= 0 and lsp_errors <= 1000000
+  requires tests_failed >= 0 and tests_failed <= 1000000
+  requires proofs_failed >= 0 and proofs_failed <= 1000000
+  requires secrets_found >= 0 and secrets_found <= 1000000
+  requires diff_lines >= 0 and diff_lines <= 1000000
+  requires max_diff_lines >= 1 and max_diff_lines <= 1000000
+  ensures result == 0 or (lsp_errors == 0 and tests_failed == 0 and proofs_failed == 0 and secrets_found == 0 and diff_lines <= max_diff_lines)
+=
+  if lsp_errors == 0 and tests_failed == 0 and proofs_failed == 0 and secrets_found == 0 and diff_lines <= max_diff_lines then 1
+  else 0
+
+law lc_pcert_blocks_lsp_error() = lc_pcert_eligible(1, 0, 0, 0, 10, 200) == 0
+law lc_pcert_blocks_failed_test() = lc_pcert_eligible(0, 1, 0, 0, 10, 200) == 0
+law lc_pcert_blocks_failed_proof() = lc_pcert_eligible(0, 0, 1, 0, 10, 200) == 0
+law lc_pcert_blocks_secret() = lc_pcert_eligible(0, 0, 0, 1, 10, 200) == 0
+law lc_pcert_blocks_oversized_diff() = lc_pcert_eligible(0, 0, 0, 0, 250, 200) == 0
+law lc_pcert_allows_clean() = lc_pcert_eligible(0, 0, 0, 0, 20, 200) == 1
+
+fn lc_pcert_has_secret(diff_text: str) -> int = if lc_redact_text(diff_text) != diff_text then 1 else 0
+
+fn lc_pcert_line_count(s: str, i: int, acc: int) -> int =
+    if i >= count(s) then
+        acc
+    else
+        lc_pcert_line_count(s, i + 1, if ord_at(s, i) == 10 then acc + 1 else acc)
+
+priv fn lc_pcert_clamp_nonneg(v: int) -> int = if v < 0 then 0 else if v > 1000000 then 1000000 else v
+priv fn lc_pcert_clamp_max(v: int) -> int = if v < 1 then 1 else if v > 1000000 then 1000000 else v
+
+fn lc_pcert_issue(
+  seed32: str,
+  patch_id: str,
+  diff_text: str,
+  lsp_errors: int,
+  tests_failed: int,
+  proofs_failed: int,
+  max_diff_lines: int
+) =
+  let secrets_found = lc_pcert_has_secret(diff_text) in
+  let lines = lc_pcert_clamp_nonneg(lc_pcert_line_count(diff_text, 0, 1)) in
+  let le = lc_pcert_clamp_nonneg(lsp_errors) in
+  let tf = lc_pcert_clamp_nonneg(tests_failed) in
+  let pf = lc_pcert_clamp_nonneg(proofs_failed) in
+  let md = lc_pcert_clamp_max(max_diff_lines) in
+  if count(seed32) != 32 then
+    {ok: 0, diff_sha256: "", pk_raw: "", sig_raw: "", pk_hex: "", sig_hex: "", payload: "", cert_json: "", reason: "invalid ed25519 seed length"}
+  else if lc_pcert_eligible(le, tf, pf, secrets_found, lines, md) != 1 then
+    {ok: 0, diff_sha256: "", pk_raw: "", sig_raw: "", pk_hex: "", sig_hex: "", payload: "", cert_json: "", reason: "patch failed verification gate"}
+  else
+    let diff_sha = lc_crypto_sha256_hex(diff_text) in
+    let payload = patch_id + "|" + diff_sha + "|verified" in
+    let pk_raw = lc_crypto_ed25519_public(seed32) in
+    let sig_raw = lc_crypto_ed25519_sign(seed32, payload) in
+    let pk_hex = hex_encode(pk_raw) in
+    let sig_hex = hex_encode(sig_raw) in
+    let cert_j = json_write(jv_obj([
+      jv_field("schema", jv_str("lumeclaw-verified-patch-v1")),
+      jv_field("patch_id", jv_str(patch_id)),
+      jv_field("diff_sha256", jv_str(diff_sha)),
+      jv_field("diff_lines", jv_int(lines)),
+      jv_field("verified", jv_bool(true)),
+      jv_field("pubkey_hex", jv_str(pk_hex)),
+      jv_field("ed25519_sig_hex", jv_str(sig_hex))
+    ])) in
+    {ok: 1, diff_sha256: diff_sha, pk_raw: pk_raw, sig_raw: sig_raw, pk_hex: pk_hex, sig_hex: sig_hex, payload: payload, cert_json: cert_j, reason: ""}
+
+fn lc_pcert_verify(pk_raw: str, payload: str, sig_raw: str) -> int = lc_crypto_ed25519_verify(pk_raw, payload, sig_raw)
+
+## --- Tests ---
+
+fn test_lc_pcert_sign_verify_and_secret_block() =
+    let seed = lc_crypto_sha256_raw("lumeclaw-test-patch-cert-seed") in
+    let synth = "sk" + "_live_" + "diff99887766554433" in
+    let ok_cert = lc_pcert_issue(seed, "p-001", "+fn ok() = 1\n-fn ok() = 0", 0, 0, 0, 200) in
+    let bad_sec = lc_pcert_issue(seed, "p-002", "+let k = \"" + synth + "\"", 0, 0, 0, 200) in
+    let bad_prf = lc_pcert_issue(seed, "p-003", "+fn x() = 1", 0, 0, 1, 200) in
+    ok_cert.ok == 1 and json_valid(ok_cert.cert_json) and lc_pcert_verify(ok_cert.pk_raw, ok_cert.payload, ok_cert.sig_raw) == 1 and lc_pcert_verify(ok_cert.pk_raw, ok_cert.payload + "x", ok_cert.sig_raw) == 0 and bad_sec.ok == 0 and bad_prf.ok == 0

@@ -87,3 +87,11 @@ OmegaClaw `v7.1.0` used `36` Electron IPC handler files (`644+` `ipcMain.handle`
 
 - Pure-Lume ADT defining safe, composable UI components (`Card`, `Stack`, `Row`, `Text`, `Badge`, `Metric`, `Table`, `Button`, `Input`, `Toggle`, `Progress`, `DiffView`, `Chart`, `ActionBar`).
 - Rendered natively by `desktop/gui/` using `@ui-layout` — zero HTML injection risk, conservation-proven layout bounds.
+
+---
+
+## 7. Agent Client Protocol (ACP) & Universal Ecosystem Interop
+
+- **ACP Protocol (`protocols/a2a/acp_protocol.src`):** Exhaustive session FSM (`AcpDisconnected -> AcpInitialized -> AcpPrompting -> AcpCancelled -> AcpClosed`) and JSON-RPC 2.0 codec (`initialize`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/update`) enabling Zed, JetBrains, Neovim, and VS Code to drive LUMECLAW natively.
+- **Zero-Trust `.lumeskill` & Universal Rules/MCP Importer (`protocols/mcp/universal_importer.src`):** Requires valid signatures plus explicit user approval for `shell_exec` or `network_egress` before skill activation. Classifies and path-guards `LUMECLAW.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `SKILL.md`, and `mcp.json`, while flagging unpinned remote runners (`npx`, `curl`, `wget`, `-enc`, `irm`, `iex`).
+- **Decoupled Daemon + GUI Architecture (`lumeclaw daemon`, post-update):** Separates the headless 24/7 native daemon (`< 10 MB` RAM for cron, webhooks, and PR auto-review) from the desktop GUI client communicating over local IPC or authenticated Tailscale Mesh.

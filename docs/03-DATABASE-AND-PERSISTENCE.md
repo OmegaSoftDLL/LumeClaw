@@ -58,3 +58,12 @@ For users migrating from OmegaClaw `v7.1.0` to LUMECLAW:
 - Reads the SQLite 3 B-tree file format header, page size, `sqlite_master` table, and interior/leaf table B-tree pages purely via `fs_read_byte` + `bytes.src` (read-only — **never writes to `~/.omegaclaw/`**).
 - Maps all 112 canonical tables into LUMECLAW's `lumeclaw.wal`, rebuilds `fts.idx` and `vectors.idx`, and copies `~/.omegaclaw/{SOUL,RULES,USER,MEMORY,BOOTSTRAP}.md` cleanly.
 - Skips any machine-bound DPAPI/license tokens (users re-authenticate/re-verify Vault keys cleanly under LUMECLAW).
+
+---
+
+## 5. Event-Sourced Session Tape (`core/db/session_tape.src`)
+
+To guarantee durable crash recovery and instant `"what if?"` session forks without re-paying prior turns:
+- Every turn emits an immutable, SHA-256 hash-chained event (`user-msg`, `assistant-msg`, `tool-call`, `tool-result`, `checkpoint`, `fork-marker`) whose payload is scrubbed by `core/security/redactor.src` before hashing or export.
+- Formal `QF_LIA` proofs guarantee valid fork boundaries (`1 <= fork_seq <= total_len`) and deterministic crash-resume steps (`last_committed + 1` or `0` when complete).
+- Forks record `(parent_session_id, fork_session_id, fork_seq, model, anchor_hash)` so alternate models/strategies branch cleanly from any historical turn.

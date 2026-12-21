@@ -1,0 +1,114 @@
+## core/telemetry/otel_genai.src -- Local, portable OpenTelemetry GenAI
+## semantic conventions, W3C traceparent builder, and OTLP JSON exporter.
+## Zero OS-specific syscalls; runs identically on Windows and Linux.
+use std/json
+use core/crypto/ct_primitives
+use core/security/redactor
+
+type GenAiOp =
+  enum OpChat | OpToolExec | OpRagSearch | OpMcpCall | OpBuildVerify
+
+fn lc_otel_op_name(op: GenAiOp) -> str = match op
+    OpChat        => "chat"
+    OpToolExec    => "execute_tool"
+    OpRagSearch   => "rag.search"
+    OpMcpCall     => "mcp.call"
+    OpBuildVerify => "build.verify"
+
+## Non-negative duration guard clamping clock skew to 0 ms.
+fn lc_otel_duration_ms(start_ms: int, end_ms: int) -> int
+  requires start_ms >= 0 and start_ms <= 9000000000000
+  requires end_ms >= 0 and end_ms <= 9000000000000
+  ensures result >= 0
+=
+  if end_ms >= start_ms then end_ms - start_ms
+  else 0
+
+law lc_otel_duration_nonneg_skew() = lc_otel_duration_ms(500, 400) == 0
+law lc_otel_duration_normal() = lc_otel_duration_ms(100, 350) == 250
+
+fn lc_otel_trace_id(seed: str) -> str = slice(lc_crypto_sha256_hex(seed), 0, 32)
+fn lc_otel_span_id(seed: str) -> str = slice(lc_crypto_sha256_hex(seed), 0, 16)
+fn lc_otel_traceparent(trace_id: str, span_id: str) -> str = "00-" + trace_id + "-" + span_id + "-01"
+
+priv fn lc_otel_attr_str(k: str, v: str) =
+  jv_obj([
+    jv_field("key", jv_str(k)),
+    jv_field("value", jv_obj([jv_field("stringValue", jv_str(v))]))
+  ])
+
+priv fn lc_otel_attr_int(k: str, v: int) =
+  jv_obj([
+    jv_field("key", jv_str(k)),
+    jv_field("value", jv_obj([jv_field("intValue", jv_int(v))]))
+  ])
+
+fn lc_otel_span_jv(
+  trace_id: str,
+  span_id: str,
+  parent_span_id: str,
+  op: GenAiOp,
+  provider: str,
+  model: str,
+  tin: int,
+  tout: int,
+  cache_read: int,
+  cost_micro: int,
+  duration_ms: int,
+  status_ok: int,
+  err_msg: str
+) =
+  let safe_err = lc_redact_text(err_msg) in
+  let attrs = [
+    lc_otel_attr_str("gen_ai.operation.name", lc_otel_op_name(op)),
+    lc_otel_attr_str("gen_ai.system", provider),
+    lc_otel_attr_str("gen_ai.request.model", model),
+    lc_otel_attr_int("gen_ai.usage.input_tokens", tin),
+    lc_otel_attr_int("gen_ai.usage.output_tokens", tout),
+    lc_otel_attr_int("gen_ai.usage.cache_read_tokens", cache_read),
+    lc_otel_attr_int("lumeclaw.cost.micro_usd", cost_micro),
+    lc_otel_attr_int("lumeclaw.duration_ms", duration_ms)
+  ] in
+  jv_obj([
+    jv_field("traceId", jv_str(trace_id)),
+    jv_field("spanId", jv_str(span_id)),
+    jv_field("parentSpanId", jv_str(parent_span_id)),
+    jv_field("name", jv_str(lc_otel_op_name(op) + " " + model)),
+    jv_field("attributes", jv_arr(attrs)),
+    jv_field("status", jv_obj([
+      jv_field("code", jv_int(if status_ok == 1 then 1 else 2)),
+      jv_field("message", jv_str(safe_err))
+    ]))
+  ])
+
+fn lc_otel_otlp_export_json(service_name: str, spans_list) -> str =
+  json_write(jv_obj([
+    jv_field("resourceSpans", jv_arr([
+      jv_obj([
+        jv_field("resource", jv_obj([
+          jv_field("attributes", jv_arr([lc_otel_attr_str("service.name", service_name)]))
+        ])),
+        jv_field("scopeSpans", jv_arr([
+          jv_obj([
+            jv_field("scope", jv_obj([jv_field("name", jv_str("lumeclaw.genai"))])),
+            jv_field("spans", jv_arr(spans_list))
+          ])
+        ]))
+      ])
+    ]))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_otel_genai_trace_and_otlp_json() =
+    let synth = "sk" + "_live_" + "otel11223344556677" in
+    let tid = lc_otel_trace_id("run-42") in
+    let sid = lc_otel_span_id("span-1") in
+    let tp = lc_otel_traceparent(tid, sid) in
+    let sp = lc_otel_span_jv(tid, sid, "", OpChat, "anthropic", "claude-sonnet", 1200, 300, 900, 4500, lc_otel_duration_ms(100, 450), 0, "err key=" + synth) in
+    let out = lc_otel_otlp_export_json("lumeclaw", [sp]) in
+    count(tid) == 32 and count(sid) == 16 and count(tp) == 55 and
+    json_valid(out) and
+    str_find(out, "gen_ai.operation.name", 0) >= 0 and
+    str_find(out, synth, 0) < 0 and
+    str_find(out, "[redacted]", 0) >= 0

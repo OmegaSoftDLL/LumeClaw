@@ -1,0 +1,78 @@
+## intelligence/code-intel/lsp_bridge.src -- Pure-Lume LSP 3.17 JSON-RPC
+## codec, language server resolver, and zero-error diagnostics gate.
+use std/json
+use protocols/mcp/mcp_stdio
+
+fn lc_lsp_server_for_ext(ext: str) -> str =
+    if ext == ".src" or ext == ".lume" then
+        "lume lsp"
+    else if ext == ".ts" or ext == ".tsx" or ext == ".js" then
+        "typescript-language-server --stdio"
+    else if ext == ".rs" then
+        "rust-analyzer"
+    else if ext == ".py" then
+        "pyright-langserver --stdio"
+    else if ext == ".go" then
+        "gopls"
+    else if ext == ".c" or ext == ".cpp" then
+        "clangd"
+    else
+        ""
+
+fn lc_lsp_zero_errors(err_count: int) -> int
+  requires err_count >= 0 and err_count <= 1000000
+  ensures result == 0 or err_count == 0
+=
+  if err_count == 0 then 1 else 0
+
+law lc_lsp_clean_passes() = lc_lsp_zero_errors(0) == 1
+law lc_lsp_any_error_fails() = lc_lsp_zero_errors(1) == 0
+
+fn lc_lsp_init_frame(req_id: int, root_uri: str) -> str =
+  let body = json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(req_id)),
+    jv_field("method", jv_str("initialize")),
+    jv_field("params", jv_obj([
+      jv_field("rootUri", jv_str(root_uri)),
+      jv_field("capabilities", jv_obj(Nil))
+    ]))
+  ])) in
+  lc_mstd_frame_encode(body)
+
+priv fn lc_lsp_pos_frame(req_id: int, method: str, uri: str, line: int, col: int) -> str =
+  let body = json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(req_id)),
+    jv_field("method", jv_str(method)),
+    jv_field("params", jv_obj([
+      jv_field("textDocument", jv_obj([jv_field("uri", jv_str(uri))])),
+      jv_field("position", jv_obj([jv_field("line", jv_int(line)), jv_field("character", jv_int(col))]))
+    ]))
+  ])) in
+  lc_mstd_frame_encode(body)
+
+fn lc_lsp_definition_frame(req_id: int, uri: str, line: int, col: int) -> str = lc_lsp_pos_frame(req_id, "textDocument/definition", uri, line, col)
+
+fn lc_lsp_references_frame(req_id: int, uri: str, line: int, col: int) -> str = lc_lsp_pos_frame(req_id, "textDocument/references", uri, line, col)
+
+fn lc_lsp_hover_frame(req_id: int, uri: str, line: int, col: int) -> str = lc_lsp_pos_frame(req_id, "textDocument/hover", uri, line, col)
+
+fn lc_lsp_diag_summary_json(uri: str, err_count: int, warn_count: int) -> str =
+  json_write(jv_obj([
+    jv_field("uri", jv_str(uri)),
+    jv_field("errors", jv_int(err_count)),
+    jv_field("warnings", jv_int(warn_count)),
+    jv_field("clean", jv_bool(err_count == 0))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_lsp_router_and_framed_roundtrip() =
+    let f_init = lc_lsp_init_frame(1, "file:///work/lumeclaw") in
+    let f_def = lc_lsp_definition_frame(2, "file:///work/lumeclaw/a.src", 10, 4) in
+    let d_init = lc_mstd_frame_decode(f_init) in
+    let d_def = lc_mstd_frame_decode(f_def) in
+    let p_init = json_parse(d_init.body) in
+    let p_def = json_parse(d_def.body) in
+    lc_lsp_server_for_ext(".src") == "lume lsp" and lc_lsp_server_for_ext(".lume") == "lume lsp" and lc_lsp_server_for_ext(".rs") == "rust-analyzer" and lc_lsp_server_for_ext(".ts") == "typescript-language-server --stdio" and lc_lsp_server_for_ext(".py") == "pyright-langserver --stdio" and lc_lsp_server_for_ext(".go") == "gopls" and lc_lsp_server_for_ext(".cpp") == "clangd" and lc_lsp_server_for_ext(".unknown") == "" and lc_lsp_zero_errors(0) == 1 and lc_lsp_zero_errors(3) == 0 and d_init.ok == 1 and p_init.ok and json_str(json_get(p_init.value, "method")) == "initialize" and d_def.ok == 1 and p_def.ok and json_str(json_get(p_def.value, "method")) == "textDocument/definition" and json_valid(lc_lsp_diag_summary_json("file:///a.src", 0, 1))

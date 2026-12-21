@@ -44,6 +44,9 @@ All cryptographic routines reuse Lume's verified `lcrypto_tls.src` and `lx509.sr
 | **Desktop Automation Panic Hotkey** | Global `Ctrl+Shift+Esc` immediately aborts all UI Automation & input injection loops, logs to `desktop_automation_audit`, and displays native Panic HUD. |
 | **Process Spawn Safety** | `std.process` with explicit argument arrays (`Cons`/`Nil`), zero shell string concatenation, allowlisted environment vars (no secret leakage), hard timeouts, and process-tree kill. |
 | **Log & Diagnostic Redaction** | Structured JSONL logger redacts API keys, Bearer tokens, cookies, and signatures before write or export. |
+| **IPI Taint Tracking Firewall (`core/security/taint_guard.src`)** | Monotonic `DataTrust` lattice (`System -> UserDirect -> WorkspaceCode -> UntrustedExternal`) with deterministic injection phrase scanner; `QF_LIA` gate blocks unapproved write, destructive, or network-egress tools on tainted turns (OWASP Agentic #1). |
+| **Datalog Policy-as-Code & JIT Grants (`core/security/policy_engine.src`)** | Stratified negation policy engine powered by `use std/rules` (0 unsafe) evaluating lifecycle hooks (`PreToolUse`, `PostToolUse`, `PreCommit`, `OnSecret`, `OnBudget`) and time-bounded, revocable JIT capability grants. |
+| **Proof-Carrying Patches (`verification/patch_certifier.src`)** | Emits Ed25519 `"Verified Patch"` certificates bound to diff SHA-256 only when LSP errors, failed tests, failed proofs, and detected secrets are all `0` and diff size is within policy bounds. |
 
 ---
 

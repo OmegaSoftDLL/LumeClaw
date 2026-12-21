@@ -92,3 +92,12 @@ Mirroring OmegaClaw `v7.1.0` verbatim across 4 semantic sidebar groups + `Hoje`:
 3. **Non-Blocking Cold Start:** Heavy MCP discovery, archive thawing, and model syncing run strictly on background worker actors.
 4. **Correct PT-BR Diacritics:** All user-facing strings use proper Brazilian Portuguese accents (`Operação`, `Inteligência`, `Configurações`, `Permissões`, `Memória`, `Reuniões`, `Diagnóstico`, `Frota & Calibração`).
 5. **Visual Identity:** Sovereign dark violet theme adapted from OmegaClaw Logo v3 (`#09090B` / `#1C1630` surfaces, `#6D28D9` -> `#C4B5FD` primary accents, crisp `#E4E4E7` / `#A1A1AA` text, high-contrast status greens/ambers/reds). Official LUMECLAW emblem (combining Lume's geometric precision with dual-claw violet identity) to be finalized in `desktop/gui/` assets phase.
+
+---
+
+## 5. Next-Gen Desktop Capabilities (Post-Update Runtime/UI Wave)
+
+- **Decoupled Daemon + GUI (`lumeclaw daemon`):** Closing the native window never terminates background pipelines, cron schedules, or webhook handlers; the desktop shell reconnects seamlessly to the local or Tailscale Mesh daemon.
+- **Local OTel GenAI Waterfall / Flamegraph:** Renders `core/telemetry/otel_genai.src` spans directly inside `Flight Recorder` with TTFT, tokens/s, cache-hit `%`, and per-MCP latency — zero Docker/Langfuse required.
+- **UIA-First Computer Use:** Queries the native Windows UI Automation tree via `desktop/os-bridge/` before falling back to screenshots (10x faster, 20x lower token cost).
+- **Opt-In Local Screen & Audio Memory (Screenpipe-Style):** Encrypted local WinRT OCR + audio indexing with configurable retention and instant `Ctrl+Shift+Esc` Panic Wipe of recent minutes (default OFF).

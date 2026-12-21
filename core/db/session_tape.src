@@ -1,0 +1,83 @@
+## core/db/session_tape.src -- Event-sourced Time-Travel Session Tape,
+## durable crash recovery, and sanitized session fork engine.
+use std/json
+use core/crypto/ct_primitives
+use core/security/redactor
+
+type TapeEventKind =
+  enum TapeUserMsg | TapeAssistantMsg | TapeToolCall | TapeToolResult | TapeCheckpoint | TapeForkMarker
+
+fn lc_tape_kind_name(k: TapeEventKind) -> str = match k
+    TapeUserMsg      => "user-msg"
+    TapeAssistantMsg => "assistant-msg"
+    TapeToolCall     => "tool-call"
+    TapeToolResult   => "tool-result"
+    TapeCheckpoint   => "checkpoint"
+    TapeForkMarker   => "fork-marker"
+
+fn lc_tape_fork_valid(fork_seq: int, total_len: int) -> int
+  requires fork_seq >= 0 and fork_seq <= 1000000
+  requires total_len >= 0 and total_len <= 1000000
+  ensures result == 0 or (fork_seq >= 1 and fork_seq <= total_len)
+=
+  if fork_seq >= 1 and fork_seq <= total_len then 1
+  else 0
+
+## Returns next step to resume after a crash (0 when all steps already committed).
+fn lc_tape_resume_step(last_committed: int, total_steps: int) -> int
+  requires last_committed >= 0 and last_committed <= 1000000
+  requires total_steps >= 0 and total_steps <= 1000000
+  ensures result == 0 or (result == last_committed + 1 and result <= total_steps)
+=
+  if last_committed < total_steps then last_committed + 1
+  else 0
+
+law lc_tape_fork_zero_invalid() = lc_tape_fork_valid(0, 10) == 0
+law lc_tape_fork_past_end_invalid() = lc_tape_fork_valid(11, 10) == 0
+law lc_tape_resume_after_done_zero() = lc_tape_resume_step(5, 5) == 0
+law lc_tape_resume_mid_pipeline() = lc_tape_resume_step(3, 8) == 4
+
+priv fn lc_tape_zeros(n: int, acc: str) -> str = if n <= 0 then acc else lc_tape_zeros(n - 1, acc + "0")
+
+fn lc_tape_genesis_hash() -> str = lc_tape_zeros(64, "")
+
+fn lc_tape_event_canonical(seq: int, kind: TapeEventKind, model: str, safe_payload: str) -> str = str(seq) + "|" + lc_tape_kind_name(kind) + "|" + model + "|" + safe_payload
+
+fn lc_tape_append_event(prev_hash: str, seq: int, kind: TapeEventKind, model: str, payload: str) =
+  let safe_payload = lc_redact_text(payload) in
+  let canon = lc_tape_event_canonical(seq, kind, model, safe_payload) in
+  let h = lc_crypto_receipt_hash(prev_hash, canon) in
+  let j = json_write(jv_obj([
+    jv_field("seq", jv_int(seq)),
+    jv_field("kind", jv_str(lc_tape_kind_name(kind))),
+    jv_field("model", jv_str(model)),
+    jv_field("prev_hash", jv_str(prev_hash)),
+    jv_field("hash", jv_str(h)),
+    jv_field("payload", jv_str(safe_payload))
+  ])) in
+  {seq: seq, kind_name: lc_tape_kind_name(kind), hash: h, json: j}
+
+fn lc_tape_verify_event(prev_hash: str, expected_hash: str, seq: int, kind: TapeEventKind, model: str, payload: str) -> int =
+    let safe_payload = lc_redact_text(payload) in
+    let canon = lc_tape_event_canonical(seq, kind, model, safe_payload) in
+    lc_crypto_receipt_verify(prev_hash, canon, expected_hash)
+
+fn lc_tape_fork_json(parent_id: str, fork_id: str, fork_seq: int, new_model: str, anchor_hash: str) -> str =
+  json_write(jv_obj([
+    jv_field("schema", jv_str("lumeclaw-tape-fork-v1")),
+    jv_field("parent_session_id", jv_str(parent_id)),
+    jv_field("fork_session_id", jv_str(fork_id)),
+    jv_field("fork_seq", jv_int(fork_seq)),
+    jv_field("model", jv_str(new_model)),
+    jv_field("anchor_hash", jv_str(anchor_hash))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_tape_chain_fork_and_redaction() =
+    let synth = "sk" + "_live_" + "tape99887766554433" in
+    let gen = lc_tape_genesis_hash() in
+    let e1 = lc_tape_append_event(gen, 1, TapeUserMsg, "codex", "debug key=" + synth) in
+    let e2 = lc_tape_append_event(e1.hash, 2, TapeAssistantMsg, "codex", "checked") in
+    let fk = lc_tape_fork_json("sess-a", "sess-b", 1, "claude-sonnet", e1.hash) in
+    count(gen) == 64 and str_find(e1.json, synth, 0) < 0 and str_find(e1.json, "[redacted]", 0) >= 0 and lc_tape_verify_event(gen, e1.hash, 1, TapeUserMsg, "codex", "debug key=" + synth) == 1 and lc_tape_verify_event(e1.hash, e2.hash, 2, TapeAssistantMsg, "codex", "checked") == 1 and lc_tape_verify_event(e1.hash, e2.hash, 2, TapeAssistantMsg, "codex", "tampered") == 0 and lc_tape_fork_valid(1, 2) == 1 and lc_tape_fork_valid(3, 2) == 0 and lc_tape_resume_step(2, 5) == 3 and lc_tape_resume_step(5, 5) == 0 and json_valid(fk)

@@ -1,0 +1,74 @@
+## runtime/router/context_compiler.src -- Prefix-cache-aware context budget
+## compiler, exact micro-USD cache savings, and L1 compaction anchor builder.
+use std/json
+use core/crypto/ct_primitives
+
+type ContextTier =
+  enum TierImmutableSystem | TierStableTools | TierSemiStableRepo | TierDynamicHistory
+
+fn lc_ctx_tier_rank(t: ContextTier) -> int = match t
+    TierImmutableSystem => 0
+    TierStableTools     => 1
+    TierSemiStableRepo  => 2
+    TierDynamicHistory  => 3
+
+fn lc_ctx_budget_ok(sys_tok: int, tools_tok: int, repo_tok: int, hist_tok: int, max_window: int, reserve_out: int) -> int
+  requires sys_tok >= 0 and sys_tok <= 2000000
+  requires tools_tok >= 0 and tools_tok <= 2000000
+  requires repo_tok >= 0 and repo_tok <= 2000000
+  requires hist_tok >= 0 and hist_tok <= 2000000
+  requires max_window >= 0 and max_window <= 2000000
+  requires reserve_out >= 0 and reserve_out <= 2000000
+  ensures result == 0 or (sys_tok + tools_tok + repo_tok + hist_tok + reserve_out <= max_window)
+=
+  if sys_tok + tools_tok + repo_tok + hist_tok + reserve_out <= max_window then 1
+  else 0
+
+fn lc_ctx_cache_hit_pct(cached_tok: int, total_in_tok: int) -> int
+  requires cached_tok >= 0 and cached_tok <= 2000000
+  requires total_in_tok >= 0 and total_in_tok <= 2000000
+  requires cached_tok <= total_in_tok
+  ensures result >= 0 and result <= 100
+=
+  if total_in_tok == 0 then 0
+  else (cached_tok * 100) / total_in_tok
+
+## Exact integer micro-USD saved by prefix caching (rate is micro-USD per 1M tokens).
+fn lc_ctx_cache_saved_micro(cached_tok: int, input_rate_per_m: int, discount_pct: int) -> int =
+    let saved = cached_tok * input_rate_per_m / 1000000 * discount_pct / 100 in
+    if saved < 0 then
+        0
+    else
+        saved
+
+fn lc_ctx_needs_compaction(used_tok: int, max_window: int, threshold_pct: int) -> int
+  requires used_tok >= 0 and used_tok <= 2000000
+  requires max_window >= 1 and max_window <= 2000000
+  requires threshold_pct >= 1 and threshold_pct <= 100
+  ensures result == 0 or (used_tok * 100 >= max_window * threshold_pct)
+=
+  if used_tok * 100 >= max_window * threshold_pct then 1
+  else 0
+
+law lc_ctx_overflow_blocked() = lc_ctx_budget_ok(10000, 20000, 50000, 120000, 200000, 8192) == 0
+law lc_ctx_full_cache_hit() = lc_ctx_cache_hit_pct(50000, 50000) == 100
+law lc_ctx_zero_input_zero_hit() = lc_ctx_cache_hit_pct(0, 0) == 0
+
+fn lc_ctx_prefix_hash(system_prompt: str, sorted_tools_csv: str) -> str = lc_crypto_sha256_hex(system_prompt + "\n---TOOLS---\n" + sorted_tools_csv)
+
+fn lc_ctx_anchor_json(decisions: str, files_touched: str, pending_tests: str) -> str =
+  json_write(jv_obj([
+    jv_field("schema", jv_str("lumeclaw-anchor-v1")),
+    jv_field("decisions", jv_str(decisions)),
+    jv_field("files_touched", jv_str(files_touched)),
+    jv_field("pending_tests", jv_str(pending_tests))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ctx_budget_cache_and_anchor() =
+    let h1 = lc_ctx_prefix_hash("sys", "a,b,c") in
+    let h2 = lc_ctx_prefix_hash("sys", "a,b,c") in
+    let h3 = lc_ctx_prefix_hash("sys", "b,a,c") in
+    let anchor = lc_ctx_anchor_json("ADR-007", "taint_guard.src", "lume verify") in
+    lc_ctx_tier_rank(TierImmutableSystem) < lc_ctx_tier_rank(TierStableTools) and lc_ctx_tier_rank(TierStableTools) < lc_ctx_tier_rank(TierSemiStableRepo) and lc_ctx_tier_rank(TierSemiStableRepo) < lc_ctx_tier_rank(TierDynamicHistory) and lc_ctx_budget_ok(4000, 6000, 20000, 50000, 200000, 8192) == 1 and lc_ctx_budget_ok(10000, 20000, 50000, 120000, 200000, 8192) == 0 and lc_ctx_cache_hit_pct(80000, 100000) == 80 and lc_ctx_cache_saved_micro(1000000, 3000000, 90) == 2700000 and lc_ctx_needs_compaction(170000, 200000, 85) == 1 and lc_ctx_needs_compaction(100000, 200000, 85) == 0 and h1 == h2 and h1 != h3 and json_valid(anchor)

@@ -82,3 +82,13 @@ Connects four subsystems into a self-improving loop (persisted `lastHealth` + 1-
    - Routes model execution with proven OS headroom reservation: **`PlaceLocal`** (`$0`) → **`PlaceTailscaleMesh`** (when `allowRemoteTools` is ON and a trusted peer fits, sealed with Ed25519 flight receipt) → **`PlaceCloudFallback`** (gated by Budget Guard).
 3. **Opt-In Zero-Copy Local Fine-Tuning Bridge (`dlpack_finetune_spec.src`):**
    - Zero Python required for normal LUMECLAW operation. When a user explicitly enables local LoRA/QLoRA training against a curated RLVR dataset, validates dataset path isolation (`path_guard`), LoRA rank (`4..128`), and epoch bounds (`1..20`) for zero-copy **`std/cpython` (`python_dlpack`)** handoff.
+
+---
+
+## 7. Prefix-Cache Context Compiler & Local OTel GenAI Telemetry
+
+1. **Prefix-Cache-Aware Context Compiler (`runtime/router/context_compiler.src`):**
+   - Enforces strict cache-friendly ordering (`TierImmutableSystem < TierStableTools < TierSemiStableRepo < TierDynamicHistory`) with SHA-256 stable-prefix hashing.
+   - Proves context-window fit (`QF_LIA`), computes exact integer `cache_hit_pct` and micro-USD savings, triggers anchor compaction (`lumeclaw-anchor-v1`) preserving decisions, touched files, and pending tests.
+2. **Local OpenTelemetry GenAI Telemetry (`core/telemetry/otel_genai.src`):**
+   - Portable zero-unsafe W3C `traceparent` + OTLP `resourceSpans` JSON exporter following OpenTelemetry GenAI Semantic Conventions (`chat`, `execute_tool`, `rag.search`, `mcp.call`, `build.verify`) with automatic error secret redaction and skew-clamped durations.

@@ -1,0 +1,86 @@
+## protocols/mcp/universal_importer.src -- Zero-Trust .lumeskill manifest gate
+## and 1-click ecosystem rules/MCP importer (AGENTS/CLAUDE/.cursorrules/mcp.json).
+use std/json
+use std/text
+use core/security/path_guard
+
+## Zero-trust activation rule: skill must carry a valid signature, and any
+## shell or network capability requires explicit user approval.
+fn lc_uimp_skill_allowed(sig_valid: int, has_shell_exec: int, has_net_egress: int, user_approved_priv: int) -> int
+  requires sig_valid == 0 or sig_valid == 1
+  requires has_shell_exec == 0 or has_shell_exec == 1
+  requires has_net_egress == 0 or has_net_egress == 1
+  requires user_approved_priv == 0 or user_approved_priv == 1
+  ensures result == 0 or (sig_valid == 1 and ((has_shell_exec == 0 and has_net_egress == 0) or user_approved_priv == 1))
+=
+  if sig_valid == 1 and ((has_shell_exec == 0 and has_net_egress == 0) or user_approved_priv == 1) then 1
+  else 0
+
+law lc_uimp_unsigned_always_blocked() = lc_uimp_skill_allowed(0, 0, 0, 1) == 0
+law lc_uimp_unapproved_shell_blocked() = lc_uimp_skill_allowed(1, 1, 0, 0) == 0
+law lc_uimp_unapproved_egress_blocked() = lc_uimp_skill_allowed(1, 0, 1, 0) == 0
+law lc_uimp_signed_pure_allowed() = lc_uimp_skill_allowed(1, 0, 0, 0) == 1
+law lc_uimp_signed_approved_priv_allowed() = lc_uimp_skill_allowed(1, 1, 1, 1) == 1
+
+fn lc_uimp_detect_format(rel_path: str) =
+    let checked = lc_path_check_relative(rel_path) in
+    if checked.ok != 1 then
+        {ok: 0, format: "invalid", normalized: "", reason: checked.reason}
+    else
+        let n = checked.normalized in
+        if n == "LUMECLAW.md" then
+            {ok: 1, format: "lumeclaw", normalized: n, reason: ""}
+        else if n == "AGENTS.md" then
+            {ok: 1, format: "agents-md", normalized: n, reason: ""}
+        else if n == "CLAUDE.md" then
+            {ok: 1, format: "claude-md", normalized: n, reason: ""}
+        else if n == ".cursorrules" then
+            {ok: 1, format: "cursorrules", normalized: n, reason: ""}
+        else if n == ".github/copilot-instructions.md" then
+            {ok: 1, format: "copilot-instructions", normalized: n, reason: ""}
+        else if n == "SKILL.md" then
+            {ok: 1, format: "skill-md", normalized: n, reason: ""}
+        else if n == "mcp.json" then
+            {ok: 1, format: "mcp-json", normalized: n, reason: ""}
+        else
+            {ok: 0, format: "unknown", normalized: n, reason: "unsupported rule or manifest format"}
+
+priv fn lc_uimp_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_uimp_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+## Flags unpinned remote/eval execution patterns commonly abused in MCP configs.
+fn lc_uimp_mcp_supply_chain_risk(cmd: str, args_text: str) -> int =
+    let full = lc_uimp_lower(cmd + " " + args_text, 0, "") in
+    if str_find(full, "npx", 0) >= 0 or str_find(full, "curl", 0) >= 0 or str_find(full, "wget", 0) >= 0 or str_find(full, "-enc", 0) >= 0 or str_find(full, "irm ", 0) >= 0 or str_find(full, "iex", 0) >= 0 then
+        1
+    else
+        0
+
+fn lc_uimp_manifest_json(skill_id: str, version: str, signer_kid: str, allows_shell: int, allows_net: int) -> str =
+  json_write(jv_obj([
+    jv_field("schema", jv_str("lumeskill-manifest-v1")),
+    jv_field("id", jv_str(skill_id)),
+    jv_field("version", jv_str(version)),
+    jv_field("signer_kid", jv_str(signer_kid)),
+    jv_field("permissions", jv_obj([
+      jv_field("shell_exec", jv_bool(allows_shell == 1)),
+      jv_field("network_egress", jv_bool(allows_net == 1))
+    ]))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_uimp_skill_gate_and_formats() =
+    let f_lc = lc_uimp_detect_format("LUMECLAW.md") in
+    let f_ag = lc_uimp_detect_format("AGENTS.md") in
+    let f_cl = lc_uimp_detect_format("CLAUDE.md") in
+    let f_cu = lc_uimp_detect_format(".cursorrules") in
+    let f_cp = lc_uimp_detect_format(".github\\copilot-instructions.md") in
+    let f_sk = lc_uimp_detect_format("SKILL.md") in
+    let f_mc = lc_uimp_detect_format("mcp.json") in
+    let f_tr = lc_uimp_detect_format("../../CLAUDE.md") in
+    f_lc.format == "lumeclaw" and f_ag.format == "agents-md" and f_cl.format == "claude-md" and f_cu.format == "cursorrules" and f_cp.format == "copilot-instructions" and f_sk.format == "skill-md" and f_mc.format == "mcp-json" and f_tr.ok == 0 and lc_uimp_skill_allowed(0, 0, 0, 1) == 0 and lc_uimp_skill_allowed(1, 0, 0, 0) == 1 and lc_uimp_skill_allowed(1, 1, 0, 0) == 0 and lc_uimp_skill_allowed(1, 1, 1, 1) == 1 and lc_uimp_mcp_supply_chain_risk("npx", "-y some-unpinned-mcp") == 1 and lc_uimp_mcp_supply_chain_risk("lumeclaw", "--mcp-stdio") == 0 and json_valid(lc_uimp_manifest_json("odsi.rag", "1.0.0", "1494178398f756ce", 0, 0))

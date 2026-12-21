@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`90/90` `.src` files verified + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Zero-Rework Backend + Sovereign Edge Extensions Complete (latest 4 modules + docs uncommitted). Holding `desktop/` UI & concurrent streaming loops for next Lume release.
+> **Current Phase:** **`100/100` project `.src` files verified + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Zero-Rework Backend + Sovereign Edge Extensions (`4918462`) + Frontier Architecture Wave (10 next-gen modules/specs, uncommitted). Holding `desktop/` UI, `lumeclaw daemon` live loop, live LSP stdio loop, Flamegraph UI, UIA-first Computer Use & Screenpipe memory, and concurrent streaming loops for next Lume release.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -29,7 +29,21 @@
 - [x] `distribution/{release_signer,fleet_updater,deploy_check}.src` (`SHA256SUMS`, Ed25519 manifest verify, differential `HTTP Range 206` chunk/apply proofs, tri-machine fleet check).
 - [x] `core/lumeclaw_cli.src` -> compiled native **`build/lumeclaw-cli.exe` (`700,928` B / ~684 KB)** and live-tested (`--version`, `--health`, `--discover-clis`, `--init-db`, `--inspect-legacy`).
 - [x] `verification/phase_backend_complete_gate.src` (`14/14` PASS, `86/86` `.src`, `CRLF_COUNT=0`, `0` new unsafe lines; committed `1b932ba`).
-- [x] **Sovereign Edge Extensions (`90/90` `.src`):** `runtime/local-ai/gguf_inspector.src` (GGUF v2/v3 header parser + `QF_LIA` RAM estimator), `intelligence/cognitive-os/rlvr_collector.src` (opt-in RLVR oracle + redacted JSONL), `runtime/router/hardware_fit.src` (live `std/sysinfo` probe + `Local -> Mesh -> Cloud` placement), `runtime/local-ai/dlpack_finetune_spec.src` (zero-copy `std/cpython` `python_dlpack` job validator). All `4/4` PASS (`18s`, `0` unsafe lines).
+- [x] **Sovereign Edge Extensions (`90/90` `.src`, committed `4918462`):** `runtime/local-ai/gguf_inspector.src` (GGUF v2/v3 header parser + `QF_LIA` RAM estimator), `intelligence/cognitive-os/rlvr_collector.src` (opt-in RLVR oracle + redacted JSONL), `runtime/router/hardware_fit.src` (live `std/sysinfo` probe + `Local -> Mesh -> Cloud` placement), `runtime/local-ai/dlpack_finetune_spec.src` (zero-copy `std/cpython` `python_dlpack` job validator). All `4/4` PASS (`18s`, `0` unsafe lines).
+
+### Frontier Architecture Wave **(COMPLETED 2026-12-21 — `100/100` `.src`, uncommitted)**
+- [x] **ADR-007 & Blueprint Docs:** Documented all 10 next-gen capabilities in `memory/DECISIONS.md` and `docs/03`–`08` + `core/telemetry/README.md`.
+- [x] `core/security/taint_guard.src` (IPI firewall & monotonic `DataTrust` lattice, OWASP Agentic #1).
+- [x] `core/security/policy_engine.src` (stratified Datalog policy-as-code via `use std/rules` + revocable JIT grants, 0 unsafe).
+- [x] `runtime/router/context_compiler.src` (prefix-cache tier ordering, integer micro-USD savings, L1 anchor compaction).
+- [x] `core/db/session_tape.src` (event-sourced hash-chained session tape, redacted payloads, crash-resume & fork proofs).
+- [x] `core/telemetry/otel_genai.src` (portable W3C `traceparent` + OTLP GenAI JSON exporter, zero Docker / zero Linux syscalls).
+- [x] `intelligence/code-intel/lsp_bridge.src` (LSP 3.17 framed JSON-RPC codec, 6-ecosystem server resolver, zero-error gate).
+- [x] `verification/patch_certifier.src` (Ed25519 `"Verified Patch"` certificate bound to diff SHA-256).
+- [x] `protocols/mcp/universal_importer.src` (zero-trust `.lumeskill` capability gate + 1-click importer for 7 rule/MCP formats + supply-chain scanner).
+- [x] `protocols/a2a/acp_protocol.src` (Zed/JetBrains/Neovim ACP session FSM & JSON-RPC 2.0 codec).
+- [x] `verification/phase_frontier_gate.src` (`10/10` `lume verify` PASS, `0` new unsafe lines, `CRLF_COUNT=0`, `100/100` project `.src`).
+- [ ] Held for post-update Lume release: `lumeclaw daemon` 24/7 live loop, live LSP stdio wire loop, OTel Flamegraph UI, UIA-first Computer Use, and opt-in local Screen/Audio memory w/ `Ctrl+Shift+Esc` Panic Wipe.
 
 ---
 

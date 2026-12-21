@@ -1,0 +1,78 @@
+## core/security/policy_engine.src -- Declarative Policy-as-Code & JIT
+## capability grants powered by Lume's verified std/rules Datalog engine.
+use std/rules
+use std/text
+
+type HookEvent =
+  enum HookPreToolUse | HookPostToolUse | HookPreCommit | HookOnSecret | HookOnBudget
+
+fn lc_pol_hook_name(h: HookEvent) -> str = match h
+    HookPreToolUse  => "PreToolUse"
+    HookPostToolUse => "PostToolUse"
+    HookPreCommit   => "PreCommit"
+    HookOnSecret    => "OnSecret"
+    HookOnBudget    => "OnBudget"
+
+## Formal JIT capability grant lifetime check (fail-closed on revoke or expiry).
+fn lc_pol_grant_active(now_sec: int, expires_sec: int, revoked: int) -> int
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires expires_sec >= 0 and expires_sec <= 4102444800
+  requires revoked == 0 or revoked == 1
+  ensures result == 0 or (revoked == 0 and now_sec < expires_sec)
+=
+  if revoked == 0 and now_sec < expires_sec then 1
+  else 0
+
+law lc_pol_revoked_never_active() = lc_pol_grant_active(100, 500, 1) == 0
+law lc_pol_expired_never_active() = lc_pol_grant_active(500, 500, 0) == 0
+law lc_pol_valid_grant_active() = lc_pol_grant_active(100, 500, 0) == 1
+
+priv fn lc_pol_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_pol_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+fn lc_pol_is_dangerous_cmd(cmd: str) -> int =
+    let low = lc_pol_lower(cmd, 0, "") in
+    if str_find(low, "drop table", 0) >= 0 or str_find(low, "rm -rf", 0) >= 0 or str_find(low, "git push --force", 0) >= 0 or str_find(low, "release-signing.key", 0) >= 0 or str_find(low, "truncate table", 0) >= 0 then
+        1
+    else
+        0
+
+## Evaluates action(actor, tool, target) via stratified Datalog with negation.
+fn lc_pol_evaluate(actor: str, tool: str, target: str, has_active_jit: int) =
+    let p0 = rl_new() in
+    let p1 = rl_add_fact(p0, "action", [actor, tool, target]) in
+    let p2 = rl_add_facts(p1, "denied_tool", [["shell_destructive"], ["git_force_push"], ["db_drop"]]) in
+    let p3 = rl_add_facts(p2, "protected_target", [[".env"], ["release-signing.key"], ["main"]]) in
+    let p4 = if has_active_jit == 1 then rl_add_fact(p3, "jit_grant", [actor, tool]) else p3 in
+    let p5 = rl_add_rule(p4, "block_denied", "blocked", [rl_var("A"), rl_var("T"), rl_var("X")], [
+        rl_pos("action", [rl_var("A"), rl_var("T"), rl_var("X")]),
+        rl_pos("denied_tool", [rl_var("T")]),
+        rl_neg("jit_grant", [rl_var("A"), rl_var("T")])
+    ]) in
+    let p6 = rl_add_rule(p5, "block_protected", "blocked", [rl_var("A"), rl_var("T"), rl_var("X")], [
+        rl_pos("action", [rl_var("A"), rl_var("T"), rl_var("X")]),
+        rl_pos("protected_target", [rl_var("X")]),
+        rl_neg("jit_grant", [rl_var("A"), rl_var("T")])
+    ]) in
+    let res = rl_eval(p6) in
+    if res.ok != 1 then
+        {allowed: 0, decision: "deny-policy-error", blocked_hits: 1, stratified_ok: 0}
+    else
+        let hits = rl_count(res, "blocked") in
+        if hits > 0 then
+            {allowed: 0, decision: "deny", blocked_hits: hits, stratified_ok: 1}
+        else
+            {allowed: 1, decision: "allow", blocked_hits: 0, stratified_ok: 1}
+
+## --- Tests ---
+
+fn test_lc_pol_datalog_and_jit_grants() =
+    let d1 = lc_pol_evaluate("coder", "shell_destructive", "tmp/out", 0) in
+    let d2 = lc_pol_evaluate("coder", "shell_destructive", "tmp/out", 1) in
+    let d3 = lc_pol_evaluate("coder", "fs_write", ".env", 0) in
+    let d4 = lc_pol_evaluate("coder", "fs_read", "README.md", 0) in
+    d1.stratified_ok == 1 and d1.allowed == 0 and d1.decision == "deny" and d2.stratified_ok == 1 and d2.allowed == 1 and d2.decision == "allow" and d3.stratified_ok == 1 and d3.allowed == 0 and d3.decision == "deny" and d4.stratified_ok == 1 and d4.allowed == 1 and d4.decision == "allow" and lc_pol_is_dangerous_cmd("git push --force origin main") == 1 and lc_pol_is_dangerous_cmd("DROP TABLE users;") == 1 and lc_pol_is_dangerous_cmd("lume verify core/boot.src") == 0 and lc_pol_hook_name(HookPreToolUse) == "PreToolUse" and lc_pol_grant_active(1000, 1300, 0) == 1 and lc_pol_grant_active(1000, 1300, 1) == 0 and lc_pol_grant_active(1300, 1300, 0) == 0

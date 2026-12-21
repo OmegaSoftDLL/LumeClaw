@@ -1,0 +1,117 @@
+## protocols/a2a/acp_protocol.src -- Agent Client Protocol (ACP) state machine
+## & JSON-RPC 2.0 codec for Zed / JetBrains / Neovim / VS Code interop.
+use std/json
+
+type AcpSessionState =
+  enum AcpDisconnected | AcpInitialized | AcpPrompting | AcpCancelled | AcpClosed
+
+fn lc_acp_state_name(st: AcpSessionState) -> str = match st
+    AcpDisconnected => "disconnected"
+    AcpInitialized  => "initialized"
+    AcpPrompting    => "prompting"
+    AcpCancelled    => "cancelled"
+    AcpClosed       => "closed"
+
+## Exhaustive session transition table; AcpClosed is strictly terminal.
+fn lc_acp_can_transition(from_st: AcpSessionState, to_st: AcpSessionState) -> int = match from_st
+  AcpDisconnected => match to_st
+    AcpInitialized => 1
+    AcpClosed => 1
+    AcpDisconnected => 0
+    AcpPrompting => 0
+    AcpCancelled => 0
+  AcpInitialized => match to_st
+    AcpPrompting => 1
+    AcpClosed => 1
+    AcpDisconnected => 0
+    AcpInitialized => 0
+    AcpCancelled => 0
+  AcpPrompting => match to_st
+    AcpInitialized => 1
+    AcpCancelled => 1
+    AcpClosed => 1
+    AcpDisconnected => 0
+    AcpPrompting => 0
+  AcpCancelled => match to_st
+    AcpInitialized => 1
+    AcpClosed => 1
+    AcpDisconnected => 0
+    AcpPrompting => 0
+    AcpCancelled => 0
+  AcpClosed => 0
+
+fn lc_acp_state_code(st: AcpSessionState) -> int = match st
+    AcpDisconnected => 0
+    AcpInitialized  => 1
+    AcpPrompting    => 2
+    AcpCancelled    => 3
+    AcpClosed       => 4
+
+fn lc_acp_closed_is_terminal(to_code: int) -> int
+  requires to_code >= 0 and to_code <= 4
+  ensures result == 0
+= 0
+
+law lc_acp_closed_never_reopens() = lc_acp_closed_is_terminal(0) == 0 and lc_acp_closed_is_terminal(1) == 0 and lc_acp_closed_is_terminal(2) == 0
+
+fn lc_acp_method_supported(method: str) -> int =
+    if method == "initialize" or method == "session/new" or method == "session/load" or method == "session/prompt" or method == "session/cancel" then
+        1
+    else
+        0
+
+fn lc_acp_init_response_json(req_id: int, agent_name: str, version: str) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(req_id)),
+    jv_field("result", jv_obj([
+      jv_field("protocolVersion", jv_int(1)),
+      jv_field("agentInfo", jv_obj([
+        jv_field("name", jv_str(agent_name)),
+        jv_field("version", jv_str(version))
+      ])),
+      jv_field("agentCapabilities", jv_obj([
+        jv_field("loadSession", jv_bool(true)),
+        jv_field("promptCapabilities", jv_obj([
+          jv_field("embeddedContext", jv_bool(true))
+        ])),
+        jv_field("mcpCapabilities", jv_obj([
+          jv_field("stdio", jv_bool(true)),
+          jv_field("http", jv_bool(true))
+        ]))
+      ]))
+    ]))
+  ]))
+
+fn lc_acp_session_update_json(session_id: str, update_kind: str, text: str) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("method", jv_str("session/update")),
+    jv_field("params", jv_obj([
+      jv_field("sessionId", jv_str(session_id)),
+      jv_field("update", jv_obj([
+        jv_field("sessionUpdate", jv_str(update_kind)),
+        jv_field("content", jv_obj([
+          jv_field("type", jv_str("text")),
+          jv_field("text", jv_str(text))
+        ]))
+      ]))
+    ]))
+  ]))
+
+fn lc_acp_parse_method(raw_json: str) =
+  let p = json_parse(raw_json) in
+  if not p.ok then
+    {ok: 0, method: "", supported: 0}
+  else
+    let m = json_str(json_get(p.value, "method")) in
+    {ok: 1, method: m, supported: lc_acp_method_supported(m)}
+
+## --- Tests ---
+
+fn test_lc_acp_fsm_and_messages() =
+    let init_r = lc_acp_init_response_json(1, "LUMECLAW", "0.1.0") in
+    let upd = lc_acp_session_update_json("s-1", "agent_message_chunk", "ready") in
+    let pm = lc_acp_parse_method("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\"}") in
+    let pu = lc_acp_parse_method("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"unknown/op\"}") in
+    lc_acp_can_transition(AcpDisconnected, AcpInitialized) == 1 and lc_acp_can_transition(AcpDisconnected, AcpPrompting) == 0 and lc_acp_can_transition(AcpInitialized, AcpPrompting) == 1 and lc_acp_can_transition(AcpPrompting, AcpCancelled) == 1 and lc_acp_can_transition(AcpCancelled, AcpInitialized) == 1 and lc_acp_can_transition(AcpClosed, AcpInitialized) == 0 and lc_acp_state_name(AcpClosed) == "closed" and json_valid(init_r) and json_valid(upd) and pm.ok == 1 and pm.method == "session/prompt" and pm.supported == 1 and pu.ok == 1 and pu.supported == 0

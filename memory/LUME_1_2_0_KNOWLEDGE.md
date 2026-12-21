@@ -1,6 +1,7 @@
 # LUME `1.2.0` Knowledge Base (Anti-Compaction Reference)
 
 > Distilled from `lume help --all`, `lume manual ref` (all 11 sections + diagnostics table `[A0001]`–`[W0065]`), `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through `2026.51.25`).
+> **Golden Rule:** Whenever a Lume compiler, stdlib, verifier, or toolchain bug/limitation is hit, **always** give Ricardo Bueno a concise, copy-paste-ready technical message in `pt-BR` to forward to the Lume dev for the next release.
 
 ---
 
@@ -54,6 +55,8 @@
 13. **Avoid `[W0001]` in redaction tests:** construct synthetic secret-shaped test strings dynamically (`"sk" + "_live_" + "..."`) so the compiler secret lint stays clean.
 14. **Brace escaping `[W0006]` in split string literals:** in Lume strings, `}}` writes ONE `}` even when no `{` opened inside that literal (e.g., when concatenating JSON around a variable). Prefer `json_write(jv_obj(...))` instead of manual JSON string concatenation.
 15. **Stdlib collision (`std/sh` + `std/http`):** in Lume `1.2.0` (`36922f4e`), importing both `use std/sh` and `use std/http` fails with `[T1001]`/`[T1002]` because both define a constructor named `Failed` with different arities (`3` vs `2`). Workaround: use `std/hostio` (`hio_resolve`) + builtin `os_run_capture_limit` alongside `std/http` until the compiler namespaces constructors per module.
+16. **`runtime_checked` contracts & `lume verify` `'alone'` crash:** in Lume `1.2.0` (`36922f4e`), contracts (`requires`/`ensures`) on nested nonlinear arithmetic (`((a * b) / c) * d / e`) or ADT `match` bodies fall back to `status: "runtime_checked"`, causing `lume certify` to exit `3` (`unverified`) and triggering a `lume verify` driver crash (`this value has no field 'alone'`). Modules with `0` proof obligations also exit `3` in `lume certify`. Keep contracts in `QF_LIA`/linear forms and include at least one statically provable `law`/contract per verified module.
+17. **`std/observe` Linux-only syscalls on Windows:** `C:\Lume\compiler\stage1\observe.src:38` hardcodes Linux `sys_call(228, ...)` (`clock_gettime`) and `buf_shared`, so `std/observe` is not portable on Windows. Workaround used in `core/telemetry/otel_genai.src`: pure portable W3C `traceparent` + OTLP JSON exporter with zero OS syscalls.
 
 ---
 

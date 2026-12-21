@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `SOVEREIGN_EDGE_EXTENSIONS_COMPLETE_90_OF_90`
+> **Phase Marker:** `FRONTIER_ARCHITECTURE_WAVE_COMPLETE_100_OF_100`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **90/90 `.src` Files Verified + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Includes all zero-rework backend modules plus 4 Sovereign Edge Extensions (`gguf_inspector.src`, `rlvr_collector.src`, `hardware_fit.src` w/ live `std/sysinfo` probe, and `dlpack_finetune_spec.src`). Only UI/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, concurrent multi-stream live loops, WASM Web Companion & installers) remain awaiting the Lume dev's next drop.
+4. **Current Phase:** **100/100 Project `.src` Files Verified + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Includes all zero-rework backend modules, Sovereign Edge Extensions (`4918462`), and the **Frontier Architecture Wave (`ADR-007`, uncommitted)** covering 9 new zero-rework engines + `verification/phase_frontier_gate.src`. Only UI/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, `lumeclaw daemon` 24/7 live loop, live LSP stdio loop, Flamegraph UI, UIA-first Computer Use, opt-in Screen/Audio memory w/ Panic Wipe, concurrent multi-stream live loops, WASM Web Companion & installers) remain awaiting the Lume dev's next drop.
 
 ---
 
@@ -35,6 +35,7 @@
 7. **Read-Only & Off-Limits References:** Never modify files inside `55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`. **NEVER touch, read, modify, or treat as authoritative** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\53 - LUME` (outdated project folder — always use the installed Lume toolchain on this PC).
 8. **Brand Namespace:** `LUMECLAW`, `~/.lumeclaw/`, `lumeclaw-asset://`, `lumeclaw-*` MCP servers, `LumeDesign Studio`, `lume-sdk`, `LUMECLAW.md`.
 9. **Ready-to-Run Script Rule:** Whenever Ricardo must run interactive/local terminal steps, deliver a validated pure-ASCII PowerShell 5.1 `.ps1` script outside git repos and one single command to execute it.
+10. **Lume Language Bug Reporting Rule (Golden Rule):** Whenever any Lume compiler, stdlib, verifier, or toolchain bug/limitation is encountered, **ALWAYS** proactively draft a concise, technical, ready-to-send bug report message in **Portuguese (`pt-BR`)** for the Lume dev so the fix lands in the next Lume release.
 
 ---
 
@@ -118,10 +119,17 @@
   - Implemented `runtime/local-ai/{gguf_inspector,dlpack_finetune_spec}.src`, `intelligence/cognitive-os/rlvr_collector.src` (opt-in default OFF + redacted JSONL), and `runtime/router/hardware_fit.src` (live `std/sysinfo` probe on `Dell-G3`: `total_mb: 32529`, `avail_mb: 15385`, `logical_cores: 12`).
   - `lume verify --jobs=2` (`4` files): **`4 passed, 0 failed`** (`18s`), `lume audit unsafe`: **`4/4` zero unsafe lines** in project code, `CRLF_COUNT=0`, **`TOTAL_SRC=90`**.
 
+  - Committed locally on `main` as **`4918462`** (`13 files changed, 271 insertions(+), 7 deletions(-)`, `0` remotes).
+- **Frontier Architecture Wave Documented & Verified (`100/100` project `.src`, 2026-12-21):**
+  - Added **ADR-007** (`memory/DECISIONS.md`), `core/telemetry/README.md`, and updated `docs/03`–`08`.
+  - Implemented & verified 9 zero-rework pure-Lume engines + gate (`core/security/{taint_guard,policy_engine}.src`, `runtime/router/context_compiler.src`, `core/db/session_tape.src`, `core/telemetry/otel_genai.src`, `intelligence/code-intel/lsp_bridge.src`, `verification/patch_certifier.src`, `protocols/mcp/universal_importer.src`, `protocols/a2a/acp_protocol.src`, `verification/phase_frontier_gate.src`).
+  - Documented Lume `1.2.0` Rule #16 (`runtime_checked` contracts causing `lume certify` exit `3` and `lume verify` `'alone'` driver crash).
+  - `lume verify --jobs=2`: **`10 passed (6 from cache), 0 failed`**, `phase_frontier_gate.src` exit `0` (`"total_verified_files":100,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`5/10` zero even transitively; rest only `lcrypto_tls.src: 4`), `CRLF_COUNT=0`, **`PROJ=100`** (plus 1 gitignored `build/lumeclaw-cli.exe.bundled.src`).
+
 ---
 
-## 5. Resume Protocol (90/90 Complete — Uncommitted Sovereign Edge Batch)
+## 5. Resume Protocol (100/100 Complete — Uncommitted Frontier Architecture Wave)
 
-1. Commit this zero-rework backend wave locally when authorized (`build/` is already gitignored).
-2. Send the documented Lume `1.2.0` findings (`std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`) to the Lume dev.
-3. Once the next Lume UI/threading delivery lands, run `lume verify --jobs=2` across all `86` `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`**, live concurrent streaming loops, installers, and tri-machine verification.
+1. Commit this Frontier Architecture Wave locally when Ricardo authorizes (`build/` is already gitignored).
+2. Send the documented Lume `1.2.0` findings (`std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`, and `runtime_checked` -> `'alone'` verify driver crash) to the Lume dev.
+3. Once the next Lume UI/threading delivery lands, run `lume verify --jobs=2` across all `100` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`** (incl. Flamegraph UI, UIA-first Computer Use, opt-in Screen/Audio memory w/ Panic Wipe), `lumeclaw daemon` 24/7, live LSP stdio loop, live concurrent streaming loops, installers, and tri-machine verification.
