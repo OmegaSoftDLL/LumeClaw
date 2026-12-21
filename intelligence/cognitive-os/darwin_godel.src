@@ -1,0 +1,33 @@
+## intelligence/cognitive-os/darwin_godel.src -- Self-evolution mutation
+## strategies, eval-gated promotion proof, and 1-click rollback.
+
+type MutationStrategy =
+  MutYagniPonytail
+  | MutStrictVerification
+  | MutToolEfficiency
+  | MutReasoningDepth
+
+fn lc_dg_strategy_name(s: MutationStrategy) -> str = match s
+    MutYagniPonytail      => "yagni-ponytail"
+    MutStrictVerification => "strict-verification"
+    MutToolEfficiency     => "tool-efficiency"
+    MutReasoningDepth     => "reasoning-depth"
+
+fn lc_dg_should_promote(baseline_pct: int, candidate_pct: int, min_delta: int) -> int
+  requires baseline_pct >= 0 and baseline_pct <= 100
+  requires candidate_pct >= 0 and candidate_pct <= 100
+  requires min_delta >= 1 and min_delta <= 50
+  ensures result == 0 or candidate_pct >= baseline_pct + min_delta
+=
+  if candidate_pct >= baseline_pct + min_delta then 1 else 0
+
+law lc_dg_regression_never_promotes(b: int, c: int, d: int) =
+  if b >= 0 and b <= 100 and c >= 0 and c < b and d >= 1 and d <= 50 then
+    lc_dg_should_promote(b, c, d) == 0
+  else 1 == 1
+
+fn lc_dg_rollback(active_ver: int, prev_ver: int) -> int = if prev_ver >= 0 then prev_ver else active_ver
+
+## --- Tests ---
+
+fn test_lc_dg_promotion_and_rollback() = lc_dg_strategy_name(MutYagniPonytail) == "yagni-ponytail" and lc_dg_strategy_name(MutStrictVerification) == "strict-verification" and lc_dg_strategy_name(MutToolEfficiency) == "tool-efficiency" and lc_dg_strategy_name(MutReasoningDepth) == "reasoning-depth" and lc_dg_should_promote(80, 75, 5) == 0 and lc_dg_should_promote(80, 80, 5) == 0 and lc_dg_should_promote(80, 84, 5) == 0 and lc_dg_should_promote(80, 85, 5) == 1 and lc_dg_rollback(4, 3) == 3

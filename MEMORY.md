@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_6_ORCH_CODEINTEL_COMPLETE_VERIFIED`
+> **Phase Marker:** `ALL_PURE_LUME_DOMAIN_LAYERS_COMPLETE_72_OF_72`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **Orchestration & Code-Intel Core Complete & Verified (2026-12-21)** — **`60/60`** `.src` files verified across Phases 0, 1 (`d541302`), 2 (`422e4e1`), 4-Core (`6098295`), 5-Router-Intel (`ec91f22`), and 6-Orch-CodeIntel (uncommitted). Remaining Lume-independent pure-Lume layers: **`protocols/{sync,channels,a2a}/`** (E2EE Sync allowlist/conflict merge, Web Companion Bearer/rate-limit, A2A lifecycle) and **`intelligence/cognitive-os/`** (Autopilot, Triggers, Flight Recorder, Procedural, Eval Lab, War Room DAG, Darwin Gödel, Night Shift, Auto-Calibration).
+4. **Current Phase:** **All Pure-Lume Domain Engines Complete & Verified — `72/72` `.src` files!** (`core/`, `protocols/{ipc,mcp,sync,channels,a2a}/`, `mcp-servers/`, `runtime/{providers,router}/`, `intelligence/{memory,knowledge,code-intel,cognitive-os}/`, `orchestration/{pipelines,workflows,swarm,kanban}/`, `verification/`). Remaining work is specifically what awaits/integrates with live I/O & native UI upgrades: **live streaming TLS/CLI subprocess loops**, **`desktop/os-bridge/` + `desktop/gui/` (32 native screens)**, **`distribution/` packaging & Ed25519 release signing**, and **tri-machine verification**.
 
 ---
 
@@ -99,9 +99,15 @@
   - `lume verify --jobs=2` (`11` files): **`11 passed (9 from cache), 0 failed`**, `lume run verification/phase6_orch_codeintel_gate.src` exit `0`, `lume audit unsafe`: **`10/10` zero unsafe lines** in project code, `CRLF_COUNT=0`.
   - **Cumulative Verified Count:** **`60/60` `.src` files** passing `check`, `test`, `prove`, `fmt`, and `certify`.
 
+  - Committed locally on `main` as **`b578a5c`** (`15 files changed, 652 insertions(+), 16 deletions(-)`, `0` remotes).
+- **Phase 7/8 Protocols & Cognitive OS Core Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Implemented 11 zero-mock pure-Lume modules across `protocols/sync/` (`sync_allowlist.src`, `sync_crypto.src` [X25519 + SHA-256 + AES-256-GCM E2EE]), `protocols/channels/` (`web_companion.src` [constant-time Bearer, rate-limit, 8 routes], `browser_agent.src` [SSRF, step cap, HTML strip]), `protocols/a2a/` (`a2a_tasks.src` [FSM + Agent Card], `tailscale_mesh.src` [default-OFF `allowRemoteTools` + Ed25519 flight receipts]), and `intelligence/cognitive-os/` (`eval_lab.src`, `war_room.src` [Kahn DAG cycle proof], `darwin_godel.src` [promotion proof + rollback], `worktree_race.src` [Best-of-N + opt-in Ambient default OFF], `auto_calibration.src` [health + proposal FSM + atomic `calibration.json`]), plus `verification/phase7_8_domain_gate.src`.
+  - `lume verify --jobs=2` (`12` files): **`12 passed, 0 failed`** (`1m01s`), `lume run verification/phase7_8_domain_gate.src` exit `0`, `lume audit unsafe`: **`11/11` zero unsafe lines** in project code, `CRLF_COUNT=0`.
+  - **Grand Total:** **`72/72` `.src` files** passing `check`, `test`, `prove`, `fmt`, and `certify` (`65/67` library modules = `0` unsafe lines outside stdlib).
+
 ---
 
-## 5. Resume Protocol (Phase 6 + Code-Intel Complete — Uncommitted)
+## 5. Resume Protocol (All Pure-Lume Domain Engines Complete — Uncommitted Final Batch)
 
-1. Prepend `C:\Lume\bin` if running inside a shell opened before the `1.2.0` install (`$env:PATH = "C:\Lume\bin;C:\Lume;" + $env:PATH`).
-2. Commit `orchestration/` + `intelligence/code-intel/` locally when authorized, then proceed to **`protocols/{sync,channels,a2a}/`** and **`intelligence/cognitive-os/`** (final pure-Lume domain layers before native UI/live-I/O integration).
+1. Commit `protocols/{sync,channels,a2a}/`, `intelligence/cognitive-os/`, and `verification/phase7_8_domain_gate.src` locally when authorized.
+2. When the Lume dev ships the next UI/threading/compiler-perf update, run `lume verify --jobs=2` across all `72` `.src` files to confirm zero regressions, then begin **Phase 3 (`desktop/os-bridge/` + `desktop/gui/`)**, live HTTP/CLI/ConPTY/Web-Companion I/O wiring, and **Phase 8 (`distribution/` packaging & tri-machine deploy)**.

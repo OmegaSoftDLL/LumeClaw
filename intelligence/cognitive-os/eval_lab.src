@@ -1,0 +1,30 @@
+## intelligence/cognitive-os/eval_lab.src -- Declarative Eval Lab scoring
+## and assertion evaluator (contains, not_contains, json_valid, latency, min_len).
+use std/json
+use std/text
+
+fn lc_eval_score_pct(passed: int, total: int) -> int
+  requires passed >= 0 and total >= 0 and passed <= total and total <= 1000000
+  ensures result >= 0 and result <= 100
+= if total == 0 then 0 else (passed * 100) / total
+
+law lc_eval_zero_total() = lc_eval_score_pct(0, 0) == 0
+law lc_eval_perfect() = lc_eval_score_pct(10, 10) == 100
+
+fn lc_eval_assert(kind: str, expected: str, output: str, latency_ms: int, max_ms: int) -> int =
+    if kind == "contains" then
+        (if str_find(output, expected, 0) >= 0 then 1 else 0)
+    else if kind == "not_contains" then
+        (if str_find(output, expected, 0) < 0 then 1 else 0)
+    else if kind == "json_valid" then
+        (if json_valid(output) then 1 else 0)
+    else if kind == "max_latency_ms" then
+        (if latency_ms >= 0 and max_ms >= 0 and latency_ms <= max_ms then 1 else 0)
+    else if kind == "min_len" then
+        (if count(output) >= toint(expected) then 1 else 0)
+    else
+        0
+
+## --- Tests ---
+
+fn test_lc_eval_all_assertions_and_score() = lc_eval_assert("contains", "ok", "status: ok", 50, 100) == 1 and lc_eval_assert("contains", "fail", "status: ok", 50, 100) == 0 and lc_eval_assert("not_contains", "error", "status: ok", 50, 100) == 1 and lc_eval_assert("not_contains", "ok", "status: ok", 50, 100) == 0 and lc_eval_assert("json_valid", "", "{\"a\":1}", 50, 100) == 1 and lc_eval_assert("json_valid", "", "{bad", 50, 100) == 0 and lc_eval_assert("max_latency_ms", "", "", 80, 100) == 1 and lc_eval_assert("max_latency_ms", "", "", 120, 100) == 0 and lc_eval_assert("min_len", "5", "hello!", 50, 100) == 1 and lc_eval_assert("min_len", "10", "hello!", 50, 100) == 0 and lc_eval_score_pct(3, 4) == 75

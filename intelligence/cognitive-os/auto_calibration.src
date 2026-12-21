@@ -1,0 +1,58 @@
+## intelligence/cognitive-os/auto_calibration.src -- Closed-loop Fleet
+## Auto-Calibration health classifier, 1-click proposal FSM, and atomic state.
+use core/db/atomic_json
+use std/json
+
+type FleetHealth = enum HealthHealthy | HealthDegraded | HealthRecommended
+type ProposalState = enum PropPending | PropApproved | PropDismissed
+
+fn lc_cal_health_name(h: FleetHealth) -> str = match h
+    HealthHealthy     => "healthy"
+    HealthDegraded    => "degraded"
+    HealthRecommended => "recommended"
+
+fn lc_cal_classify_health(err_rate_pct: int, p95_ms: int) -> FleetHealth =
+    if err_rate_pct >= 10 or p95_ms >= 10000 then
+        HealthDegraded
+    else if err_rate_pct >= 3 or p95_ms >= 4000 then
+        HealthRecommended
+    else
+        HealthHealthy
+
+fn lc_cal_transition_proposal(st: ProposalState, approve: int) -> ProposalState = match st
+    PropPending   => if approve == 1 then PropApproved else PropDismissed
+    PropApproved  => PropApproved
+    PropDismissed => PropDismissed
+
+priv fn lc_cal_prop_name(st: ProposalState) -> str = match st
+    PropPending   => "pending"
+    PropApproved  => "approved"
+    PropDismissed => "dismissed"
+
+fn lc_cal_save_health(path: str, health: FleetHealth, err_pct: int, p95_ms: int) =
+  lc_ajson_write(path, jv_obj([
+    jv_field("lastHealth", jv_str(lc_cal_health_name(health))),
+    jv_field("err_rate_pct", jv_int(err_pct)),
+    jv_field("p95_ms", jv_int(p95_ms))
+  ]))
+
+fn lc_cal_load_health(path: str) =
+    let r = lc_ajson_read(path) in
+    if r.ok != 1 then
+        {ok: 0, health: "", err_pct: 0, p95_ms: 0, err: r.err}
+    else
+        {ok: 1, health: json_str(json_get(r.value, "lastHealth")), err_pct: json_int(json_get(r.value, "err_rate_pct")), p95_ms: json_int(json_get(r.value, "p95_ms")), err: ""}
+
+priv fn lc_cal_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_cal_health_proposals_and_persist() =
+    let p = lc_cal_tmp_dir() + "/lumeclaw_cal_test_" + str(os_getpid()) + ".json" in
+    let h1 = lc_cal_classify_health(1, 500) in
+    let h2 = lc_cal_classify_health(4, 1500) in
+    let h3 = lc_cal_classify_health(12, 800) in
+    let saved = lc_cal_save_health(p, h2, 4, 1500) in
+    let loaded = lc_cal_load_health(p) in
+    let z = fs_remove(p) in
+    lc_cal_health_name(h1) == "healthy" and lc_cal_health_name(h2) == "recommended" and lc_cal_health_name(h3) == "degraded" and lc_cal_prop_name(lc_cal_transition_proposal(PropPending, 1)) == "approved" and lc_cal_prop_name(lc_cal_transition_proposal(PropPending, 0)) == "dismissed" and lc_cal_prop_name(lc_cal_transition_proposal(PropApproved, 0)) == "approved" and saved.ok == 1 and loaded.ok == 1 and loaded.health == "recommended" and loaded.p95_ms == 1500

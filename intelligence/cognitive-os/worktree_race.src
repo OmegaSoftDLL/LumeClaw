@@ -1,0 +1,30 @@
+## intelligence/cognitive-os/worktree_race.src -- Speculative Best-of-N worktree
+## racing scorer and opt-in local-only Ambient Recall privacy default.
+
+fn lc_race_valid_n(n: int) -> int
+  requires n >= 0 and n <= 100
+  ensures result == 0 or (n >= 2 and n <= 5)
+= if n >= 2 and n <= 5 then 1 else 0
+
+law lc_race_1_invalid() = lc_race_valid_n(1) == 0
+law lc_race_6_invalid() = lc_race_valid_n(6) == 0
+
+## Passing candidates always beat failing ones regardless of score.
+fn lc_race_pick_winner(passed_a: int, score_a: int, passed_b: int, score_b: int) -> int =
+    if passed_a == 1 and passed_b == 0 then
+        1
+    else if passed_a == 0 and passed_b == 1 then
+        2
+    else if passed_a == 0 and passed_b == 0 then
+        0
+    else if score_b > score_a then
+        2
+    else
+        1
+
+## Privacy invariant: Ambient Recall DVR is strictly opt-in (OFF by default).
+fn lc_amb_default_enabled() -> int = 0
+
+## --- Tests ---
+
+fn test_lc_race_and_ambient_defaults() = lc_race_valid_n(1) == 0 and lc_race_valid_n(2) == 1 and lc_race_valid_n(5) == 1 and lc_race_valid_n(6) == 0 and lc_race_pick_winner(1, 70, 0, 99) == 1 and lc_race_pick_winner(0, 99, 1, 60) == 2 and lc_race_pick_winner(0, 99, 0, 80) == 0 and lc_race_pick_winner(1, 80, 1, 90) == 2 and lc_amb_default_enabled() == 0

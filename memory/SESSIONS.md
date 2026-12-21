@@ -47,3 +47,9 @@
     - Fixed missing `use std/text` in `archmap_langs.src` (`[R0200]` fix-it).
     - Verified `lume verify --jobs=2`: **`11 passed (9 from cache), 0 failed`**, `lume audit unsafe`: **`10/10` zero unsafe lines**, `CRLF_COUNT=0`.
     - **Status:** Cumulative **`60/60` `.src` files** verified; Phase 6 + Code-Intel uncommitted pending approval.
+11. **Phase 6 + Code-Intel Committed (`b578a5c`) & Final Pure-Lume Domain Batch Verified (`72/72`!):**
+    - Ricardo Bueno authorized (`"sim continue"`).
+    - Committed Phase 6 + Code-Intel on `main` (`b578a5c`, `15 files changed, 652 insertions(+), 16 deletions(-)`).
+    - Built `protocols/sync/{sync_allowlist,sync_crypto}.src`, `protocols/channels/{web_companion,browser_agent}.src`, `protocols/a2a/{a2a_tasks,tailscale_mesh}.src`, `intelligence/cognitive-os/{eval_lab,war_room,darwin_godel,worktree_race,auto_calibration}.src`, and `verification/phase7_8_domain_gate.src`.
+    - Verified `lume verify --jobs=2`: **`12 passed, 0 failed`** (`1m01s`), `lume run verification/phase7_8_domain_gate.src` exit `0`, `lume audit unsafe`: **`11/11` zero unsafe lines**, `CRLF_COUNT=0`.
+    - **Status:** **`72/72` `.src` files** verified — **all pure-Lume domain engines complete!** Final batch uncommitted pending approval.

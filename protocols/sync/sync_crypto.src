@@ -1,0 +1,50 @@
+## protocols/sync/sync_crypto.src -- E2EE peer framing using X25519 + SHA-256
+## key derivation + AES-256-GCM AEAD + constant-time digest verification.
+use core/crypto/ct_primitives
+use std/encoding
+
+priv fn lc_scry_aad() -> str = "lumeclaw-sync-v1"
+
+fn lc_scry_seal_for_peer(sender_priv: str, peer_pub: str, nonce12: str, plaintext: str) =
+    let sh = lc_crypto_x25519_shared(sender_priv, peer_pub) in
+    if sh.ok != 1 then
+        {ok: 0, sealed_b64url: "", sha256_hex: "", err: sh.err}
+    else
+        let sym_key = lc_crypto_sha256_raw(sh.shared) in
+        let sr = lc_crypto_aes256_gcm_seal(sym_key, nonce12, lc_scry_aad(), plaintext) in
+        if sr.ok != 1 then
+            {ok: 0, sealed_b64url: "", sha256_hex: "", err: sr.err}
+        else
+            {ok: 1, sealed_b64url: base64url_encode(sr.sealed), sha256_hex: lc_crypto_sha256_hex(plaintext), err: ""}
+
+fn lc_scry_open_from_peer(receiver_priv: str, sender_pub: str, nonce12: str, sealed_b64url: str, expected_sha256: str) =
+  let sh = lc_crypto_x25519_shared(receiver_priv, sender_pub) in
+  if sh.ok != 1 then {ok: 0, plain: "", err: sh.err}
+  else
+    let dec = base64url_decode(sealed_b64url) in
+    if not dec.ok then {ok: 0, plain: "", err: "invalid ciphertext encoding"}
+    else
+      let sym_key = lc_crypto_sha256_raw(sh.shared) in
+      let op = lc_crypto_aes256_gcm_open(sym_key, nonce12, lc_scry_aad(), dec.bytes) in
+      if op.ok != 1 then {ok: 0, plain: "", err: op.err}
+      else if lc_crypto_ct_eq(lc_crypto_sha256_hex(op.plain), expected_sha256) != 1 then
+        {ok: 0, plain: "", err: "plaintext sha256 digest mismatch"}
+      else {ok: 1, plain: op.plain, err: ""}
+
+priv fn lc_scry_repeat(b: int, n: int, acc: str) -> str = if n <= 0 then acc else lc_scry_repeat(b, n - 1, acc + chr(b))
+
+## --- Tests ---
+
+fn test_lc_scry_e2ee_roundtrip_and_tamper() =
+    let a_priv = lc_crypto_sha256_raw("sync-test-alice") in
+    let b_priv = lc_crypto_sha256_raw("sync-test-bob") in
+    let c_priv = lc_crypto_sha256_raw("sync-test-eve") in
+    let a_pub = lc_crypto_x25519_public(a_priv) in
+    let b_pub = lc_crypto_x25519_public(b_priv) in
+    let nonce = lc_scry_repeat(11, 12, "") in
+    let s = lc_scry_seal_for_peer(a_priv, b_pub, nonce, "sync memory note") in
+    let ok_open = lc_scry_open_from_peer(b_priv, a_pub, nonce, s.sealed_b64url, s.sha256_hex) in
+    let bad_peer = lc_scry_open_from_peer(c_priv, a_pub, nonce, s.sealed_b64url, s.sha256_hex) in
+    let bad_hash = lc_scry_open_from_peer(b_priv, a_pub, nonce, s.sealed_b64url, lc_scry_repeat(48, 64, "")) in
+    let bad_ct = lc_scry_open_from_peer(b_priv, a_pub, nonce, s.sealed_b64url + "A", s.sha256_hex) in
+    s.ok == 1 and ok_open.ok == 1 and ok_open.plain == "sync memory note" and bad_peer.ok == 0 and bad_hash.ok == 0 and bad_ct.ok == 0

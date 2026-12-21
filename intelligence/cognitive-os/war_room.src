@@ -1,0 +1,64 @@
+## intelligence/cognitive-os/war_room.src -- Spatial War-Room DAG validator
+## (8 node kinds + Kahn's topological acyclicity proof checker).
+use std/json
+
+fn lc_wr_node_kind_valid(kind: str) -> int =
+    if kind == "prompt" or kind == "agent" or kind == "repo" or kind == "rag" or kind == "browser" or kind == "terminal" or kind == "gate" or kind == "output" then
+        1
+    else
+        0
+
+priv fn lc_wr_in_list(xs, name: str) -> int = match xs
+    Nil        => 0
+    Cons(h, t) => if h == name then 1 else lc_wr_in_list(t, name)
+
+priv fn lc_wr_has_incoming(target: str, edges, remaining) -> int = match edges
+    Nil        => 0
+    Cons(e, t) => if e.dst == target and lc_wr_in_list(remaining, e.src) == 1 then
+            1
+        else
+            lc_wr_has_incoming(target, t, remaining)
+
+priv fn lc_wr_remove_ready(nodes, edges, remaining, acc) = match nodes
+    Nil        => acc
+    Cons(n, t) => if lc_wr_has_incoming(n, edges, remaining) == 0 then
+            lc_wr_remove_ready(t, edges, remaining, acc)
+        else
+            lc_wr_remove_ready(t, edges, remaining, Cons(n, acc))
+
+priv fn lc_wr_len(xs, n: int) -> int = match xs
+    Nil        => n
+    Cons(h, t) => lc_wr_len(t, n + 1)
+
+priv fn lc_wr_peel(remaining, edges) -> int =
+    let cur_n = lc_wr_len(remaining, 0) in
+    if cur_n == 0 then
+        1
+    else
+        let next = lc_wr_remove_ready(remaining, edges, remaining, Nil) in
+        let next_n = lc_wr_len(next, 0) in
+        if next_n == cur_n then
+            0
+        else
+            lc_wr_peel(next, edges)
+
+## Returns 1 iff graph (nodes, edges) is strictly acyclic (DAG), 0 on any cycle.
+fn lc_wr_is_acyclic(nodes, edges) -> int = lc_wr_peel(nodes, edges)
+
+## --- Tests ---
+
+fn test_lc_wr_node_kinds_and_dag_cycles() =
+  let ok_nodes = ["p", "a", "g", "o"] in
+  let ok_edges = [{src: "p", dst: "a"}, {src: "a", dst: "g"}, {src: "g", dst: "o"}] in
+  let self_edges = [{src: "p", dst: "p"}] in
+  let cyc2_edges = [{src: "a", dst: "b"}, {src: "b", dst: "a"}] in
+  let cyc3_edges = [{src: "a", dst: "b"}, {src: "b", dst: "c"}, {src: "c", dst: "a"}] in
+  lc_wr_node_kind_valid("prompt") == 1 and
+  lc_wr_node_kind_valid("agent") == 1 and
+  lc_wr_node_kind_valid("gate") == 1 and
+  lc_wr_node_kind_valid("output") == 1 and
+  lc_wr_node_kind_valid("eval") == 0 and
+  lc_wr_is_acyclic(ok_nodes, ok_edges) == 1 and
+  lc_wr_is_acyclic(["p"], self_edges) == 0 and
+  lc_wr_is_acyclic(["a", "b"], cyc2_edges) == 0 and
+  lc_wr_is_acyclic(["a", "b", "c"], cyc3_edges) == 0

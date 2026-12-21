@@ -1,0 +1,35 @@
+## protocols/channels/browser_agent.src -- SSRF-guarded Visual Browser Agent
+## step cap and zero-JS HTML-to-text stripper.
+use core/security/ssrf_guard
+use std/json
+
+fn lc_ba_step_allowed(step: int, max_steps: int) -> int
+  requires step >= 0 and step <= 1000
+  requires max_steps >= 1 and max_steps <= 30
+  ensures result == 0 or step < max_steps
+= if step < max_steps then 1 else 0
+
+law lc_ba_cap_blocks(m: int) =
+  if m >= 1 and m <= 30 then lc_ba_step_allowed(m, m) == 0 else 1 == 1
+
+fn lc_ba_check_target(url: str) = lc_ssrf_check_url(url, PublicOnly)
+
+priv fn lc_ba_strip_go(s: str, i: int, in_tag: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if c == 60 then
+            lc_ba_strip_go(s, i + 1, 1, acc)
+        else if c == 62 then
+            lc_ba_strip_go(s, i + 1, 0, acc)
+        else if in_tag == 1 then
+            lc_ba_strip_go(s, i + 1, 1, acc)
+        else
+            lc_ba_strip_go(s, i + 1, 0, acc + chr(c))
+
+fn lc_ba_strip_tags(html: str) -> str = lc_ba_strip_go(html, 0, 0, "")
+
+## --- Tests ---
+
+fn test_lc_ba_ssrf_steps_and_html_strip() = (lc_ba_check_target("https://example.com/docs")).ok == 1 and (lc_ba_check_target("http://127.0.0.1:8080/admin")).ok == 0 and (lc_ba_check_target("http://169.254.169.254/latest")).ok == 0 and (lc_ba_check_target("file:///etc/passwd")).ok == 0 and (lc_ba_check_target("javascript:alert(1)")).ok == 0 and lc_ba_step_allowed(0, 10) == 1 and lc_ba_step_allowed(10, 10) == 0 and lc_ba_strip_tags("<h1>Hello <b>Lume</b></h1>") == "Hello Lume"

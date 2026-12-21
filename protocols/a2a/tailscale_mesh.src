@@ -1,0 +1,48 @@
+## protocols/a2a/tailscale_mesh.src -- Sovereign Tailscale compute mesh
+## (default-OFF allowRemoteTools) and Ed25519 verifiable flight receipts.
+use core/crypto/ct_primitives
+use core/security/ssrf_guard
+use std/encoding
+
+fn lc_mesh_default_allow_remote() -> int = 0
+
+fn lc_mesh_remote_allowed(allow_remote: int, peer_trusted: int) -> int
+  requires allow_remote == 0 or allow_remote == 1
+  requires peer_trusted == 0 or peer_trusted == 1
+  ensures result == 0 or (allow_remote == 1 and peer_trusted == 1)
+= if allow_remote == 1 and peer_trusted == 1 then 1 else 0
+
+law lc_mesh_default_off_blocks(t: int) =
+  if t == 0 or t == 1 then lc_mesh_remote_allowed(0, t) == 0 else 1 == 1
+
+fn lc_mesh_validate_peer_url(url: str) = lc_ssrf_check_url(url, AllowLanNoMetadata)
+
+fn lc_mesh_seal_receipt(seed: str, prev_hash: str, tool_name: str, payload: str) =
+    let ph = lc_crypto_receipt_hash(prev_hash, tool_name + "|" + payload) in
+    let msg = prev_hash + "|" + tool_name + "|" + ph in
+    let sig = lc_crypto_ed25519_sign(seed, msg) in
+    if count(sig) != 64 then
+        {ok: 0, payload_hash: "", sig_b64url: ""}
+    else
+        {ok: 1, payload_hash: ph, sig_b64url: base64url_encode(sig)}
+
+fn lc_mesh_verify_receipt(pubkey_b64url: str, prev_hash: str, tool_name: str, payload: str, payload_hash: str, sig_b64url: str) -> int =
+  if lc_crypto_receipt_verify(prev_hash, tool_name + "|" + payload, payload_hash) != 1 then 0
+  else
+    let pk_r = base64url_decode(pubkey_b64url) in
+    let sig_r = base64url_decode(sig_b64url) in
+    if not pk_r.ok or not sig_r.ok then 0
+    else
+      let msg = prev_hash + "|" + tool_name + "|" + payload_hash in
+      lc_crypto_ed25519_verify(pk_r.bytes, msg, sig_r.bytes)
+
+priv fn lc_mesh_zeros64(n: int, acc: str) -> str = if n <= 0 then acc else lc_mesh_zeros64(n - 1, acc + "0")
+
+## --- Tests ---
+
+fn test_lc_mesh_gate_and_ed25519_receipts() =
+    let seed = lc_crypto_sha256_raw("mesh-test-node-key") in
+    let pk_b64 = base64url_encode(lc_crypto_ed25519_public(seed)) in
+    let gen = lc_mesh_zeros64(64, "") in
+    let r = lc_mesh_seal_receipt(seed, gen, "repo_graph_status", "{\"ok\":true}") in
+    lc_mesh_default_allow_remote() == 0 and lc_mesh_remote_allowed(0, 1) == 0 and lc_mesh_remote_allowed(1, 0) == 0 and lc_mesh_remote_allowed(1, 1) == 1 and (lc_mesh_validate_peer_url("http://100.74.196.89:48140/mesh/tool-exec")).ok == 1 and (lc_mesh_validate_peer_url("http://169.254.169.254/latest")).ok == 0 and (lc_mesh_validate_peer_url("http://100.100.100.200/latest")).ok == 0 and r.ok == 1 and lc_mesh_verify_receipt(pk_b64, gen, "repo_graph_status", "{\"ok\":true}", r.payload_hash, r.sig_b64url) == 1 and lc_mesh_verify_receipt(pk_b64, gen, "repo_graph_status", "{\"ok\":false}", r.payload_hash, r.sig_b64url) == 0 and lc_mesh_verify_receipt(pk_b64, "1" + slice(gen, 1, 64), "repo_graph_status", "{\"ok\":true}", r.payload_hash, r.sig_b64url) == 0

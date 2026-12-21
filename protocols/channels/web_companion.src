@@ -1,0 +1,43 @@
+## protocols/channels/web_companion.src -- Web Companion 2.0 Bearer auth
+## (constant-time), per-IP rate limiter, and API route allowlist.
+use core/crypto/ct_primitives
+use std/json
+
+fn lc_wc_default_port() -> int = 48130
+
+fn lc_wc_rate_allow(req_count: int, max_per_min: int) -> int
+  requires req_count >= 0 and req_count <= 100000
+  requires max_per_min >= 1 and max_per_min <= 10000
+  ensures result == 0 or req_count < max_per_min
+= if req_count < max_per_min then 1 else 0
+
+law lc_wc_rate_limit_enforced(m: int) =
+  if m >= 1 and m <= 10000 then lc_wc_rate_allow(m, m) == 0 else 1 == 1
+
+fn lc_wc_auth_bearer(auth_header: str, expected_token: str) =
+    if count(expected_token) < 32 then
+        {ok: 0, status: 401, err: "configured bearer token too short"}
+    else if count(auth_header) < 8 or slice(auth_header, 0, 7) != "Bearer " then
+        {ok: 0, status: 401, err: "missing bearer prefix"}
+    else
+        let presented = slice(auth_header, 7, count(auth_header)) in
+        if lc_crypto_ct_eq(presented, expected_token) == 1 then
+            {ok: 1, status: 200, err: ""}
+        else
+            {ok: 0, status: 401, err: "invalid bearer token"}
+
+fn lc_wc_route_status(path: str) -> int =
+    if path == "/api/status" or path == "/api/sessions" or path == "/api/chat" or path == "/api/events" or path == "/api/approvals" or path == "/api/gates" or path == "/api/diff" or path == "/api/voice" then
+        200
+    else
+        404
+
+## --- Tests ---
+
+fn test_lc_wc_bearer_routes_and_rate_limit() =
+    let tok = "0123456789abcdef0123456789abcdef" in
+    let ok = lc_wc_auth_bearer("Bearer " + tok, tok) in
+    let wrong = lc_wc_auth_bearer("Bearer " + "x" + slice(tok, 1, 32), tok) in
+    let no_pfx = lc_wc_auth_bearer(tok, tok) in
+    let short_cfg = lc_wc_auth_bearer("Bearer short", "short") in
+    ok.status == 200 and wrong.status == 401 and no_pfx.status == 401 and short_cfg.status == 401 and lc_wc_rate_allow(59, 60) == 1 and lc_wc_rate_allow(60, 60) == 0 and lc_wc_route_status("/api/status") == 200 and lc_wc_route_status("/api/events") == 200 and lc_wc_route_status("/api/voice") == 200 and lc_wc_route_status("/api/admin") == 404

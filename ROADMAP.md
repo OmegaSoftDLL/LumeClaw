@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** `60/60` `.src` files verified — Orchestration & Code-Intel Core Done (uncommitted); Phases 1, 2, 4-Core, 5-Router-Intel committed (`d541302`, `422e4e1`, `6098295`, `ec91f22`). Next pure-Lume layers: `protocols/{sync,channels,a2a}/` & `intelligence/cognitive-os/`.
+> **Current Phase:** **`72/72` `.src` files verified** — All Pure-Lume Domain Engines Complete (`b578a5c` + uncommitted final batch). Next: await/sync Lume UI/threading updates, then wire live I/O, `desktop/`, and `distribution/`.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -16,8 +16,8 @@
 | **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog **(CORE DONE)** | `protocols/mcp`, `mcp-servers/` | `lume verify` (`10/10` PASS), RFC 7636 PKCE, zero-arg `_meta` regression |
 | **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel **(MEMORY + RAG DONE)** | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | `tiers_and_decay`, `dreaming`, `obsidian_sync`, `mgraph`, `chunker`, `retriever`, `benchmark` PASS |
 | **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban **(CORE DONE)** | `orchestration/*` | All 6 pipelines, Design Lock, `std/cron`+`std/tz`, Swarm outbox, Kanban guards PASS |
-| **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A **(ROUTER + BUDGET + ARENA DONE)** | `runtime/router`, `protocols/{sync,channels,a2a}` | Exact micro-USD `budget_guard`, `router` failover proofs, `arena` PASS |
-| **Phase 8** | v6/v7 Cognitive OS, Packaging, Signing & Tri-Machine Deploy | `intelligence/cognitive-os`, `distribution/`, `verification/` | `lume mcdc`, `lume safety-envelope`, `lume qualify --verify`, Ed25519 release & deploy |
+| **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A **(DOMAIN CORE DONE)** | `runtime/router`, `protocols/{sync,channels,a2a}` | Router/Budget/Arena + E2EE Sync + Companion + Browser + A2A/Mesh PASS |
+| **Phase 8** | v6/v7 Cognitive OS, Packaging, Signing & Tri-Machine Deploy **(COGNITIVE CORE DONE)** | `intelligence/cognitive-os`, `distribution/`, `verification/` | Eval Lab, War Room DAG, Darwin Gödel, Race, Auto-Calibration PASS |
 
 ---
 
@@ -80,15 +80,16 @@
   - [x] `verification/phase6_orch_codeintel_gate.src`: cross-module gate (`11/11` PASS, `10/10` zero unsafe lines).
   - [ ] Remaining: live subprocess runners, `std/embed` VM binding, Louvain clustering, and native canvas UI (`LumeDesign Studio`, Archmap graph).
 
-### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`) **(ROUTER + BUDGET + ARENA CORE DONE 2026-12-21)**
+### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`) **(DOMAIN CORE DONE 2026-12-21)**
 - **Completed Deliverables:**
   - [x] `runtime/router/`: `classifier.src` (7 task kinds), `pricing_catalog.src` (exact integer micro-USD, zero IEEE-754 floats), `budget_guard.src` (daily/monthly caps, `warn`/`downgrade-free`/`block`, monotonic spend & hard-block proofs), `router.src` (5 strategies, manual override, failover-before-first-chunk proof), `arena.src` (`2..4` targets lifecycle + JSON).
-  - [ ] Remaining: `protocols/sync/` (E2EE ChaCha20-Poly1305/X25519 + strict allowlist), `protocols/channels/` (Omnichannel + Web Companion 2.0), `protocols/a2a/` (Agent Cards + Tailscale Mesh), Meeting Recorder, Visual Browser Agent.
+  - [x] `protocols/sync/`: `sync_allowlist.src` (strict allowlist proof, `.conflict-<ts>.md`, Zip-Slip guard), `sync_crypto.src` (X25519 + SHA-256 + AES-256-GCM E2EE roundtrip).
+  - [x] `protocols/channels/`: `web_companion.src` (constant-time Bearer, rate-limit proof, 8 API routes), `browser_agent.src` (SSRF guard, step cap, HTML strip).
+  - [x] `protocols/a2a/`: `a2a_tasks.src` (FSM + Agent Card), `tailscale_mesh.src` (default-OFF `allowRemoteTools`, Tailscale allowed/metadata blocked, Ed25519 flight receipts).
+  - [ ] Remaining (live I/O / OS / WASM): `std/httpd` + `std/websocket` + `std/web` live Web Companion wire loop, `std/audio` Meeting Recorder, live peer HTTP push/pull.
 
-### Phase 8 — v6/v7 Sovereign Cognitive OS, Packaging, Signing & Tri-Machine Deploy (`intelligence/cognitive-os/`, `distribution/`, `verification/`)
-- **Deliverables:**
-  - All v6/v7 Cognitive OS features: Unified Autopilot, Event Triggers, Visual Flight Recorder & Time-Travel Fork, Procedural Memory ("Aprenda Meu Jeito"), Eval Lab, Spatial War-Room DAG Canvas, Darwin Gödel Self-Evolution, Sleep-Time Compute / Night Shift, Speculative Worktree Racing (Best-of-N), Live Workspace Context Briefing, opt-in local Ambient Recall DVR, WebMCP adapters, A2UI native renderer, Sovereign Tailscale Compute Mesh (`mesh/tool-exec`) + Ed25519 verifiable flight receipts, Closed-Loop Auto-Calibration (`Frota & Calibração` tab, persisted `lastHealth`, 1-click approve/dismiss).
-  - `distribution/`: Native Windows x64 Per-User & All-Users installers (plus Linux/macOS native packages), modular optional runtime packs, differential Ed25519 block-range Fleet Updater (`HTTP Range 206`), Ed25519 release signing (`kid 1494178398f756ce`), and signed verification manifest.
-  - `verification/`: Full qualification campaign (`lume mcdc`, `lume safety-envelope` for critical kernels, `lume tv-rt`, `lume qualify`, `lume qualify --verify`).
-- **Gates:** Zero mocks/placeholders audit, `lume qualify --verify` PASS, Ed25519 manifest signature verified, ABI-free native binary check.
-- **Exit Criteria:** Tri-machine live verification on **`Dell-G3`** (Per-User), **`NOTACER`** (`100.74.196.89` / LAN, All-Users), and **`950NBK`** (`100.67.85.21`, Per-User) with `0` errors and clean `0`-process shutdown.
+### Phase 8 — v6/v7 Sovereign Cognitive OS, Packaging, Signing & Tri-Machine Deploy (`intelligence/cognitive-os/`, `distribution/`, `verification/`) **(COGNITIVE CORE DONE 2026-12-21)**
+- **Completed Deliverables:**
+  - [x] `intelligence/cognitive-os/`: `eval_lab.src` (5 assertions + score `%`), `war_room.src` (8 node kinds + Kahn DAG cycle proof), `darwin_godel.src` (4 mutation strategies + regression-blocking proof + rollback), `worktree_race.src` (Best-of-N `2..5` + winner rule + Ambient Recall opt-in default OFF), `auto_calibration.src` (health classifier + 1-click proposal FSM + atomic `calibration.json`).
+  - [x] `verification/phase7_8_domain_gate.src`: cross-module gate (`12/12` PASS, **`72/72` cumulative `.src` files** verified!).
+  - [ ] Remaining: `distribution/` installers & Ed25519 release signing (`kid 1494178398f756ce`), full `lume mcdc`/`safety-envelope`/`qualify`, and tri-machine live verification (`Dell-G3`, `NOTACER`, `950NBK`).

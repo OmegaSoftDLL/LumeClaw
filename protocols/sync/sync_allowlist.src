@@ -1,0 +1,39 @@
+## protocols/sync/sync_allowlist.src -- Strict E2EE sync allowlist,
+## conflict-safe Markdown naming, and .lumesync Zip-Slip guard.
+use core/security/path_guard
+
+fn lc_sync_default_port() -> int = 48120
+
+type SyncEntity =
+  SyncWorkspaceMeta
+  | SyncMemoryMarkdown
+  | SyncSkillFile
+  | SyncNonSensitiveSetting
+
+fn lc_sync_sensitive_blocked(is_sensitive: int) -> int
+  requires is_sensitive == 0 or is_sensitive == 1
+  ensures result == 0 or is_sensitive == 0
+= if is_sensitive == 0 then 1 else 0
+
+law lc_sync_never_syncs_sensitive() = lc_sync_sensitive_blocked(1) == 0
+
+## Strict allowlist: auth, licensing, vault, secrets, and device_unlock NEVER sync.
+fn lc_sync_table_allowed(table_name: str) -> int =
+    if table_name == "workspaces" or table_name == "workspace_rules" or table_name == "semantic_memories" or table_name == "kanban_boards" or table_name == "kanban_cards" or table_name == "workflow_recipes" then
+        1
+    else
+        0
+
+fn lc_sync_conflict_name(path: str, ts_unix: int) -> str =
+    let safe_ts = if ts_unix < 0 then 0 else ts_unix in
+    let n = count(path) in
+    if n >= 3 and slice(path, n - 3, n) == ".md" then
+        slice(path, 0, n - 3) + ".conflict-" + str(safe_ts) + ".md"
+    else
+        path + ".conflict-" + str(safe_ts) + ".md"
+
+fn lc_sync_archive_entry_ok(entry_path: str) = lc_path_check_relative(entry_path)
+
+## --- Tests ---
+
+fn test_lc_sync_allowlist_and_conflicts() = lc_sync_default_port() == 48120 and lc_sync_table_allowed("workspaces") == 1 and lc_sync_table_allowed("semantic_memories") == 1 and lc_sync_table_allowed("kanban_cards") == 1 and lc_sync_table_allowed("auth") == 0 and lc_sync_table_allowed("licensing") == 0 and lc_sync_table_allowed("secrets") == 0 and lc_sync_table_allowed("vault") == 0 and lc_sync_table_allowed("device_unlock") == 0 and lc_sync_table_allowed("sync_peers") == 0 and lc_sync_conflict_name("memory/MEMORY.md", 1700000000) == "memory/MEMORY.conflict-1700000000.md" and (lc_sync_archive_entry_ok("memory/SOUL.md")).ok == 1 and (lc_sync_archive_entry_ok("../../auth.db")).ok == 0

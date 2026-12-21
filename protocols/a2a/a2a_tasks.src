@@ -1,0 +1,57 @@
+## protocols/a2a/a2a_tasks.src -- A2A Agent Card JSON and task lifecycle FSM.
+use std/json
+
+type A2aTaskState =
+  A2aSubmitted
+  | A2aWorking
+  | A2aInputRequired
+  | A2aCompleted
+  | A2aFailed
+  | A2aCanceled
+
+fn lc_a2a_state_name(st: A2aTaskState) -> str = match st
+    A2aSubmitted     => "submitted"
+    A2aWorking       => "working"
+    A2aInputRequired => "input-required"
+    A2aCompleted     => "completed"
+    A2aFailed        => "failed"
+    A2aCanceled      => "canceled"
+
+## Terminal states (Completed, Failed, Canceled) never transition out.
+fn lc_a2a_can_transition(from_st: A2aTaskState, to_st: A2aTaskState) -> int = match from_st
+  A2aSubmitted => match to_st
+    A2aWorking => 1
+    A2aCanceled => 1
+    A2aSubmitted => 0
+    A2aInputRequired => 0
+    A2aCompleted => 0
+    A2aFailed => 0
+  A2aWorking => match to_st
+    A2aInputRequired => 1
+    A2aCompleted => 1
+    A2aFailed => 1
+    A2aCanceled => 1
+    A2aSubmitted => 0
+    A2aWorking => 0
+  A2aInputRequired => match to_st
+    A2aWorking => 1
+    A2aCanceled => 1
+    A2aFailed => 1
+    A2aSubmitted => 0
+    A2aInputRequired => 0
+    A2aCompleted => 0
+  A2aCompleted => 0
+  A2aFailed => 0
+  A2aCanceled => 0
+
+fn lc_a2a_card_json(agent_name: str, endpoint_url: str, pubkey_b64url: str) -> str =
+  json_write(jv_obj([
+    jv_field("name", jv_str(agent_name)),
+    jv_field("url", jv_str(endpoint_url)),
+    jv_field("ed25519_pubkey", jv_str(pubkey_b64url)),
+    jv_field("protocol", jv_str("a2a/1.0"))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_a2a_fsm_and_card() = lc_a2a_can_transition(A2aSubmitted, A2aWorking) == 1 and lc_a2a_can_transition(A2aWorking, A2aInputRequired) == 1 and lc_a2a_can_transition(A2aInputRequired, A2aWorking) == 1 and lc_a2a_can_transition(A2aWorking, A2aCompleted) == 1 and lc_a2a_can_transition(A2aSubmitted, A2aCompleted) == 0 and lc_a2a_can_transition(A2aCompleted, A2aWorking) == 0 and lc_a2a_can_transition(A2aFailed, A2aWorking) == 0 and lc_a2a_can_transition(A2aCanceled, A2aWorking) == 0 and json_valid(lc_a2a_card_json("lumeclaw-node", "http://100.74.196.89:48140", "pk"))
