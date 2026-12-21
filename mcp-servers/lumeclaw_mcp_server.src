@@ -1,0 +1,126 @@
+## mcp-servers/lumeclaw_mcp_server.src -- Standalone SQLite-backed MCP server
+## executable supporting JSON-RPC 2.0 raw and Content-Length framed stdio modes.
+use std/json
+use std/sqlite
+use core/db/schema_v178
+use core/db/repos
+use mcp-servers/sqlite_backed_servers
+use protocols/mcp/mcp_stdio
+use protocols/mcp/mcp_2026_spec
+use orchestration/agents_catalog
+
+fn lc_mcpsrv_supported_count() -> int = 3
+
+fn lc_mcpsrv_is_supported(server_name: str) -> int =
+    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" then
+        1
+    else
+        0
+
+fn lc_mcpsrv_validate_req_len(n: int) -> int
+  requires n >= 0 and n <= 1048576
+  ensures result == 0 or (n >= 2 and n <= 1048576)
+= if n >= 2 and n <= 1048576 then 1 else 0
+
+law lc_mcpsrv_empty_req_rejected() = lc_mcpsrv_validate_req_len(0) == 0
+law lc_mcpsrv_valid_req_accepted() = lc_mcpsrv_validate_req_len(64) == 1
+
+fn lc_mcpsrv_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-mcp")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("protocol", jv_str(lc_m26_protocol_version())),
+    jv_field("server_count", jv_int(lc_mcpsrv_supported_count())),
+    jv_field("servers", jv_arr([
+      jv_str("lumeclaw-kanban"),
+      jv_str("lumeclaw-agents"),
+      jv_str("memory-search")
+    ])),
+    jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_mcpsrv_oneshot(server_name: str, db_path: str, req_json: str, framed: int) -> str =
+  if lc_mcpsrv_is_supported(server_name) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unsupported server"))]))
+  else
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+    else
+      let sch = lc_db_apply_schema(o.db) in
+      let resp = if sch.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sch.err))]))
+      else if framed == 1 then
+        lc_mcpsq_handle_framed(o.db, server_name, lc_mstd_frame_encode(req_json))
+      else
+        lc_mcpsq_handle_raw(o.db, server_name, req_json) in
+      let cl = sqlite_close(o.db) in
+      if cl == 1 then resp else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("sqlite close failed"))]))
+
+fn lc_mcpsrv_self_test_json() -> str =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let db = o.db in
+    let sch = lc_db_apply_schema(db) in
+    let init_req = json_write(jv_obj([jv_field("jsonrpc", jv_str("2.0")), jv_field("id", jv_int(1)), jv_field("method", jv_str("initialize")), jv_field("params", jv_obj(Nil))])) in
+    let create_req = json_write(jv_obj([
+      jv_field("jsonrpc", jv_str("2.0")),
+      jv_field("id", jv_int(2)),
+      jv_field("method", jv_str("tools/call")),
+      jv_field("params", jv_obj([
+        jv_field("name", jv_str("board_create")),
+        jv_field("arguments", jv_obj([jv_field("id", jv_str("b1")), jv_field("workspace_id", jv_str("w1")), jv_field("name", jv_str("Main"))]))
+      ]))
+    ])) in
+    let list_nometa = json_write(jv_obj([
+      jv_field("jsonrpc", jv_str("2.0")),
+      jv_field("id", jv_int(3)),
+      jv_field("method", jv_str("tools/call")),
+      jv_field("params", jv_obj([jv_field("name", jv_str("board_list")), jv_field("arguments", jv_obj(Nil))]))
+    ])) in
+    let list_meta = json_write(jv_obj([
+      jv_field("jsonrpc", jv_str("2.0")),
+      jv_field("id", jv_int(4)),
+      jv_field("method", jv_str("tools/call")),
+      jv_field("params", jv_obj([
+        jv_field("name", jv_str("board_list")),
+        jv_field("arguments", jv_obj(Nil)),
+        jv_field("_meta", jv_obj([jv_field("lumeclaw", jv_obj([jv_field("session_id", jv_str("s1")), jv_field("turn_id", jv_str("t1"))]))]))
+      ]))
+    ])) in
+    let r_init = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", init_req) in
+    let r_create = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", create_req) in
+    let r_no = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", list_nometa) in
+    let r_ok = lc_mcpsq_handle_raw(db, "lumeclaw-kanban", list_meta) in
+    let cl = sqlite_close(db) in
+    let passed = sch.ok == 1 and cl == 1 and json_valid(r_init) and json_valid(r_create) and str_find(r_no, "isError", 0) >= 0 and str_find(r_ok, "board_count", 0) >= 0 in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(passed)),
+      jv_field("app", jv_str("lumeclaw-mcp")),
+      jv_field("turn_binding_enforced", jv_bool(str_find(r_no, "true", 0) >= 0)),
+      jv_field("board_list_ok", jv_bool(str_find(r_ok, "board_count", 0) >= 0)),
+      jv_field("protocol", jv_str(lc_m26_protocol_version()))
+    ]))
+
+fn lc_mcpsrv_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_mcpsrv_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_mcpsrv_version_json()
+    else if cmd == "--self-test" then lc_mcpsrv_self_test_json()
+    else if cmd == "--oneshot" and argc >= 5 then lc_mcpsrv_oneshot(os_arg_at(2), os_arg_at(3), os_arg_at(4), 0)
+    else if cmd == "--oneshot-framed" and argc >= 5 then lc_mcpsrv_oneshot(os_arg_at(2), os_arg_at(3), os_arg_at(4), 1)
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_mcpsrv_self_test() =
+    let st = lc_mcpsrv_self_test_json() in
+    let p = json_parse(st) in
+    lc_mcpsrv_is_supported("lumeclaw-kanban") == 1 and lc_mcpsrv_is_supported("unknown-mcp") == 0 and p.ok and json_bool(json_get(p.value, "ok")) and json_bool(json_get(p.value, "board_list_ok"))
+
+print lc_mcpsrv_dispatch()
