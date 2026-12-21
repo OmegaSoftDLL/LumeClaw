@@ -1,0 +1,114 @@
+## orchestration/workflows/lumeclaw_daemon.src -- Native cron/heartbeat runner
+## with fail-closed SQLite v178 Kill Switch coordination and std/observe metrics.
+use std/json
+use std/cron
+use std/sqlite
+use core/db/schema_v178
+use core/db/repos
+use core/db/state_repo
+use core/security/kill_switch
+use intelligence/memory/heartbeat_and_import
+use intelligence/cognitive-os/event_triggers
+use intelligence/cognitive-os/night_shift_live_context
+use core/telemetry/otel_genai
+use core/telemetry/observe_bridge
+
+fn lc_dmn_tick_allowed(kill_engaged: int, paused: int) -> int
+  requires kill_engaged == 0 or kill_engaged == 1
+  requires paused == 0 or paused == 1
+  ensures result == 0 or (kill_engaged == 0 and paused == 0)
+= if kill_engaged == 0 and paused == 0 then 1 else 0
+
+law lc_dmn_kill_halts_tick() = lc_dmn_tick_allowed(1, 0) == 0
+law lc_dmn_pause_halts_tick() = lc_dmn_tick_allowed(0, 1) == 0
+law lc_dmn_live_tick_runs() = lc_dmn_tick_allowed(0, 0) == 1
+
+fn lc_dmn_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-daemon")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_dmn_cron_check_json(expr: str) -> str =
+  let c = cron_parse(expr) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(c.ok)),
+    jv_field("expr", jv_str(expr)),
+    jv_field("err", jv_str(c.err))
+  ]))
+
+fn lc_dmn_tick_db(db) -> str =
+  let ks = lc_srepo_kill_switch_get(db) in
+  if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(true)),
+      jv_field("executed", jv_bool(false)),
+      jv_field("kill_switch_engaged", jv_bool(true)),
+      jv_field("halted_by", jv_str("kill-switch")),
+      jv_field("reason", jv_str(ks.reason))
+    ]))
+  else
+    let au = lc_repo_audit_append(db, "daemon", "heartbeat-tick", "lumeclaw-daemon", "ok") in
+    let acnt = lc_repo_audit_count(db) in
+    let prom = lc_obs_record_genai_metrics("lumeclaw-daemon", OpBuildVerify, "local", "heartbeat", 0, 0, 0, 100) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(au == 1)),
+      jv_field("executed", jv_bool(true)),
+      jv_field("kill_switch_engaged", jv_bool(false)),
+      jv_field("audit_count", jv_int(acnt)),
+      jv_field("metrics_bytes", jv_int(count(prom)))
+    ]))
+
+fn lc_dmn_tick_path_json(db_path: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let res = if sch.ok == 1 then lc_dmn_tick_db(o.db) else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sch.err))])) in
+    let cl = sqlite_close(o.db) in
+    if cl == 1 then res else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("close failed"))]))
+
+fn lc_dmn_self_test_json() -> str =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let t1 = lc_dmn_tick_db(o.db) in
+    let eng = lc_srepo_kill_switch_set(o.db, 1, "test-halt") in
+    let t2 = lc_dmn_tick_db(o.db) in
+    let cl = sqlite_close(o.db) in
+    let p1 = json_parse(t1) in
+    let p2 = json_parse(t2) in
+    let passed = sch.ok == 1 and eng == 1 and cl == 1 and p1.ok and json_bool(json_get(p1.value, "executed")) and p2.ok and not json_bool(json_get(p2.value, "executed")) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(passed)),
+      jv_field("tick_when_clear", jv_bool(p1.ok and json_bool(json_get(p1.value, "executed")))),
+      jv_field("halted_when_engaged", jv_bool(p2.ok and not json_bool(json_get(p2.value, "executed"))))
+    ]))
+
+fn lc_dmn_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_dmn_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_dmn_version_json()
+    else if cmd == "--self-test" then lc_dmn_self_test_json()
+    else if cmd == "--cron-check" and argc >= 3 then lc_dmn_cron_check_json(os_arg_at(2))
+    else if cmd == "--tick" and argc >= 3 then lc_dmn_tick_path_json(os_arg_at(2))
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_dmn_cron_and_kill_switch() =
+  let c1 = json_parse(lc_dmn_cron_check_json("*/15 * * * *")) in
+  let c2 = json_parse(lc_dmn_cron_check_json("99 99 * * *")) in
+  let st = json_parse(lc_dmn_self_test_json()) in
+  c1.ok and json_bool(json_get(c1.value, "ok")) and
+  c2.ok and not json_bool(json_get(c2.value, "ok")) and
+  st.ok and json_bool(json_get(st.value, "ok")) and
+  lc_hb_notify_user(0, 0) == 0
+
+print lc_dmn_dispatch()
