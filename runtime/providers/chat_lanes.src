@@ -1,0 +1,87 @@
+## runtime/providers/chat_lanes.src -- Parallel chat lanes, FIFO message queue,
+## and idle mid-chat provider switching with bounded context handoff.
+
+type LaneState = enum LaneIdle | LaneStreaming | LaneQueued | LaneError
+
+fn lc_lane_state_code(st: LaneState) -> int = match st
+    LaneIdle      => 0
+    LaneStreaming => 1
+    LaneQueued    => 2
+    LaneError     => 3
+
+fn lc_lane_switch_allowed(state_code: int) -> int
+  requires state_code >= 0 and state_code <= 3
+  ensures result == 0 or state_code == 0
+= if state_code == 0 then 1 else 0
+
+fn lc_lane_queue_can_push(qlen: int, max_q: int) -> int
+  requires qlen >= 0 and max_q >= 1 and max_q <= 64
+  ensures result == 0 or qlen < max_q
+= if qlen < max_q then 1 else 0
+
+law lc_lane_streaming_blocks_switch() = lc_lane_switch_allowed(1) == 0
+law lc_lane_idle_allows_switch() = lc_lane_switch_allowed(0) == 1
+law lc_lane_full_queue_blocks(m: int) =
+  if m >= 1 and m <= 64 then lc_lane_queue_can_push(m, m) == 0 else 1 == 1
+
+fn lc_lane_new(lane_id: str, sdk_name: str, model_id: str) = {lane_id: lane_id, state: LaneIdle, sdk_name: sdk_name, model_id: model_id, remote_session_id: "", queue: Nil, queue_len: 0, max_queue: 32, turns: 0, summary: ""}
+
+priv fn lc_lane_append(xs, item: str) = match xs
+    Nil        => Cons(item, Nil)
+    Cons(h, t) => Cons(h, lc_lane_append(t, item))
+
+fn lc_lane_enqueue(lane, prompt: str) =
+  if count(prompt) == 0 then {ok: 0, lane: lane, err: "empty prompt"}
+  else if lane.queue_len >= lane.max_queue then {ok: 0, lane: lane, err: "queue full"}
+  else
+    {ok: 1, lane: {lane with queue: lc_lane_append(lane.queue, prompt), queue_len: lane.queue_len + 1}, err: ""}
+
+fn lc_lane_dequeue(lane) = match lane.queue
+  Nil => {ok: 0, prompt: "", lane: lane}
+  Cons(h, t) =>
+    let next_len = if lane.queue_len > 0 then lane.queue_len - 1 else 0 in
+    {ok: 1, prompt: h, lane: {lane with queue: t, queue_len: next_len}}
+
+fn lc_lane_clear(lane) =
+  {lane with state: LaneIdle, remote_session_id: "", queue: Nil, queue_len: 0, turns: 0, summary: ""}
+
+priv fn lc_lane_bound_text(s: str, max_chars: int) -> str =
+    if max_chars <= 0 then
+        ""
+    else if count(s) <= max_chars then
+        s
+    else
+        slice(s, count(s) - max_chars, count(s))
+
+## Switches provider/model only while LaneIdle; clears remote_session_id and
+## produces a bounded handoff summary from prior turns.
+fn lc_lane_switch_provider(lane, new_sdk: str, new_model: str, max_handoff_chars: int) =
+  if lc_lane_switch_allowed(lc_lane_state_code(lane.state)) == 0 then
+    {ok: 0, lane: lane, handoff: "", err: "lane must be idle to switch provider"}
+  else if count(new_sdk) == 0 or count(new_model) == 0 then
+    {ok: 0, lane: lane, handoff: "", err: "invalid sdk or model"}
+  else
+    let handoff = lc_lane_bound_text(lane.summary, max_handoff_chars) in
+    let next_lane = {lane with sdk_name: new_sdk, model_id: new_model, remote_session_id: ""} in
+    {ok: 1, lane: next_lane, handoff: handoff, err: ""}
+
+## --- Tests ---
+
+fn test_lc_lane_parallel_and_queue() =
+    let l1 = lc_lane_new("lane-1", "claude", "claude-sonnet") in
+    let l2 = lc_lane_new("lane-2", "codex", "gpt-5") in
+    let q1 = lc_lane_enqueue(l1, "first") in
+    let q2 = lc_lane_enqueue(q1.lane, "second") in
+    let d1 = lc_lane_dequeue(q2.lane) in
+    let clr = lc_lane_clear(d1.lane) in
+    q1.ok == 1 and q2.ok == 1 and q2.lane.queue_len == 2 and d1.ok == 1 and d1.prompt == "first" and d1.lane.queue_len == 1 and l2.queue_len == 0 and clr.queue_len == 0 and clr.remote_session_id == ""
+
+fn test_lc_lane_switch_provider_rules() =
+  let base = {lc_lane_new("lane-1", "claude", "claude-sonnet") with remote_session_id: "sess-old", summary: "0123456789abcdef"} in
+  let streaming = {base with state: LaneStreaming} in
+  let blocked = lc_lane_switch_provider(streaming, "codex", "gpt-5", 8) in
+  let switched = lc_lane_switch_provider(base, "codex", "gpt-5", 8) in
+  blocked.ok == 0 and blocked.lane.sdk_name == "claude" and
+  switched.ok == 1 and switched.lane.sdk_name == "codex" and
+  switched.lane.remote_session_id == "" and
+  count(switched.handoff) == 8 and switched.handoff == "89abcdef"

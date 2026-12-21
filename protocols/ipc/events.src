@@ -1,0 +1,96 @@
+## protocols/ipc/events.src -- Typed streaming event ADTs & JSON serialization.
+use std/json
+
+type BusEvent =
+  EvChatDelta(lane_id: str, session_id: str, text: str, seq: int)
+  | EvChatDone(lane_id: str, session_id: str, tokens_in: int, tokens_out: int)
+  | EvTerminalData(pty_id: str, chunk: str)
+  | EvPipelineSprintRound(project_id: str, round_num: int, phase: str, status: str)
+  | EvProviderLimitsUpdated(provider: str, used_pct: int, reset_unix: int)
+  | EvGuardReviewUpdate(review_id: str, risk_score: int, verdict: str)
+  | EvAutopilotEvent(run_id: str, kind: str, summary: str)
+  | EvMachineTelemetry(cpu_pct: int, ram_pct: int, active_tasks: int, mcp_count: int)
+
+fn lc_ev_topic(ev: BusEvent) -> str = match ev
+    EvChatDelta(lane_id, session_id, text, seq)                   => "chat:delta"
+    EvChatDone(lane_id, session_id, tokens_in, tokens_out)        => "chat:done"
+    EvTerminalData(pty_id, chunk)                                 => "terminal:data"
+    EvPipelineSprintRound(project_id, round_num, phase, status)   => "pipeline:sprint-round"
+    EvProviderLimitsUpdated(provider, used_pct, reset_unix)       => "usage:provider-limits-updated"
+    EvGuardReviewUpdate(review_id, risk_score, verdict)           => "guard:review-update"
+    EvAutopilotEvent(run_id, kind, summary)                       => "autopilot:event"
+    EvMachineTelemetry(cpu_pct, ram_pct, active_tasks, mcp_count) => "system:machine-telemetry"
+
+fn lc_ev_to_json(ev: BusEvent) -> str = match ev
+  EvChatDelta(lane_id, session_id, text, seq) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("chat:delta")),
+      jv_field("lane_id", jv_str(lane_id)),
+      jv_field("session_id", jv_str(session_id)),
+      jv_field("text", jv_str(text)),
+      jv_field("seq", jv_int(seq))
+    ]))
+  EvChatDone(lane_id, session_id, tokens_in, tokens_out) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("chat:done")),
+      jv_field("lane_id", jv_str(lane_id)),
+      jv_field("session_id", jv_str(session_id)),
+      jv_field("tokens_in", jv_int(tokens_in)),
+      jv_field("tokens_out", jv_int(tokens_out))
+    ]))
+  EvTerminalData(pty_id, chunk) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("terminal:data")),
+      jv_field("pty_id", jv_str(pty_id)),
+      jv_field("chunk", jv_str(chunk))
+    ]))
+  EvPipelineSprintRound(project_id, round_num, phase, status) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("pipeline:sprint-round")),
+      jv_field("project_id", jv_str(project_id)),
+      jv_field("round_num", jv_int(round_num)),
+      jv_field("phase", jv_str(phase)),
+      jv_field("status", jv_str(status))
+    ]))
+  EvProviderLimitsUpdated(provider, used_pct, reset_unix) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("usage:provider-limits-updated")),
+      jv_field("provider", jv_str(provider)),
+      jv_field("used_pct", jv_int(used_pct)),
+      jv_field("reset_unix", jv_int(reset_unix))
+    ]))
+  EvGuardReviewUpdate(review_id, risk_score, verdict) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("guard:review-update")),
+      jv_field("review_id", jv_str(review_id)),
+      jv_field("risk_score", jv_int(risk_score)),
+      jv_field("verdict", jv_str(verdict))
+    ]))
+  EvAutopilotEvent(run_id, kind, summary) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("autopilot:event")),
+      jv_field("run_id", jv_str(run_id)),
+      jv_field("kind", jv_str(kind)),
+      jv_field("summary", jv_str(summary))
+    ]))
+  EvMachineTelemetry(cpu_pct, ram_pct, active_tasks, mcp_count) =>
+    json_write(jv_obj([
+      jv_field("topic", jv_str("system:machine-telemetry")),
+      jv_field("cpu_pct", jv_int(cpu_pct)),
+      jv_field("ram_pct", jv_int(ram_pct)),
+      jv_field("active_tasks", jv_int(active_tasks)),
+      jv_field("mcp_count", jv_int(mcp_count))
+    ]))
+
+## --- Tests ---
+
+fn test_lc_ev_topics_and_json() =
+    let e1 = EvChatDelta("lane-1", "s1", "hello", 1) in
+    let e2 = EvChatDone("lane-1", "s1", 10, 20) in
+    let e3 = EvTerminalData("pty-1", "ok\n") in
+    let e4 = EvPipelineSprintRound("p1", 2, "build", "running") in
+    let e5 = EvProviderLimitsUpdated("codex", 42, 1700003600) in
+    let e6 = EvGuardReviewUpdate("r1", 15, "allow") in
+    let e7 = EvAutopilotEvent("a1", "tick", "healthy") in
+    let e8 = EvMachineTelemetry(22, 51, 2, 12) in
+    lc_ev_topic(e1) == "chat:delta" and json_valid(lc_ev_to_json(e1)) and lc_ev_topic(e2) == "chat:done" and json_valid(lc_ev_to_json(e2)) and lc_ev_topic(e3) == "terminal:data" and json_valid(lc_ev_to_json(e3)) and lc_ev_topic(e4) == "pipeline:sprint-round" and json_valid(lc_ev_to_json(e4)) and lc_ev_topic(e5) == "usage:provider-limits-updated" and json_valid(lc_ev_to_json(e5)) and lc_ev_topic(e6) == "guard:review-update" and json_valid(lc_ev_to_json(e6)) and lc_ev_topic(e7) == "autopilot:event" and json_valid(lc_ev_to_json(e7)) and lc_ev_topic(e8) == "system:machine-telemetry" and json_valid(lc_ev_to_json(e8))

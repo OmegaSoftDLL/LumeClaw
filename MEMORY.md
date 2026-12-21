@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_1_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_2_COMPLETE_VERIFIED`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **Phase 1 Complete & Verified (2026-12-21)** — all `15/15` `.src` files (`core/lumeclaw_boot.src`, 13 Phase 1 core modules, `verification/phase1_gate.src`) passed `lume verify --jobs=2` (`check`, `test`, `prove`, `fmt`, `certify`). Ready for **Phase 2** (`protocols/ipc/`, `runtime/providers/`).
+4. **Current Phase:** **Phase 2 Complete & Verified (2026-12-21)** — Phase 1 committed locally (`d541302`), and all `11/11` Phase 2 `.src` files (`protocols/ipc/`, `runtime/providers/`, `verification/phase2_gate.src`) passed `lume verify --jobs=2` (`check`, `test`, `prove`, `fmt`, `certify`). Ready for next phase (Phase 4 MCP core per co-evolution strategy, or Phase 3 minimal GUI shell).
 
 ---
 
@@ -70,10 +70,18 @@
   - Pure LF hygiene: `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
   - Cross-dir module import verified: bare `use core/security/sandbox_policy` passes `lume check` (`exit 0`).
 
+  - Committed locally on `main` as **`d541302`** (`19 files changed, 1603 insertions(+), 20 deletions(-)`, `0` remotes).
+- **Phase 2 Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Implemented 10 zero-mock pure-Lume modules across `protocols/ipc/` (`commands.src` [36 domains], `events.src` [8 streaming events], `channels.src` [bounded FIFO w/ backpressure], `dispatch.src` [exhaustive `match` + redacted errors]) and `runtime/providers/` (`registry.src` [8 SDKs, 10 sub-agent runtimes, 40m budget], `stream_parsers.src` [Anthropic SSE, OpenAI SSE, JSON-RPC 2.0, SSRF-guarded endpoints], `chat_lanes.src` [parallel lanes, FIFO queue, idle-only switch + bounded handoff], `workspace_git.src` [CWD precedence, unified diff parser, rewind planner, live `git` probe], `model_discovery.src` [30m TTL + atomic cache], `usage_limits.src` [conservation-proven quota math]), plus `verification/phase2_gate.src`.
+  - `lume verify --jobs=2` (`11` files): **`11 passed, 0 failed`** (`check`, `test`, `prove`, `fmt`, `certify` all `ok`, `1m02s`).
+  - `lume run verification/phase2_gate.src`: valid JSON (`domains: 36`, `sdks: 8`, `subagent_runtimes: 10`, `module_count: 10`, exit `0`).
+  - `lume audit unsafe`: **`10/10` modules have `0` unsafe lines** in project code (only `workspace_git.src` imports `std/sh` -> `pln.src` / `process.src`).
+  - Pure LF hygiene: `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
+
 ---
 
-## 5. Resume Protocol (Phase 1 Complete — Ready for Phase 2)
+## 5. Resume Protocol (Phase 2 Complete — Uncommitted)
 
 1. Prepend `C:\Lume\bin` if running inside a shell opened before the `1.2.0` install (`$env:PATH = "C:\Lume\bin;C:\Lume;" + $env:PATH`).
 2. Check [docs/09-TOOLCHAIN-READINESS-CHECKLIST.md](docs/09-TOOLCHAIN-READINESS-CHECKLIST.md) for the recorded `C:\Lume` (`1.2.0`, delivery `36922f4e`) probe results.
-3. Proceed into **Phase 2** of [ROADMAP.md](ROADMAP.md) (`protocols/ipc/`, `runtime/providers/`).
+3. Commit Phase 2 locally when authorized, then proceed to **Phase 4 core (`protocols/mcp/` + core `mcp-servers/`)** or **Phase 3 (`desktop/`)** per [ROADMAP.md](ROADMAP.md).

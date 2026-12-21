@@ -1,0 +1,134 @@
+## runtime/providers/registry.src -- Registry for all 8 orchestrator SDKs
+## and all 10 sub-agent runtimes (OmegaClaw v7.1.0 parity).
+
+type OrchestratorSdk =
+  SdkClaude
+  | SdkClaudeCompat
+  | SdkCodex
+  | SdkLumeSdk
+  | SdkKimi
+  | SdkGrok
+  | SdkCursor
+  | SdkAgy
+
+type SubAgentRuntime =
+  RtCloud
+  | RtZai
+  | RtMinimaxTp
+  | RtCodex
+  | RtLocal
+  | RtExternal
+  | RtKimi
+  | RtGrok
+  | RtCursor
+  | RtAgy
+
+type ProviderTransport = enum TrHttpTlsSse | TrProcessCli
+
+fn lc_prov_sdk_count() -> int = 8
+fn lc_prov_rt_count() -> int = 10
+fn lc_prov_default_subagent_timeout_ms() -> int = 2400000
+
+fn lc_prov_clamp_timeout_ms(ms: int) -> int
+  requires ms >= 0 and ms <= 10000000
+  ensures result >= 1000 and result <= 3600000
+=
+  if ms < 1000 then 1000
+  else if ms > 3600000 then 3600000
+  else ms
+
+law lc_prov_timeout_floor() = lc_prov_clamp_timeout_ms(0) == 1000
+law lc_prov_timeout_ceil() = lc_prov_clamp_timeout_ms(9999999) == 3600000
+law lc_prov_default_timeout_preserved() = lc_prov_clamp_timeout_ms(2400000) == 2400000
+
+fn lc_prov_sdk_name(sdk: OrchestratorSdk) -> str = match sdk
+    SdkClaude       => "claude"
+    SdkClaudeCompat => "claude-compat"
+    SdkCodex        => "codex"
+    SdkLumeSdk      => "lume-sdk"
+    SdkKimi         => "kimi"
+    SdkGrok         => "grok"
+    SdkCursor       => "cursor"
+    SdkAgy          => "agy"
+
+fn lc_prov_sdk_parse(name: str) =
+    if name == "claude" then
+        {ok: 1, sdk: SdkClaude}
+    else if name == "claude-compat" then
+        {ok: 1, sdk: SdkClaudeCompat}
+    else if name == "codex" then
+        {ok: 1, sdk: SdkCodex}
+    else if name == "lume-sdk" or name == "omega-sdk" then
+        {ok: 1, sdk: SdkLumeSdk}
+    else if name == "kimi" then
+        {ok: 1, sdk: SdkKimi}
+    else if name == "grok" then
+        {ok: 1, sdk: SdkGrok}
+    else if name == "cursor" then
+        {ok: 1, sdk: SdkCursor}
+    else if name == "agy" then
+        {ok: 1, sdk: SdkAgy}
+    else
+        {ok: 0, sdk: SdkLumeSdk}
+
+fn lc_prov_sdk_transport(sdk: OrchestratorSdk) -> ProviderTransport = match sdk
+    SdkClaude       => TrHttpTlsSse
+    SdkClaudeCompat => TrHttpTlsSse
+    SdkCodex        => TrProcessCli
+    SdkLumeSdk      => TrHttpTlsSse
+    SdkKimi         => TrProcessCli
+    SdkGrok         => TrProcessCli
+    SdkCursor       => TrProcessCli
+    SdkAgy          => TrProcessCli
+
+fn lc_prov_transport_name(tr: ProviderTransport) -> str = match tr
+    TrHttpTlsSse => "http-tls-sse"
+    TrProcessCli => "process-cli"
+
+fn lc_prov_sdk_default_url(sdk: OrchestratorSdk) -> str = match sdk
+    SdkClaude       => "https://api.anthropic.com/v1/messages"
+    SdkClaudeCompat => "https://api.z.ai/v1/messages"
+    SdkCodex        => ""
+    SdkLumeSdk      => "http://127.0.0.1:11434/v1/chat/completions"
+    SdkKimi         => ""
+    SdkGrok         => ""
+    SdkCursor       => ""
+    SdkAgy          => ""
+
+fn lc_prov_sdk_vault_key(sdk: OrchestratorSdk) -> str = match sdk
+    SdkClaude       => "ANTHROPIC_API_KEY"
+    SdkClaudeCompat => "ORCHESTRATOR_ZAI_API_KEY"
+    SdkCodex        => ""
+    SdkLumeSdk      => "HARNESS_API_KEY"
+    SdkKimi         => ""
+    SdkGrok         => ""
+    SdkCursor       => ""
+    SdkAgy          => ""
+
+fn lc_prov_rt_name(rt: SubAgentRuntime) -> str = match rt
+    RtCloud     => "cloud"
+    RtZai       => "zai"
+    RtMinimaxTp => "minimax-tp"
+    RtCodex     => "codex"
+    RtLocal     => "local"
+    RtExternal  => "external"
+    RtKimi      => "kimi"
+    RtGrok      => "grok"
+    RtCursor    => "cursor"
+    RtAgy       => "agy"
+
+fn lc_prov_rt_sdk(rt: SubAgentRuntime) -> OrchestratorSdk = match rt
+    RtCloud     => SdkClaude
+    RtZai       => SdkClaudeCompat
+    RtMinimaxTp => SdkClaudeCompat
+    RtCodex     => SdkCodex
+    RtLocal     => SdkLumeSdk
+    RtExternal  => SdkLumeSdk
+    RtKimi      => SdkKimi
+    RtGrok      => SdkGrok
+    RtCursor    => SdkCursor
+    RtAgy       => SdkAgy
+
+## --- Tests ---
+
+fn test_lc_prov_sdks_and_runtimes() = lc_prov_sdk_count() == 8 and lc_prov_rt_count() == 10 and lc_prov_sdk_name(lc_prov_rt_sdk(RtCloud)) == "claude" and lc_prov_sdk_name(lc_prov_rt_sdk(RtZai)) == "claude-compat" and lc_prov_sdk_name(lc_prov_rt_sdk(RtMinimaxTp)) == "claude-compat" and lc_prov_sdk_name(lc_prov_rt_sdk(RtCodex)) == "codex" and lc_prov_sdk_name(lc_prov_rt_sdk(RtLocal)) == "lume-sdk" and lc_prov_sdk_name(lc_prov_rt_sdk(RtExternal)) == "lume-sdk" and lc_prov_sdk_name(lc_prov_rt_sdk(RtKimi)) == "kimi" and lc_prov_sdk_name(lc_prov_rt_sdk(RtGrok)) == "grok" and lc_prov_sdk_name(lc_prov_rt_sdk(RtCursor)) == "cursor" and lc_prov_sdk_name(lc_prov_rt_sdk(RtAgy)) == "agy" and lc_prov_transport_name(lc_prov_sdk_transport(SdkClaude)) == "http-tls-sse" and lc_prov_transport_name(lc_prov_sdk_transport(SdkCodex)) == "process-cli" and (lc_prov_sdk_parse("omega-sdk")).ok == 1 and (lc_prov_sdk_parse("nonexistent")).ok == 0

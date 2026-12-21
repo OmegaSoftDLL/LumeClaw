@@ -1,0 +1,68 @@
+## protocols/ipc/channels.src -- Bounded backpressure-aware FIFO event channel.
+## Drops oldest items cleanly when capacity is reached so streaming bursts
+## never grow memory without bound.
+
+fn lc_chan_clamp_cap(cap: int) -> int
+  requires cap >= 0 and cap <= 100000
+  ensures result >= 1 and result <= 4096
+=
+  if cap < 1 then 1
+  else if cap > 4096 then 4096
+  else cap
+
+fn lc_chan_next_len(cur_len: int, cap: int) -> int
+  requires cur_len >= 0 and cap >= 1 and cap <= 4096 and cur_len <= cap
+  ensures result >= 0 and result <= cap
+= if cur_len < cap then cur_len + 1 else cap
+
+law lc_chan_cap_floor() = lc_chan_clamp_cap(0) == 1
+law lc_chan_cap_ceil() = lc_chan_clamp_cap(99999) == 4096
+
+law lc_chan_never_exceeds_cap(cur_len: int, cap: int) =
+  if cur_len >= 0 and cap >= 1 and cap <= 4096 and cur_len <= cap then
+    lc_chan_next_len(cur_len, cap) <= cap
+  else 1 == 1
+
+priv fn lc_chan_append(xs, item) = match xs
+    Nil        => Cons(item, Nil)
+    Cons(h, t) => Cons(h, lc_chan_append(t, item))
+
+priv fn lc_chan_drop_first(xs) = match xs
+    Nil        => Nil
+    Cons(h, t) => t
+
+fn lc_chan_new(cap: int) =
+    let safe_cap = if cap < 0 then 1 else if cap > 100000 then 4096 else lc_chan_clamp_cap(cap) in
+    {cap: safe_cap, len: 0, dropped: 0, items: Nil}
+
+fn lc_chan_is_empty(ch) -> int = if ch.len == 0 then 1 else 0
+fn lc_chan_is_full(ch) -> int = if ch.len >= ch.cap then 1 else 0
+fn lc_chan_len(ch) -> int = ch.len
+fn lc_chan_dropped(ch) -> int = ch.dropped
+
+## Push item at tail. When full, drops oldest item and increments dropped count.
+fn lc_chan_push(ch, item) =
+    if ch.len < ch.cap then
+        {cap: ch.cap, len: ch.len + 1, dropped: ch.dropped, items: lc_chan_append(ch.items, item)}
+    else
+        {cap: ch.cap, len: ch.cap, dropped: ch.dropped + 1, items: lc_chan_append(lc_chan_drop_first(ch.items), item)}
+
+## Pop oldest item from head (FIFO).
+fn lc_chan_pop(ch) = match ch.items
+    Nil        => {ok: 0, item: "", ch: ch}
+    Cons(h, t) => let next_len = if ch.len > 0 then ch.len - 1 else 0 in
+        {ok: 1, item: h, ch: {cap: ch.cap, len: next_len, dropped: ch.dropped, items: t}}
+
+## --- Tests ---
+
+fn test_lc_chan_fifo_and_backpressure() =
+    let c0 = lc_chan_new(2) in
+    let c1 = lc_chan_push(c0, "e1") in
+    let c2 = lc_chan_push(c1, "e2") in
+    let c3 = lc_chan_push(c2, "e3") in
+    let p1 = lc_chan_pop(c3) in
+    let p2 = lc_chan_pop(p1.ch) in
+    let p3 = lc_chan_pop(p2.ch) in
+    lc_chan_is_empty(c0) == 1 and lc_chan_is_full(c2) == 1 and lc_chan_len(c3) == 2 and lc_chan_dropped(c3) == 1 and p1.ok == 1 and p1.item == "e2" and p2.ok == 1 and p2.item == "e3" and p3.ok == 0 and lc_chan_is_empty(p3.ch) == 1
+
+fn test_lc_chan_cap_bounds() = let lo = lc_chan_new(0) in let hi = lc_chan_new(99999) in lo.cap == 1 and hi.cap == 4096

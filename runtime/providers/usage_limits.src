@@ -1,0 +1,73 @@
+## runtime/providers/usage_limits.src -- Normalized provider quota windows
+## and conservation-proven percentage arithmetic.
+use std/json
+
+fn lc_quota_clamp_pct(p: int) -> int
+  requires p >= 0 - 1000 and p <= 1000
+  ensures result >= 0 and result <= 100
+=
+  if p < 0 then 0
+  else if p > 100 then 100
+  else p
+
+fn lc_quota_remaining_pct(used: int) -> int
+  requires used >= 0 and used <= 100
+  ensures result >= 0 and result <= 100 and used + result == 100
+= 100 - used
+
+law lc_quota_conservation(u: int) =
+  if u >= 0 and u <= 100 then u + lc_quota_remaining_pct(u) == 100 else 1 == 1
+
+law lc_quota_clamp_bounds() =
+  lc_quota_clamp_pct(0 - 10) == 0 and lc_quota_clamp_pct(150) == 100
+
+fn lc_quota_tier(used: int) -> str =
+    if used >= 100 then
+        "exhausted"
+    else if used >= 95 then
+        "critical"
+    else if used >= 80 then
+        "warn"
+    else
+        "ok"
+
+priv fn lc_quota_safe_pct(raw: int) -> int =
+    if raw < 0 - 1000 then
+        0
+    else if raw > 1000 then
+        100
+    else
+        lc_quota_clamp_pct(raw)
+
+fn lc_quota_parse_codex_limits(payload_json: str) =
+  let p = json_parse(payload_json) in
+  if not p.ok then
+    {ok: 0, primary_used: 0, secondary_used: 0, resets_at: 0, tier: "unknown", err: "invalid codex limits json"}
+  else
+    let prim = json_get(p.value, "primary") in
+    let sec = json_get(p.value, "secondary") in
+    let u1 = lc_quota_safe_pct(json_int(json_get(prim, "used_percent"))) in
+    let u2 = lc_quota_safe_pct(json_int(json_get(sec, "used_percent"))) in
+    let worst = if u2 > u1 then u2 else u1 in
+    let reset = json_int(json_get(prim, "resets_at")) in
+    {ok: 1, primary_used: u1, secondary_used: u2, resets_at: reset, tier: lc_quota_tier(worst), err: ""}
+
+fn lc_quota_parse_agy_status(payload_json: str) =
+  let p = json_parse(payload_json) in
+  if not p.ok then
+    {ok: 0, plan: "", active: 0, remaining_pct: 0, err: "invalid agy status json"}
+  else
+    let plan = json_str(json_get(p.value, "plan")) in
+    let active = if json_bool(json_get(p.value, "active")) then 1 else 0 in
+    let rem = lc_quota_safe_pct(json_int(json_get(p.value, "remaining_pct"))) in
+    {ok: 1, plan: plan, active: active, remaining_pct: rem, err: ""}
+
+## --- Tests ---
+
+fn test_lc_quota_tiers_and_conservation() = lc_quota_remaining_pct(0) == 100 and lc_quota_remaining_pct(42) == 58 and lc_quota_remaining_pct(100) == 0 and lc_quota_tier(50) == "ok" and lc_quota_tier(80) == "warn" and lc_quota_tier(95) == "critical" and lc_quota_tier(100) == "exhausted"
+
+fn test_lc_quota_parsers() =
+    let c = lc_quota_parse_codex_limits("{\"primary\":{\"used_percent\":82,\"resets_at\":1700003600},\"secondary\":{\"used_percent\":12}}") in
+    let a = lc_quota_parse_agy_status("{\"plan\":\"pro\",\"active\":true,\"remaining_pct\":73}") in
+    let b = lc_quota_parse_codex_limits("{broken") in
+    c.ok == 1 and c.primary_used == 82 and c.secondary_used == 12 and c.tier == "warn" and a.ok == 1 and a.plan == "pro" and a.active == 1 and a.remaining_pct == 73 and b.ok == 0

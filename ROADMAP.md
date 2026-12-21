@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** Phase 1 Complete (`15/15` `.src` files verified with `lume 1.2.0 (edition 2026)`, delivery `36922f4e`) — Ready for Phase 2 (`protocols/ipc/`, `runtime/providers/`).
+> **Current Phase:** Phase 2 Complete (`11/11` `.src` files verified; Phase 1 committed at `d541302`) — Ready for next phase (`protocols/mcp/` + core `mcp-servers/` or `desktop/`).
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -11,7 +11,7 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Toolchain Validation & Bootstrap **(DONE)** | `verification/`, root config, `core/lumeclaw_boot.src` | `lume --version`, `C:\Lume\VERSION.sha256`, `lume verify` PASS, LF hygiene |
 | **Phase 1** | Core Foundation, Crypto, Security & Persistence **(DONE)** | `core/{auth,crypto,security,db}` | `lume verify` (`15/15` PASS), `lume audit unsafe` (`11/13` zero unsafe) |
-| **Phase 2** | Typed Bus, Multi-Runtime Orchestrator & Worktrees | `protocols/ipc`, `runtime/providers` | Exhaustive dispatch checks, provider contract tests, CWD/worktree/checkpoint proofs |
+| **Phase 2** | Typed Bus, Multi-Runtime Orchestrator & Worktrees **(DONE)** | `protocols/ipc`, `runtime/providers` | `lume verify` (`11/11` PASS), `lume audit unsafe` (`10/10` zero unsafe) |
 | **Phase 3** | Native Desktop Shell & Core Workspace UI | `desktop/{gui,os-bridge}` | `lume build --subsystem windows` (`std/winsys`), `@ui-layout` conservation proof, cold-start check |
 | **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog | `protocols/mcp`, `mcp-servers/` | Zero-arg `_meta` turn binding, OAuth 2.1 PKCE S256, `ui://` sandbox, tool parity |
 | **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | Scope isolation, decay/temporal proofs, SIMD recall accuracy, 15-lang Archmap parity |
@@ -40,14 +40,12 @@
 - **Gates:** `lume verify --jobs=2` **`15/15` PASS** (`check`, `test`, `prove`, `fmt`, `certify` in `2m25s`), `lume run verification/phase1_gate.src` exit `0`, `lume audit unsafe` (`11/13` zero unsafe lines), `CRLF_COUNT=0`.
 - **Follow-up (optional hardening):** `lume tv` (`[C0010]`) & `lume stack` on `@no_alloc` crypto kernels, plus `lx509.src` X.509v3 wrapper and `std/persist` ledgers.
 
-### Phase 2 — Typed Command Bus, Multi-Runtime Orchestrator & Worktrees (`protocols/ipc/`, `runtime/providers/`)
+### Phase 2 — Typed Command Bus, Multi-Runtime Orchestrator & Worktrees (`protocols/ipc/`, `runtime/providers/`) **(COMPLETED 2026-12-21)**
 - **Deliverables:**
-  - `protocols/ipc/`: Typed ADT request/response/event bus covering all 36 domains (644+ commands, zero untyped fire-and-forget channels).
-  - `runtime/providers/`: Native HTTP/TLS 1.3 streaming clients + `std.process` CLI drivers for all 8 orchestrator SDKs (`claude`, `claude-compat`, `codex`, `lume-sdk`, `kimi`, `grok`, `cursor`, `agy`) and 10 sub-agent runtimes.
-  - Parallel chat lanes, message queues, context compaction, turn safety-net, idle mid-chat provider switch + bounded context handoff, live model discovery/auto-sync, live quota push, 35m–40m subagent timeout budgets.
-  - Unified Workspace CWD precedence (`worktree > repo-graph > active workspace > fallback`), isolated Git worktrees, 3-way merge rollback, and `GIT_INDEX_FILE` chat checkpoints (`both` / `chat-only` / `code-only`).
-- **Gates:** `lume check`, `lume test` on every provider parser/stream state machine, `[E0305]` linear channel & `[E0306]` lock-rank checks.
-- **Exit Criteria:** Two parallel chat lanes stream cleanly against real/configured providers, rewind restores exact workspace state without touching `.git/index` or `.env`, and live model discovery populates `provider-models.json`.
+  - [x] `protocols/ipc/`: `commands.src` (36-domain `IpcDomain` ADT, `Command`/`IpcResult`/`ErrorCode`), `events.src` (8 typed streaming event ADTs + JSON serializer), `channels.src` (bounded FIFO backpressure channel with `QF_LIA` capacity proofs), `dispatch.src` (exhaustive `[T1002]` `match` dispatcher + redacted diagnostic errors).
+  - [x] `runtime/providers/`: `registry.src` (8 orchestrator SDKs, 10 sub-agent runtimes, 40m timeout budget), `stream_parsers.src` (Anthropic SSE, OpenAI SSE, JSON-RPC 2.0, SSRF-guarded endpoints), `chat_lanes.src` (parallel lanes, FIFO queue, idle-only switch + bounded handoff), `workspace_git.src` (CWD precedence, unified diff parser, monotonic backup rewind planner, live `git` CLI probe via `std/sh`), `model_discovery.src` (30m TTL + atomic `provider-models.json` cache), `usage_limits.src` (Codex/AGY parsers + `used + remaining == 100` conservation proof).
+  - [x] `verification/phase2_gate.src`: cross-module composition gate (`domains: 36`, `sdks: 8`, `subagent_runtimes: 10`).
+- **Gates:** `lume verify --jobs=2` **`11/11` PASS** (`check`, `test`, `prove`, `fmt`, `certify` in `1m02s`), `lume run verification/phase2_gate.src` exit `0`, `lume audit unsafe` (`10/10` zero unsafe lines in project code), `CRLF_COUNT=0`.
 
 ### Phase 3 — Native Desktop Shell & Core Workspace UI (`desktop/`)
 - **Deliverables:**

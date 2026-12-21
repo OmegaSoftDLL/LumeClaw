@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_1_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_2_COMPLETE_VERIFIED`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -62,4 +62,23 @@
 - `lume run verification/phase1_gate.src` → exit `0` (`"module_count":13,"schema_target":178,"status":"ready"`).
 - `lume audit unsafe`: `11/13` modules have `0` unsafe lines outside stdlib; `schema_v178.src` has `1` (`chameleon_door()`), `omegaclaw_importer.src` has `3` (`chameleon_door()` + `buf_addr` for read-only `sqlite3_open_v2`).
 - `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
-- **Next Step:** Awaiting Ricardo Bueno's approval to commit Phase 1 locally and begin **Phase 2** (`protocols/ipc/`, `runtime/providers/`).
+- **Committed locally:** `d541302` on `main` (`0` remotes).
+
+## 5. Verified Phase 2 Baseline (2026-12-21)
+
+- `lume verify --jobs=2` across `11` `.src` files (`protocols/ipc/`, `runtime/providers/`, `verification/phase2_gate.src`): **`11 passed, 0 failed`** (`1m02s`).
+  - `protocols/ipc/commands.src` (`check 0.192 s, test 0.883 s, prove 0.108 s, fmt 0.173 s, certify 0.163 s`)
+  - `protocols/ipc/events.src` (`check 0.240 s, test 1.203 s, prove 0.120 s, fmt 0.166 s, certify 0.280 s`)
+  - `protocols/ipc/channels.src` (`check 0.169 s, test 0.915 s, prove 0.088 s, fmt 0.184 s, certify 0.161 s`)
+  - `protocols/ipc/dispatch.src` (`check 0.325 s, test 1.430 s, prove 0.132 s, fmt 0.176 s, certify 0.371 s`)
+  - `runtime/providers/registry.src` (`check 0.210 s, test 0.834 s, prove 0.092 s, fmt 0.175 s, certify 0.180 s`)
+  - `runtime/providers/stream_parsers.src` (`check 40.317 s, test 2.130 s, prove 0.128 s, fmt 0.212 s, certify 4.319 s`)
+  - `runtime/providers/chat_lanes.src` (`check 0.170 s, test 0.920 s, prove 0.090 s, fmt 0.187 s, certify 0.201 s`)
+  - `runtime/providers/workspace_git.src` (`check 0.505 s, test 1.824 s, prove 0.129 s, fmt 0.164 s, certify 0.797 s`)
+  - `runtime/providers/model_discovery.src` (`check 0.275 s, test 1.417 s, prove 0.123 s, fmt 0.160 s, certify 0.264 s`)
+  - `runtime/providers/usage_limits.src` (`check 0.285 s, test 1.263 s, prove 0.095 s, fmt 0.157 s, certify 0.225 s`)
+  - `verification/phase2_gate.src` (`check 0.968 s, test 2.400 s, prove 0.153 s, fmt 0.155 s, certify 1.228 s`)
+- `lume run verification/phase2_gate.src` → exit `0` (`"module_count":10,"domains":36,"sdks":8,"subagent_runtimes":10,"status":"ready"`).
+- `lume audit unsafe`: **`10/10` modules have `0` unsafe lines** in project code.
+- `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
+- **Next Step:** Awaiting Ricardo Bueno's approval to commit Phase 2 locally and proceed to **Phase 4 core (`protocols/mcp/` + core `mcp-servers/`)** or **Phase 3 (`desktop/`)**.

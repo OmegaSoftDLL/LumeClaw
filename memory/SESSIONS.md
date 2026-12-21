@@ -20,3 +20,10 @@
    - `lume run verification/phase1_gate.src` exit `0`, `lume audit unsafe` (`11/13` zero unsafe lines), `CRLF_COUNT=0`.
    - Confirmed bare cross-directory imports (`use core/security/sandbox_policy`) pass `lume check` (`exit 0`).
    - **Status:** Phase 1 complete and uncommitted (awaiting Ricardo's confirmation to commit locally and advance to **Phase 2**).
+7. **Phase 1 Committed (`d541302`) & Phase 2 Implemented & Verified (10 Modules + Gate):**
+   - Ricardo Bueno authorized Phase 1 local commit + Phase 2 start (`"sim"`).
+   - Committed Phase 1 on `main` (`d541302`, `19 files changed, 1603 insertions(+), 20 deletions(-)`, `0` remotes).
+   - Built `protocols/ipc/{commands,events,channels,dispatch}.src`, `runtime/providers/{registry,stream_parsers,chat_lanes,workspace_git,model_discovery,usage_limits}.src`, and `verification/phase2_gate.src`.
+   - Verified with `lume verify --jobs=2`: **`11 passed, 0 failed`** (`check`, `test`, `prove`, `fmt`, `certify` in `1m02s`).
+   - `lume run verification/phase2_gate.src` exit `0`, `lume audit unsafe` (`10/10` zero unsafe lines in project code), `CRLF_COUNT=0`.
+   - **Status:** Phase 2 complete and uncommitted (awaiting Ricardo's decision to commit locally and choose Phase 4 MCP core vs Phase 3 minimal GUI).

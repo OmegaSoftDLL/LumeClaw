@@ -1,0 +1,113 @@
+## runtime/providers/workspace_git.src -- Unified Workspace CWD precedence,
+## pure-Lume unified diff parser, non-intrusive rewind planner, and git probe.
+use core/security/path_guard
+use std/sh
+
+type RewindMode = enum RewindBoth | RewindChatOnly | RewindCodeOnly
+
+## Precedence: 1=worktree, 2=repo-graph, 3=active-workspace, 4=fallback.
+fn lc_ws_cwd_rank(has_wt: int, has_rg: int, has_ws: int) -> int
+  requires has_wt == 0 or has_wt == 1
+  requires has_rg == 0 or has_rg == 1
+  requires has_ws == 0 or has_ws == 1
+  ensures result >= 1 and result <= 4
+=
+  if has_wt == 1 then 1
+  else if has_rg == 1 then 2
+  else if has_ws == 1 then 3
+  else 4
+
+law lc_ws_worktree_always_wins(has_rg: int, has_ws: int) =
+  if (has_rg == 0 or has_rg == 1) and (has_ws == 0 or has_ws == 1) then
+    lc_ws_cwd_rank(1, has_rg, has_ws) == 1
+  else 1 == 1
+
+law lc_ws_fallback_when_all_empty() = lc_ws_cwd_rank(0, 0, 0) == 4
+
+## Pre-rewind safety backup count is monotonic across consecutive rewinds.
+fn lc_ws_rewind_preserves_backup(existing_backups: int, creates_new: int) -> int
+  requires existing_backups >= 0 and existing_backups <= 10000
+  requires creates_new == 0 or creates_new == 1
+  ensures result >= existing_backups
+= existing_backups + creates_new
+
+law lc_ws_backup_never_decreases(n: int, c: int) =
+  if n >= 0 and n <= 10000 and (c == 0 or c == 1) then
+    lc_ws_rewind_preserves_backup(n, c) >= n
+  else 1 == 1
+
+priv fn lc_ws_path_safe(p: str) -> int =
+    if count(p) == 0 then
+        0
+    else if lc_path_has_bad_byte(p, 0) == 1 then
+        0
+    else if lc_path_is_unc_device(p) == 1 then
+        0
+    else
+        1
+
+fn lc_ws_resolve_cwd(wt_path: str, rg_path: str, ws_path: str, fallback_path: str) =
+    let has_wt = lc_ws_path_safe(wt_path) in
+    let has_rg = lc_ws_path_safe(rg_path) in
+    let has_ws = lc_ws_path_safe(ws_path) in
+    let rank = lc_ws_cwd_rank(has_wt, has_rg, has_ws) in
+    if rank == 1 then
+        {ok: 1, source: "worktree", path: wt_path}
+    else if rank == 2 then
+        {ok: 1, source: "repo-graph", path: rg_path}
+    else if rank == 3 then
+        {ok: 1, source: "workspace", path: ws_path}
+    else if lc_ws_path_safe(fallback_path) == 1 then
+        {ok: 1, source: "fallback", path: fallback_path}
+    else
+        {ok: 0, source: "none", path: ""}
+
+fn lc_ws_rewind_plan(mode: RewindMode, existing_backups: int) = let safe_n = if existing_backups < 0 then 0 else if existing_backups > 10000 then 10000 else existing_backups in match mode
+    RewindBoth     => {rewind_chat: 1, rewind_code: 1, backup_count: lc_ws_rewind_preserves_backup(safe_n, 1)}
+    RewindChatOnly => {rewind_chat: 1, rewind_code: 0, backup_count: lc_ws_rewind_preserves_backup(safe_n, 1)}
+    RewindCodeOnly => {rewind_chat: 0, rewind_code: 1, backup_count: lc_ws_rewind_preserves_backup(safe_n, 1)}
+
+priv fn lc_ws_trim_cr(s: str) -> str = let n = count(s) in if n > 0 and ord_at(s, n - 1) == 13 then slice(s, 0, n - 1) else s
+
+priv fn lc_ws_diff_scan(s: str, i: int, start: int, files: int, hunks: int, adds: int, dels: int) =
+    if i > count(s) then
+        {files: files, hunks: hunks, additions: adds, deletions: dels}
+    else if i == count(s) or ord_at(s, i) == 10 then
+        let line = lc_ws_trim_cr(slice(s, start, i)) in
+        let n = count(line) in
+        let f2 = if n >= 4 and slice(line, 0, 4) == "+++ " then files + 1 else files in
+        let h2 = if n >= 3 and slice(line, 0, 3) == "@@ " then hunks + 1 else hunks in
+        let a2 = if n >= 1 and ord_at(line, 0) == 43 and not(n >= 3 and slice(line, 0, 3) == "+++") then adds + 1 else adds in
+        let d2 = if n >= 1 and ord_at(line, 0) == 45 and not(n >= 3 and slice(line, 0, 3) == "---") then dels + 1 else dels in
+        lc_ws_diff_scan(s, i + 1, i + 1, f2, h2, a2, d2)
+    else
+        lc_ws_diff_scan(s, i + 1, start, files, hunks, adds, dels)
+
+fn lc_ws_parse_diff(diff_text: str) =
+    if count(diff_text) == 0 then
+        {files: 0, hunks: 0, additions: 0, deletions: 0}
+    else
+        lc_ws_diff_scan(diff_text, 0, 0, 0, 0, 0, 0)
+
+fn lc_ws_probe_git() = match try_run(5000, "git", ["--version"])
+  Ok(r) => if r.code == 0 then {available: 1, version: lc_ws_trim_cr(r.stdout)} else {available: 0, version: ""}
+  Err(e) => {available: 0, version: ""}
+
+## --- Tests ---
+
+fn test_lc_ws_cwd_precedence_and_unc_guard() =
+    let r1 = lc_ws_resolve_cwd("C:\\wt\\a", "C:\\rg\\b", "C:\\ws\\c", "C:\\fb") in
+    let r2 = lc_ws_resolve_cwd("", "C:\\rg\\b", "C:\\ws\\c", "C:\\fb") in
+    let r3 = lc_ws_resolve_cwd("\\\\?\\C:\\evil", "", "C:\\ws\\c", "C:\\fb") in
+    let r4 = lc_ws_resolve_cwd("", "", "", "C:\\fb") in
+    r1.source == "worktree" and r2.source == "repo-graph" and r3.source == "workspace" and r4.source == "fallback"
+
+fn test_lc_ws_diff_parser_and_rewind() =
+    let diff = "--- a/app.src\n+++ b/app.src\n@@ -1,2 +1,3 @@\n keep\n-old\n+new1\n+new2\n" in
+    let d = lc_ws_parse_diff(diff) in
+    let p_both = lc_ws_rewind_plan(RewindBoth, 2) in
+    let p_chat = lc_ws_rewind_plan(RewindChatOnly, 3) in
+    let p_code = lc_ws_rewind_plan(RewindCodeOnly, 4) in
+    d.files == 1 and d.hunks == 1 and d.additions == 2 and d.deletions == 1 and p_both.rewind_chat == 1 and p_both.rewind_code == 1 and p_both.backup_count == 3 and p_chat.rewind_chat == 1 and p_chat.rewind_code == 0 and p_chat.backup_count == 4 and p_code.rewind_chat == 0 and p_code.rewind_code == 1 and p_code.backup_count == 5
+
+fn test_lc_ws_git_probe() = let g = lc_ws_probe_git() in g.available == 0 or count(g.version) > 0

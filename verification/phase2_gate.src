@@ -1,0 +1,44 @@
+## verification/phase2_gate.src -- Phase 2 cross-module composition gate.
+use protocols/ipc/commands
+use protocols/ipc/dispatch
+use runtime/providers/registry
+use runtime/providers/workspace_git
+use std/json
+
+fn lc_p2_module_count() -> int = 10
+
+priv fn lc_p2_dispatch_ok(r: IpcResult) -> int = match r
+    IpcOk(req_id, domain, body)     => if json_valid(body) then 1 else 0
+    IpcErr(req_id, code, msg, diag) => 0
+
+fn lc_p2_report() -> str =
+  let modules = [
+    jv_str("protocols/ipc/commands.src"),
+    jv_str("protocols/ipc/events.src"),
+    jv_str("protocols/ipc/channels.src"),
+    jv_str("protocols/ipc/dispatch.src"),
+    jv_str("runtime/providers/registry.src"),
+    jv_str("runtime/providers/stream_parsers.src"),
+    jv_str("runtime/providers/chat_lanes.src"),
+    jv_str("runtime/providers/workspace_git.src"),
+    jv_str("runtime/providers/model_discovery.src"),
+    jv_str("runtime/providers/usage_limits.src")
+  ] in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("phase", jv_int(2)),
+    jv_field("module_count", jv_int(lc_p2_module_count())),
+    jv_field("domains", jv_int(lc_ipc_domain_count())),
+    jv_field("sdks", jv_int(lc_prov_sdk_count())),
+    jv_field("subagent_runtimes", jv_int(lc_prov_rt_count())),
+    jv_field("modules", jv_arr(modules)),
+    jv_field("platform", jv_str(os_platform())),
+    jv_field("status", jv_str("ready"))
+  ]))
+
+fn test_lc_p2_cross_module_gate() =
+    let r = lc_disp_handle(CmdCore("req-p2", DomSystem, "health", "{}")) in
+    let cwd = lc_ws_resolve_cwd("C:\\wt\\lume", "C:\\rg\\lume", "C:\\ws\\lume", "C:\\fb") in
+    lc_p2_dispatch_ok(r) == 1 and lc_ipc_domain_count() == 36 and lc_prov_sdk_name(lc_prov_rt_sdk(RtCodex)) == "codex" and cwd.source == "worktree" and json_valid(lc_p2_report())
+
+print lc_p2_report()

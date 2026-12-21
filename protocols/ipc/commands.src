@@ -1,0 +1,166 @@
+## protocols/ipc/commands.src -- LUMECLAW typed in-process command bus ADTs.
+## Mirrors all 36 OmegaClaw v7.1.0 IPC domains with compile-time exhaustive
+## dispatch ([T1002]) and zero untyped fire-and-forget channels.
+
+type IpcDomain =
+  DomActivity
+  | DomSettings
+  | DomSystem
+  | DomLicensing
+  | DomTerminal
+  | DomChat
+  | DomChatCompat
+  | DomDrive
+  | DomWorkspace
+  | DomClaudeCli
+  | DomCodex
+  | DomKimi
+  | DomGrok
+  | DomLocalLlm
+  | DomAgents
+  | DomIntegrations
+  | DomScheduler
+  | DomEnrich
+  | DomWave3
+  | DomMemory
+  | DomObsidian
+  | DomKnowledge
+  | DomRepoGraph
+  | DomArchmap
+  | DomPipeline
+  | DomHarness
+  | DomLumeDesign
+  | DomDynamicWorkflow
+  | DomSwarm
+  | DomKanban
+  | DomWave4
+  | DomWave5
+  | DomV6
+  | DomV7
+  | DomMcp
+  | DomAudio
+
+type ErrorCode =
+  ErrInvalidInput
+  | ErrUnauthorized
+  | ErrForbidden
+  | ErrNotFound
+  | ErrConflict
+  | ErrTimeout
+  | ErrRateLimited
+  | ErrInternal
+
+type Command =
+  CmdCore(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+  | CmdChat(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+  | CmdAgents(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+  | CmdIntelligence(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+  | CmdOrchestration(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+  | CmdFederation(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+  | CmdCognitive(req_id: str, domain: IpcDomain, op: str, payload_json: str)
+
+type IpcResult =
+  IpcOk(req_id: str, domain: IpcDomain, payload_json: str)
+  | IpcErr(req_id: str, code: ErrorCode, user_msg: str, diag: str)
+
+fn lc_ipc_domain_count() -> int = 36
+
+fn lc_ipc_domain_id_valid(id: int) -> int
+  requires id >= 0 and id <= 1000
+  ensures result == 0 or (id >= 0 and id < 36)
+= if id >= 0 and id < 36 then 1 else 0
+
+law lc_ipc_domain_0_valid() = lc_ipc_domain_id_valid(0) == 1
+law lc_ipc_domain_36_invalid() = lc_ipc_domain_id_valid(36) == 0
+
+fn lc_ipc_domain_id(d: IpcDomain) -> int = match d
+    DomActivity        => 0
+    DomSettings        => 1
+    DomSystem          => 2
+    DomLicensing       => 3
+    DomTerminal        => 4
+    DomChat            => 5
+    DomChatCompat      => 6
+    DomDrive           => 7
+    DomWorkspace       => 8
+    DomClaudeCli       => 9
+    DomCodex           => 10
+    DomKimi            => 11
+    DomGrok            => 12
+    DomLocalLlm        => 13
+    DomAgents          => 14
+    DomIntegrations    => 15
+    DomScheduler       => 16
+    DomEnrich          => 17
+    DomWave3           => 18
+    DomMemory          => 19
+    DomObsidian        => 20
+    DomKnowledge       => 21
+    DomRepoGraph       => 22
+    DomArchmap         => 23
+    DomPipeline        => 24
+    DomHarness         => 25
+    DomLumeDesign      => 26
+    DomDynamicWorkflow => 27
+    DomSwarm           => 28
+    DomKanban          => 29
+    DomWave4           => 30
+    DomWave5           => 31
+    DomV6              => 32
+    DomV7              => 33
+    DomMcp             => 34
+    DomAudio           => 35
+
+fn lc_ipc_domain_name(d: IpcDomain) -> str = match d
+    DomActivity        => "activity"
+    DomSettings        => "settings"
+    DomSystem          => "system"
+    DomLicensing       => "licensing"
+    DomTerminal        => "terminal"
+    DomChat            => "chat"
+    DomChatCompat      => "chat-compat"
+    DomDrive           => "drive"
+    DomWorkspace       => "workspace"
+    DomClaudeCli       => "claude-cli"
+    DomCodex           => "codex"
+    DomKimi            => "kimi"
+    DomGrok            => "grok"
+    DomLocalLlm        => "local-llm"
+    DomAgents          => "agents"
+    DomIntegrations    => "integrations"
+    DomScheduler       => "scheduler"
+    DomEnrich          => "enrich"
+    DomWave3           => "wave3"
+    DomMemory          => "memory"
+    DomObsidian        => "obsidian"
+    DomKnowledge       => "knowledge"
+    DomRepoGraph       => "repo-graph"
+    DomArchmap         => "archmap"
+    DomPipeline        => "pipeline"
+    DomHarness         => "harness"
+    DomLumeDesign      => "lume-design"
+    DomDynamicWorkflow => "dynamic-workflow"
+    DomSwarm           => "swarm"
+    DomKanban          => "kanban"
+    DomWave4           => "wave4"
+    DomWave5           => "wave5"
+    DomV6              => "v6"
+    DomV7              => "v7"
+    DomMcp             => "mcp"
+    DomAudio           => "audio"
+
+fn lc_ipc_error_code_name(c: ErrorCode) -> str = match c
+    ErrInvalidInput => "INVALID_INPUT"
+    ErrUnauthorized => "UNAUTHORIZED"
+    ErrForbidden    => "FORBIDDEN"
+    ErrNotFound     => "NOT_FOUND"
+    ErrConflict     => "CONFLICT"
+    ErrTimeout      => "TIMEOUT"
+    ErrRateLimited  => "RATE_LIMITED"
+    ErrInternal     => "INTERNAL"
+
+## --- Tests ---
+
+fn test_lc_ipc_domains_complete() = lc_ipc_domain_count() == 36 and lc_ipc_domain_id(DomActivity) == 0 and lc_ipc_domain_id(DomSystem) == 2 and lc_ipc_domain_id(DomChat) == 5 and lc_ipc_domain_id(DomLumeDesign) == 26 and lc_ipc_domain_id(DomV7) == 33 and lc_ipc_domain_id(DomMcp) == 34 and lc_ipc_domain_id(DomAudio) == 35 and lc_ipc_domain_name(DomWorkspace) == "workspace" and lc_ipc_domain_name(DomDynamicWorkflow) == "dynamic-workflow" and lc_ipc_domain_name(DomAudio) == "audio"
+
+fn test_lc_ipc_error_codes() = lc_ipc_error_code_name(ErrInvalidInput) == "INVALID_INPUT" and lc_ipc_error_code_name(ErrUnauthorized) == "UNAUTHORIZED" and lc_ipc_error_code_name(ErrForbidden) == "FORBIDDEN" and lc_ipc_error_code_name(ErrNotFound) == "NOT_FOUND" and lc_ipc_error_code_name(ErrConflict) == "CONFLICT" and lc_ipc_error_code_name(ErrTimeout) == "TIMEOUT" and lc_ipc_error_code_name(ErrRateLimited) == "RATE_LIMITED" and lc_ipc_error_code_name(ErrInternal) == "INTERNAL"

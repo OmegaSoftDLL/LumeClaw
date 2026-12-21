@@ -1,0 +1,142 @@
+## runtime/providers/stream_parsers.src -- SSE & JSON-RPC 2.0 stream parsers
+## plus SSRF-guarded endpoint validation.
+use std/json
+use core/security/ssrf_guard
+use runtime/providers/registry
+
+type StreamChunk =
+  ChunkDelta(text: str)
+  | ChunkUsage(tokens_in: int, tokens_out: int)
+  | ChunkDone
+  | ChunkIgnored
+  | ChunkError(msg: str)
+
+priv fn lc_sp_trim_cr(s: str) -> str = let n = count(s) in if n > 0 and ord_at(s, n - 1) == 13 then slice(s, 0, n - 1) else s
+
+priv fn lc_sp_sse_data(line: str) =
+    let clean = lc_sp_trim_cr(line) in
+    if count(clean) >= 6 and slice(clean, 0, 6) == "data: " then
+        {ok: 1, payload: slice(clean, 6, count(clean))}
+    else if count(clean) >= 5 and slice(clean, 0, 5) == "data:" then
+        {ok: 1, payload: slice(clean, 5, count(clean))}
+    else
+        {ok: 0, payload: ""}
+
+fn lc_sp_parse_anthropic_sse(line: str) -> StreamChunk =
+  let d = lc_sp_sse_data(line) in
+  if d.ok == 0 then ChunkIgnored
+  else if d.payload == "[DONE]" then ChunkDone
+  else
+    let p = json_parse(d.payload) in
+    if not p.ok then ChunkError("invalid anthropic sse json")
+    else
+      let typ = json_str(json_get(p.value, "type")) in
+      if typ == "content_block_delta" then
+        let txt = json_str(json_get(json_get(p.value, "delta"), "text")) in
+        if count(txt) > 0 then ChunkDelta(txt) else ChunkIgnored
+      else if typ == "message_start" then
+        let u = json_get(json_get(p.value, "message"), "usage") in
+        ChunkUsage(json_int(json_get(u, "input_tokens")), 0)
+      else if typ == "message_delta" then
+        let u = json_get(p.value, "usage") in
+        ChunkUsage(0, json_int(json_get(u, "output_tokens")))
+      else if typ == "message_stop" then ChunkDone
+      else if typ == "error" then
+        ChunkError(json_str(json_get(json_get(p.value, "error"), "message")))
+      else ChunkIgnored
+
+fn lc_sp_parse_openai_sse(line: str) -> StreamChunk =
+  let d = lc_sp_sse_data(line) in
+  if d.ok == 0 then ChunkIgnored
+  else if d.payload == "[DONE]" then ChunkDone
+  else
+    let p = json_parse(d.payload) in
+    if not p.ok then ChunkError("invalid openai sse json")
+    else
+      let err_obj = json_get(p.value, "error") in
+      if json_kind(err_obj) == "obj" then
+        ChunkError(json_str(json_get(err_obj, "message")))
+      else
+        let c0 = json_at(json_get(p.value, "choices"), 0) in
+        let txt = json_str(json_get(json_get(c0, "delta"), "content")) in
+        if count(txt) > 0 then ChunkDelta(txt)
+        else
+          let u = json_get(p.value, "usage") in
+          if json_kind(u) == "obj" then
+            ChunkUsage(json_int(json_get(u, "prompt_tokens")), json_int(json_get(u, "completion_tokens")))
+          else ChunkIgnored
+
+## Parse JSON-RPC 2.0 response/notification/error (Codex app-server, ACP).
+fn lc_sp_parse_jsonrpc(line: str) =
+  let clean = lc_sp_trim_cr(line) in
+  let p = json_parse(clean) in
+  if not p.ok then
+    {ok: 0, kind: "error", id: "", method: "", text: "", err: "invalid json-rpc"}
+  else
+    let jv = p.value in
+    let err_obj = json_get(jv, "error") in
+    let id_v = json_get(jv, "id") in
+    let id_s = if json_kind(id_v) == "str" then json_str(id_v) else if json_kind(id_v) == "num" then str(json_int(id_v)) else "" in
+    let meth = json_str(json_get(jv, "method")) in
+    if json_kind(err_obj) == "obj" then
+      {ok: 1, kind: "error", id: id_s, method: meth, text: "", err: json_str(json_get(err_obj, "message"))}
+    else if count(meth) > 0 then
+      let txt = json_str(json_get(json_get(jv, "params"), "delta")) in
+      {ok: 1, kind: "notification", id: id_s, method: meth, text: txt, err: ""}
+    else
+      let txt = json_str(json_get(json_get(jv, "result"), "text")) in
+      {ok: 1, kind: "result", id: id_s, method: "", text: txt, err: ""}
+
+fn lc_sp_validate_endpoint(sdk: OrchestratorSdk, url: str) = let mode = match sdk
+    SdkLumeSdk      => AllowLanNoMetadata
+    SdkClaude       => PublicOnly
+    SdkClaudeCompat => PublicOnly
+    SdkCodex        => PublicOnly
+    SdkKimi         => PublicOnly
+    SdkGrok         => PublicOnly
+    SdkCursor       => PublicOnly
+    SdkAgy          => PublicOnly in lc_ssrf_check_url(url, mode)
+
+## --- Tests ---
+
+priv fn lc_sp_chunk_is_delta(c: StreamChunk, want: str) -> int = match c
+    ChunkDelta(t)    => if t == want then 1 else 0
+    ChunkUsage(i, o) => 0
+    ChunkDone        => 0
+    ChunkIgnored     => 0
+    ChunkError(m)    => 0
+
+priv fn lc_sp_chunk_is_usage(c: StreamChunk, wi: int, wo: int) -> int = match c
+    ChunkDelta(t)    => 0
+    ChunkUsage(i, o) => if i == wi and o == wo then 1 else 0
+    ChunkDone        => 0
+    ChunkIgnored     => 0
+    ChunkError(m)    => 0
+
+priv fn lc_sp_chunk_tag(c: StreamChunk) -> str = match c
+    ChunkDelta(t)    => "delta"
+    ChunkUsage(i, o) => "usage"
+    ChunkDone        => "done"
+    ChunkIgnored     => "ignored"
+    ChunkError(m)    => "error"
+
+fn test_lc_sp_anthropic_and_openai_sse() =
+    let a_delta = lc_sp_parse_anthropic_sse("data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"Ola\"}}") in
+    let a_start = lc_sp_parse_anthropic_sse("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":42}}}") in
+    let a_stop = lc_sp_parse_anthropic_sse("data: {\"type\":\"message_stop\"}") in
+    let a_ign = lc_sp_parse_anthropic_sse("event: ping") in
+    let o_delta = lc_sp_parse_openai_sse("data: {\"choices\":[{\"delta\":{\"content\":\"Mundo\"}}]}") in
+    let o_usage = lc_sp_parse_openai_sse("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}") in
+    let o_done = lc_sp_parse_openai_sse("data: [DONE]") in
+    let o_bad = lc_sp_parse_openai_sse("data: {broken") in
+    lc_sp_chunk_is_delta(a_delta, "Ola") == 1 and lc_sp_chunk_is_usage(a_start, 42, 0) == 1 and lc_sp_chunk_tag(a_stop) == "done" and lc_sp_chunk_tag(a_ign) == "ignored" and lc_sp_chunk_is_delta(o_delta, "Mundo") == 1 and lc_sp_chunk_is_usage(o_usage, 10, 5) == 1 and lc_sp_chunk_tag(o_done) == "done" and lc_sp_chunk_tag(o_bad) == "error"
+
+fn test_lc_sp_jsonrpc_and_ssrf_endpoint() =
+    let n = lc_sp_parse_jsonrpc("{\"jsonrpc\":\"2.0\",\"method\":\"item/agentMessage/delta\",\"params\":{\"delta\":\"ok\"}}") in
+    let r = lc_sp_parse_jsonrpc("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"text\":\"done\"}}") in
+    let e = lc_sp_parse_jsonrpc("{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"message\":\"boom\"}}") in
+    let ok_cloud = lc_sp_validate_endpoint(SdkClaude, "https://api.anthropic.com/v1/messages") in
+    let ok_local = lc_sp_validate_endpoint(SdkLumeSdk, "http://127.0.0.1:11434/v1/chat/completions") in
+    let bad_meta = lc_sp_validate_endpoint(SdkLumeSdk, "http://169.254.169.254/latest/meta-data/") in
+    let bad_lan_cloud = lc_sp_validate_endpoint(SdkClaude, "http://127.0.0.1:8080/v1/messages") in
+    n.ok == 1 and n.kind == "notification" and n.text == "ok" and r.ok == 1 and r.kind == "result" and r.id == "7" and r.text == "done" and e.ok == 1 and e.kind == "error" and e.err == "boom" and ok_cloud.ok == 1 and ok_local.ok == 1 and bad_meta.ok == 0 and bad_lan_cloud.ok == 0
