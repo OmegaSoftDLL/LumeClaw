@@ -63,6 +63,8 @@
     - **Item `438` (`[W0064]` bare target on Windows):** confirmed — Windows driver injects `--win64` on bare targets too. Fixed in `2026.51.26`. Workaround today: `lume build x.src -o x.kernel`.
     - **Item `439` (`[T0900] __str_in_expr__` on `x86_64-uefi-pe` and `x86_64-none-ihex`):** confirmed, fixed in `2026.51.26`.
     - **Item `440` (`lstack` `mmio_volatile_read64 -> mkint` inside `@interrupt` + slow `lume verify`):** reproduced by Lume dev on `2026.51.25` (`36922f4e`) — `lume stack` rejects `on_pit_timer` and `uefi_serial_kernel.src` proof took `30 s`. Queued for **`2026.51.26`** alongside items `438` (`[W0064]`, workaround `-o x.kernel`) and `439` (`[T0900]`).
+21. **`std/httpd` `net_tcp_listen_addr` bind failure on Windows (`2026.51.25` / `36922f4e`):** `protocols/channels/companion_httpd.src` passes `lume verify` (first try, `0` new unsafe) and compiles cleanly (`build/lumeclaw-companion.exe`, `2,226,688` B), and `--check-routes` returns all 7 routes, but `--serve <port> <token>` immediately prints `cannot listen on 127.0.0.1:<port>` (exit `0`, tested on ports `48139` and `48141`; `httpd.src:2140`).
+22. **Constant-time kernels (`@secret` + `@no_alloc`, `[C0011]`):** verified on `verification/crypto_rt_hardening.src` — `requires` clauses are forbidden on `@secret @no_alloc` functions (would introduce a secret-dependent branch). Mask operands with `bit_and` instead; `lume tv` proves `constant_time_kernels_validated: 1`, `ct_checked_transitively: true`, `ast_decisions: 0` (branch-free x86-64!).
 
 ---
 

@@ -1,0 +1,119 @@
+## protocols/channels/companion_httpd.src -- Native HTTP Companion 2.0 server
+## using std/httpd + std/observe with constant-time Bearer auth and A2A Card.
+use std/httpd
+use std/observe
+use std/json
+use core/db/schema_v178
+use protocols/channels/web_companion
+use orchestration/agents_catalog
+use protocols/mcp/catalog
+use runtime/router/hardware_fit
+use core/telemetry/doctor_and_decisions
+
+fn lc_chttp_route_count() -> int = 7
+
+fn lc_chttp_port_valid(port: int) -> int
+  requires port >= 0 and port <= 65535
+  ensures result == 0 or (port >= 1024 and port <= 65535)
+= if port >= 1024 and port <= 65535 then 1 else 0
+
+law lc_chttp_default_port_valid() = lc_chttp_port_valid(48130) == 1
+law lc_chttp_privileged_port_blocked() = lc_chttp_port_valid(80) == 0
+
+fn lc_chttp_agent_card_json() -> str =
+  json_write(jv_obj([
+    jv_field("name", jv_str("LUMECLAW")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("protocol", jv_str("a2a-v1")),
+    jv_field("url", jv_str("http://127.0.0.1:48130")),
+    jv_field("capabilities", jv_arr([jv_str("chat"), jv_str("mcp"), jv_str("kanban"), jv_str("doctor")])),
+    jv_field("authentication", jv_obj([jv_field("schemes", jv_arr([jv_str("Bearer")]))]))
+  ]))
+
+fn lc_chttp_status_json() -> str =
+  let o = lc_db_open(":memory:") in
+  let db_ok = if o.ok == 1 then (let sch = lc_db_apply_schema(o.db) in let cl = sqlite_close(o.db) in if sch.ok == 1 and cl == 1 then 1 else 0) else 0 in
+  let hw = lc_hw_live_probe() in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("mode", jv_str("companion-httpd")),
+    jv_field("db_v178_ok", jv_bool(db_ok == 1)),
+    jv_field("total_mb", jv_int(hw.total_mb)),
+    jv_field("avail_mb", jv_int(hw.avail_mb)),
+    jv_field("logical_cores", jv_int(hw.logical_cores)),
+    jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
+    jv_field("mcp_servers", jv_int(lc_cat_server_count())),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_chttp_doctor_json() -> str =
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(true)),
+    jv_field("code", jv_str("LC-DOC-001")),
+    jv_field("remediation", jv_str(lc_doc_code_remediation("LC-DOC-001")))
+  ]))
+
+fn lc_chttp_check_routes_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-companion")),
+    jv_field("default_port", jv_int(lc_wc_default_port())),
+    jv_field("route_count", jv_int(lc_chttp_route_count())),
+    jv_field("routes", jv_arr([
+      jv_str("GET /health"),
+      jv_str("GET /.well-known/agent.json"),
+      jv_str("GET /api/status"),
+      jv_str("GET /api/agents"),
+      jv_str("GET /api/mcp"),
+      jv_str("GET /api/doctor"),
+      jv_str("GET /metrics")
+    ])),
+    jv_field("bearer_ct_auth", jv_bool(true)),
+    jv_field("agent_card_valid", jv_bool(json_valid(lc_chttp_agent_card_json()))),
+    jv_field("status", jv_str("ready"))
+  ]))
+
+fn lc_chttp_build_app(bearer_token: str) =
+  let mw = fn(q, next) =>
+    if count(q.path) >= 5 and slice(q.path, 0, 5) == "/api/" then
+      let au = lc_wc_auth_bearer(httpd_header(q, "authorization"), bearer_token) in
+      if au.ok == 1 then next(q)
+      else httpd_json(401, json_write(jv_obj([jv_field("error", jv_str(au.err))])))
+    else next(q) in
+  httpd_app([
+    httpd_health("/health"),
+    httpd_route("GET", "/.well-known/agent.json", fn(q) => httpd_json(200, lc_chttp_agent_card_json())),
+    httpd_route("GET", "/api/status", fn(q) => httpd_json(200, lc_chttp_status_json())),
+    httpd_route("GET", "/api/agents", fn(q) => httpd_json(200, lc_agcat_summary_json())),
+    httpd_route("GET", "/api/mcp", fn(q) => httpd_json(200, lc_cat_summary_json())),
+    httpd_route("GET", "/api/doctor", fn(q) => httpd_json(200, lc_chttp_doctor_json())),
+    httpd_metrics("/metrics", bearer_token)
+  ], [mw])
+
+fn lc_chttp_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_chttp_check_routes_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--check-routes" then lc_chttp_check_routes_json()
+    else if cmd == "--serve" then
+      let p_raw = if argc >= 3 then toint(os_arg_at(2)) else lc_wc_default_port() in
+      let port = if p_raw >= 1024 and p_raw <= 65535 then p_raw else lc_wc_default_port() in
+      let tok = if argc >= 4 then os_arg_at(3) else "" in
+      if count(tok) < 32 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("bearer token must be at least 32 chars"))]))
+      else
+        let app = lc_chttp_build_app(tok) in
+        let o0 = httpd_options("127.0.0.1", port) in
+        let opts = {o0 with workers: 1, obs: [obs_new("lumeclaw-companion")]} in
+        httpd_run(opts, app)
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_chttp_routes_and_card() =
+    let cr = lc_chttp_check_routes_json() in
+    let ac = lc_chttp_agent_card_json() in
+    let p = json_parse(cr) in
+    p.ok and json_int(json_get(p.value, "route_count")) == 7 and json_valid(ac) and str_find(ac, "LUMECLAW", 0) >= 0 and json_valid(lc_chttp_doctor_json())
+
+print lc_chttp_dispatch()

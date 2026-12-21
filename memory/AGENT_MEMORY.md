@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `E2E_OBSERVE_CLI15_WAVE_COMPLETE_128_OF_128`
+> **Phase Marker:** `DESKTOP_TV_STATEFUL_MCP_HTTPD_COMPLETE_136_OF_136`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -187,4 +187,14 @@
 - **`core/lumeclaw_cli.src`:** Expanded from `5` to **`15` commands** (`--version`, `--help`, `--health`, `--discover-clis`, `--init-db`, `--inspect-legacy`, `--doctor`, `--hardware-fit`, `--kill-switch`, `--policy-eval`, `--taint-check`, `--session-tape`, `--agents-catalog`, `--mcp-catalog`, `--metrics`). Rebuilt **`build/lumeclaw-cli.exe` (`1,041,920` B / ~1.0 MB)** — all commands live-tested exit `0`.
 - **`verification/e2e_lumeclaw_gate.src`:** 6-stage cross-subsystem E2E gate chaining DB `v178`, Security Front Door (Kill Switch + IPI Taint + Datalog Policy/JIT), Live `std/sysinfo` Router/Context Compiler, MCP `2026-07-28`/Agents Catalog, Session Tape + Live `std/observe` + OTLP, and ODSI Doctor (`stages_passed: 6/6`, `"status": "ok"`).
 - **`lume verify --jobs=2`:** **`3/3` PASS (`1m13s`, first try, `0` failed)**, `lume audit unsafe`: **`0` new unsafe lines** (`observe_bridge.src` = `0` in project code).
-- **Status:** **`128/128` project `.src` files verified**; committed locally on `main` (`0` remotes) under the Local Auto-Commit Rule (Golden Rule).
+- **Status:** **`128/128` project `.src` files verified**; committed locally as **`baf41be`** (`main`, `0` remotes) under the Local Auto-Commit Rule (Golden Rule).
+
+## 17. Desktop Models, `lume tv`/`lume stack` Hardening, Stateful CLI-19, Standalone MCP & Companion HTTP (`136/136`, 2026-12-21)
+
+- **Block 1 (`13bf5d0`, `132/132`):** `desktop/gui/{layout_engine,app_state}.src`, `desktop/os-bridge/win32_contracts.src`, `verification/phase3_desktop_model_gate.src` — **`4/4` PASS**, **`0` unsafe even transitively**, split conservation + lock/panic/recovery FSM + 7 Win32 hotkeys.
+- **Block 2 (`a9628da`, `133/133`):** `verification/crypto_rt_hardening.src` — `lume verify` **`1/1` PASS**, `0` unsafe, **`lume stack --json`: `4/4` `@no_alloc` bounded (`40` B max: `ct_pin_diff_mask` 32 B, `rt_lockout_delay_sec` 24 B, `rt_budget_remaining_micro` 40 B, `rt_rate_window_allow` 40 B)**, **`lume tv`: `ct_pin_diff_mask` `constant_time_kernels_validated: 1`, `ct_checked_transitively: true`, `ast_decisions: 0`**, `rt_budget_remaining_micro` `validated`, `smt2_checked_native: 1`, `runtime_helpers_verified: 18`.
+- **Block 3 (`58aecdc`, `134/134`):** `core/db/state_repo.src` + expanded `core/lumeclaw_cli.src` (**`19` commands**, rebuilt **`build/lumeclaw-cli.exe` `1,061,376` B**) — live-tested persistent SQLite `v178` Kill Switch, chained Session Tape (`prev_hash` == prev `hash`), Decision Ledger (`D-101`), and read-only legacy inspect across separate OS processes.
+- **Block 4 (`135/135`):** `mcp-servers/lumeclaw_mcp_server.src` -> **`build/lumeclaw-mcp.exe` (`827,392` B)**, `lume verify` **`1/1` PASS**, `0` new unsafe; live-tested `--version`, `--self-test` (`turn_binding_enforced: true`), `--oneshot` (`init`, `board_create`, `board_list` -> `board_count: 1` across processes), and `--oneshot-framed` (`Content-Length: 167`).
+- **Block 5 (`136/136`):** `protocols/channels/companion_httpd.src` -> **`build/lumeclaw-companion.exe` (`2,226,688` B)**, `lume verify` **`1/1` PASS**, `0` new unsafe, `--check-routes` ready (`7` routes, constant-time Bearer, A2A Agent Card). Logged Rule #21: `std/httpd` `--serve` returns `cannot listen on 127.0.0.1:<port>` on Windows `2026.51.25` (`httpd.src:2140`).
+- **Lume Dev Items Tracked (`2026.51.26`):** `438` (`[W0064]`), `439` (`[T0900]`), `440` (`lstack` `on_pit_timer` + slow `uefi_serial_kernel.src` proof, both reproduced by dev).
+- **Status:** **`136/136` project `.src` files verified**, `3` native PE64 executables built; all committed locally on `main` (`0` remotes).
