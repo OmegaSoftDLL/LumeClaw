@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `DESKTOP_TV_STATEFUL_MCP_HTTPD_COMPLETE_136_OF_136`
+> **Phase Marker:** `GUI_MCP6_RELEASE_ARCHMAP_COMPLETE_143_OF_143`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **136/136 Project `.src` Files Verified + `18` Built-In Skills + `3` Native PE64 Executables (`lumeclaw-cli.exe` `1,061,376` B [19 stateful cmds], `lumeclaw-mcp.exe` `827,392` B [SQLite JSON-RPC 2.0], `lumeclaw-companion.exe` `2,226,688` B [`std/httpd` 7 routes])!** Includes Phase 3 pure-Lume desktop models (`13bf5d0`), `lume tv` + `lume stack` `@secret`/`@no_alloc` hardening (`a9628da`), and stateful SQLite `v178` disk persistence (`58aecdc`). Only native Win32 painting, HTTP streaming, and `std/httpd` Windows `listen` bind fix remain awaiting Lume **`2026.51.26`+**.
+4. **Current Phase:** **143/143 Project `.src` Files Verified + `18` Built-In Skills + `5` Native PE64 Executables (`lumeclaw-cli.exe` `1,061,376` B [19 cmds], `lumeclaw-mcp.exe` `836,096` B [6 live SQLite MCP servers], `lumeclaw-companion.exe` `2,226,688` B [`std/httpd` 7 routes], `lumeclaw-release.exe` `571,904` B [SHA256SUMS + fleet check], `lumeclaw-archmap.exe` `174,592` B [code-intel scanner])!** Only native Win32 paint loop, HTTP/SSE streaming, and `std/httpd` Windows `listen` fix remain awaiting Lume **`2026.51.26`+**.
 5. **Session Isolation Split (2026-12-21):** This terminal/session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** runs in a separate terminal with its own isolated `.git` repo (`main`, `0` remotes) and self-contained `memory/`. Never mix tasks, commits, or memory entries between the two projects.
 
 ---

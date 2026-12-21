@@ -20,5 +20,13 @@ Implements the entire LUMECLAW visual workspace natively on Lume's `std.gui`, `s
 - Immutable state snapshots prevent feedback-loop crashes (zero `#185`-style blank screens).
 - All user-facing strings use proper Brazilian Portuguese (`pt-BR`) diacritics.
 
+## Implemented Pure-Lume GUI Models (`2026-12-21`, `0` unsafe)
+- `layout_engine.src` (`13bf5d0`) — split conservation math, DPI scaling, 4 semantic sidebar groups, 12 `Ctrl+K` palette commands.
+- `app_state.src` (`13bf5d0`) — 10-view FSM, 6-option onboarding, lock/panic guards, Quick-Ask, crash-proof recovery.
+- `theme_tokens.src` (`97f7297`) — Sovereign dark violet palette, WCAG AA contrast proofs, spacing scale, DTCG JSON export.
+- `markdown_blocks.src` (`97f7297`) — streaming block classifier, clamped heading levels `1..6`, XSS-safe HTML escape.
+- `diff_and_terminal_grid.src` (`97f7297`) — diff line classifier, hunk delta math, bounded ConPTY cell/scrollback grid.
+- `a2ui_surface.src` (`97f7297`) — declarative `ui://` allowlist (`10` tags), dangerous-tag block, depth/node budget proofs.
+
 ## Verification Gates
 - `lume prove` on layout conservation, `lume test` hit-testing & keyboard dispatch, cold-start smoke test (`lume build --subsystem windows`).

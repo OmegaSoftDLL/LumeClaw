@@ -1,0 +1,83 @@
+## intelligence/code-intel/lumeclaw_archmap_cli.src -- Standalone native
+## Archmap scanner CLI classifying layers, imports, defs, and LOC for real .src files.
+use std/json
+use std/text
+use intelligence/code-intel/archmap_langs
+use intelligence/code-intel/repo_graph
+use intelligence/code-intel/archmap_engine
+
+fn lc_amcli_loc_nonneg(lines: int) -> int
+  requires lines >= 0 and lines <= 1000000
+  ensures result >= 0 and result == lines
+= lines
+
+law lc_amcli_zero_loc_ok() = lc_amcli_loc_nonneg(0) == 0
+law lc_amcli_sample_loc_ok() = lc_amcli_loc_nonneg(42) == 42
+
+priv fn lc_amcli_count_lines(s: str, i: int, n: int, acc: int) -> int =
+    if i >= n then
+        (if n > 0 then acc + 1 else 0)
+    else
+        lc_amcli_count_lines(s, i + 1, n, if ord_at(s, i) == 10 then acc + 1 else acc)
+
+priv fn lc_amcli_count_prefix(s: str, pat: str, pos: int, acc: int) -> int =
+    let idx = str_find(s, pat, pos) in
+    if idx < 0 then
+        acc
+    else
+        lc_amcli_count_prefix(s, pat, idx + count(pat), acc + 1)
+
+fn lc_amcli_scan_text_json(path: str, src: str) -> str =
+  let n = count(src) in
+  let lines = lc_amcli_count_lines(src, 0, n, 0) in
+  let uses = lc_amcli_count_prefix(src, "\nuse ", 0, if n >= 4 and slice(src, 0, 4) == "use " then 1 else 0) in
+  let fns = lc_amcli_count_prefix(src, "\nfn ", 0, if n >= 3 and slice(src, 0, 3) == "fn " then 1 else 0) in
+  let layer = lc_rg_layer_of(path) in
+  let lang = lc_am_detect_lang(path) in
+  json_write(jv_obj([
+    jv_field("path", jv_str(path)),
+    jv_field("lang", jv_str(lang)),
+    jv_field("layer", jv_str(layer)),
+    jv_field("bytes", jv_int(n)),
+    jv_field("lines", jv_int(lines)),
+    jv_field("imports", jv_int(uses)),
+    jv_field("fns", jv_int(fns))
+  ]))
+
+fn lc_amcli_scan_file_json(path: str) -> str =
+  if fs_path_exists(path) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("path", jv_str(path)), jv_field("err", jv_str("file not found"))]))
+  else
+    let src = fs_read_file(path) in
+    lc_amcli_scan_text_json(path, src)
+
+fn lc_amcli_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-archmap")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("langs", jv_int(lc_am_lang_count())),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_amcli_self_test_json() -> str =
+    let sample = "use std/json\nfn hello() -> int = 1\nfn world() -> int = 2\n" in
+    lc_amcli_scan_text_json("core/sample.src", sample)
+
+fn lc_amcli_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_amcli_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_amcli_version_json()
+    else if cmd == "--self-test" then lc_amcli_self_test_json()
+    else if cmd == "--scan-file" and argc >= 3 then lc_amcli_scan_file_json(os_arg_at(2))
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_amcli_scanner() =
+    let st = lc_amcli_self_test_json() in
+    let p = json_parse(st) in
+    p.ok and json_str(json_get(p.value, "layer")) == "core" and json_int(json_get(p.value, "imports")) == 1 and json_int(json_get(p.value, "fns")) == 2 and json_valid(lc_amcli_version_json())
+
+print lc_amcli_dispatch()

@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `DESKTOP_TV_STATEFUL_MCP_HTTPD_COMPLETE_136_OF_136`
+> **Phase Marker:** `GUI_MCP6_RELEASE_ARCHMAP_COMPLETE_143_OF_143`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -197,4 +197,12 @@
 - **Block 4 (`135/135`):** `mcp-servers/lumeclaw_mcp_server.src` -> **`build/lumeclaw-mcp.exe` (`827,392` B)**, `lume verify` **`1/1` PASS**, `0` new unsafe; live-tested `--version`, `--self-test` (`turn_binding_enforced: true`), `--oneshot` (`init`, `board_create`, `board_list` -> `board_count: 1` across processes), and `--oneshot-framed` (`Content-Length: 167`).
 - **Block 5 (`136/136`):** `protocols/channels/companion_httpd.src` -> **`build/lumeclaw-companion.exe` (`2,226,688` B)**, `lume verify` **`1/1` PASS**, `0` new unsafe, `--check-routes` ready (`7` routes, constant-time Bearer, A2A Agent Card). Logged Rule #21: `std/httpd` `--serve` returns `cannot listen on 127.0.0.1:<port>` on Windows `2026.51.25` (`httpd.src:2140`).
 - **Lume Dev Items Tracked (`2026.51.26`):** `438` (`[W0064]`), `439` (`[T0900]`), `440` (`lstack` `on_pit_timer` + slow `uefi_serial_kernel.src` proof, both reproduced by dev).
-- **Status:** **`136/136` project `.src` files verified**, `3` native PE64 executables built; all committed locally on `main` (`0` remotes).
+- **Status:** **`136/136` project `.src` files verified**, `3` native PE64 executables built; all committed locally on `main` (`0` remotes, through `afea481`).
+
+## 18. GUI Components, 6-Server MCP, Release CLI & Archmap CLI (`143/143` `.src`, `5` PE64 `.exe`, 2026-12-21)
+
+- **Block A (`97f7297`, `141/141`):** `desktop/gui/{theme_tokens,markdown_blocks,diff_and_terminal_grid,a2ui_surface}.src` + `verification/phase3_gui_components_gate.src` — **`5/5` PASS**, **`0` unsafe even transitively**.
+- **Block B (MCP `6` live SQLite servers):** expanded `mcp-servers/sqlite_backed_servers.src` + `mcp-servers/lumeclaw_mcp_server.src` (added `knowledge-base`, `lumeclaw-skills`, `lumeclaw-pipeline-control`). Rebuilt **`build/lumeclaw-mcp.exe` (`836,096` B)** — all 6 servers verified on disk SQLite (`kb_count: 1`, `builtin_skills: 18`, `pipeline_count: 1`).
+- **Block C (`142/142`):** `distribution/lumeclaw_release_gate.src` -> **`build/lumeclaw-release.exe` (`571,904` B)** (`0` unsafe in project code, uses hardware-accelerated `std/fs_sha256_file`). Live SHA-256 manifest verified: `cli` `e244fc29...` (`1,061,376` B), `mcp` `dd81f87e...` (`836,096` B), `companion` `512a5789...` (`2,226,688` B); tri-machine fleet check OK.
+- **Block D (`143/143`):** `intelligence/code-intel/lumeclaw_archmap_cli.src` -> **`build/lumeclaw-archmap.exe` (`174,592` B)** (`0` unsafe even transitively). Live-scanned `core/lumeclaw_cli.src` (`core`, `353` lines, `17` imports, `21` fns).
+- **Status:** **`143/143` project `.src` files verified**, **`5` native PE64 executables**, all committed locally on `main` (`0` remotes).

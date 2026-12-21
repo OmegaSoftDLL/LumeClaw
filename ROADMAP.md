@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`136/136` project `.src` files verified + `18` built-in skills + `3` native PE64 executables** — `build/lumeclaw-cli.exe` (`1,061,376` B, `19` stateful SQLite cmds), `build/lumeclaw-mcp.exe` (`827,392` B, standalone JSON-RPC 2.0 MCP), `build/lumeclaw-companion.exe` (`2,226,688` B, `std/httpd` 7 routes; `--serve` awaits Windows `net_tcp_listen_addr` fix). Phase 3 pure-Lume Desktop models (`13bf5d0`), `lume tv` + `lume stack` `@secret`/`@no_alloc` kernels (`a9628da`), and stateful SQLite `v178` persistence (`58aecdc`) are all complete. Holding native Win32 paint loop, HTTP/SSE streaming, and installers for Lume `2026.51.26`+.
+> **Current Phase:** **`143/143` project `.src` files verified + `18` built-in skills + `5` native PE64 executables** — `lumeclaw-cli.exe` (`1,061,376` B, `19` cmds), `lumeclaw-mcp.exe` (`836,096` B, `6` live SQLite MCP servers), `lumeclaw-companion.exe` (`2,226,688` B, `std/httpd` `7` routes), `lumeclaw-release.exe` (`571,904` B, `SHA256SUMS` + fleet check), `lumeclaw-archmap.exe` (`174,592` B, code-intel scanner). Desktop GUI components (`97f7297`), `lume tv`/`lume stack` hardening (`a9628da`), and stateful SQLite `v178` persistence (`58aecdc`) are complete. Holding native Win32 paint loop, HTTP/SSE streaming, and `std/httpd` Windows `listen` fix for Lume `2026.51.26`+.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
