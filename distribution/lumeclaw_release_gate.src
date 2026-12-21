@@ -1,0 +1,87 @@
+## distribution/lumeclaw_release_gate.src -- Native SHA256SUMS manifest
+## builder and ODSI tri-machine fleet verification CLI (zero private keys).
+use std/json
+use std/fs_sha256_file
+use distribution/deploy_check
+use core/auth/licensing
+
+fn lc_relg_all_present(found: int, expected: int) -> int
+  requires found >= 0 and expected >= 1 and found <= expected
+  ensures result == 0 or found == expected
+= if found == expected then 1 else 0
+
+law lc_relg_complete_passes() = lc_relg_all_present(3, 3) == 1
+law lc_relg_missing_fails() = lc_relg_all_present(2, 3) == 0
+
+fn lc_relg_hash_entry(path: str) =
+    if fs_path_exists(path) != 1 then
+        {ok: 0, path: path, sha256: "", bytes: 0}
+    else
+        let digest = fs_sha256_file(path) in
+        let sz = fs_file_size(path, 0) in
+        {ok: 1, path: path, sha256: digest, bytes: sz}
+
+fn lc_relg_entry_jv(e) =
+  jv_obj([
+    jv_field("path", jv_str(e.path)),
+    jv_field("ok", jv_bool(e.ok == 1)),
+    jv_field("bytes", jv_int(e.bytes)),
+    jv_field("sha256", jv_str(e.sha256))
+  ])
+
+fn lc_relg_sha256_json(path: str) -> str = json_write(lc_relg_entry_jv(lc_relg_hash_entry(path)))
+
+fn lc_relg_manifest_json(p1: str, p2: str, p3: str) -> str =
+  let e1 = lc_relg_hash_entry(p1) in
+  let e2 = lc_relg_hash_entry(p2) in
+  let e3 = lc_relg_hash_entry(p3) in
+  let found = e1.ok + e2.ok + e3.ok in
+  let complete = lc_relg_all_present(found, 3) in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("found", jv_int(found)),
+    jv_field("expected", jv_int(3)),
+    jv_field("complete", jv_bool(complete == 1)),
+    jv_field("files", jv_arr([lc_relg_entry_jv(e1), lc_relg_entry_jv(e2), lc_relg_entry_jv(e3)])),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_relg_fleet_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("machines", jv_int(lc_dep_machine_count())),
+    jv_field("fleet", jv_str(lc_dep_fleet_json())),
+    jv_field("gate_clean_ok", jv_bool(lc_dep_machine_ok(0, 0, 178) == 1)),
+    jv_field("gate_err_blocked", jv_bool(lc_dep_machine_ok(1, 0, 178) == 0))
+  ]))
+
+fn lc_relg_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-release")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_relg_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_relg_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_relg_version_json()
+    else if cmd == "--fleet-check" then lc_relg_fleet_json()
+    else if cmd == "--sha256" and argc >= 3 then lc_relg_sha256_json(os_arg_at(2))
+    else if cmd == "--manifest" and argc >= 5 then lc_relg_manifest_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_relg_fleet_and_hash() =
+    let p = "lc_relg_probe_" + str(os_getpid()) + ".tmp" in
+    let wr = fs_write_sync(p, "abc") in
+    let e = lc_relg_hash_entry(p) in
+    let rm = fs_remove(p) in
+    let fl = lc_relg_fleet_json() in
+    wr == 1 and e.ok == 1 and e.bytes == 3 and e.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" and rm == 1 and json_valid(fl) and json_valid(lc_relg_version_json())
+
+print lc_relg_dispatch()
