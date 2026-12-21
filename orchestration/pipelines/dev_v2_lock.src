@@ -1,0 +1,42 @@
+## orchestration/pipelines/dev_v2_lock.src -- Development-v2 Design Lock guard,
+## UI sprint metadata validation, and W3C DTCG / CSS token exporters.
+use std/json
+
+fn lc_dlock_can_edit_design(locked: int, has_escape_hatch: int) -> int
+  requires locked == 0 or locked == 1
+  requires has_escape_hatch == 0 or has_escape_hatch == 1
+  ensures result == 0 or locked == 0 or has_escape_hatch == 1
+=
+  if locked == 0 then 1
+  else if has_escape_hatch == 1 then 1
+  else 0
+
+law lc_dlock_blocks_without_escape() = lc_dlock_can_edit_design(1, 0) == 0
+law lc_dlock_escape_unlocks() = lc_dlock_can_edit_design(1, 1) == 1
+
+fn lc_dlock_ui_sprint_valid(touches_ui: int, has_design_path: int, screen_count: int) -> int
+  requires touches_ui == 0 or touches_ui == 1
+  requires has_design_path == 0 or has_design_path == 1
+  requires screen_count >= 0 and screen_count <= 1000
+  ensures result == 0 or touches_ui == 0 or (has_design_path == 1 and screen_count >= 1)
+=
+  if touches_ui == 0 then 1
+  else if has_design_path == 1 and screen_count >= 1 then 1
+  else 0
+
+law lc_dlock_ui_requires_artifact(s: int) =
+  if s >= 0 and s <= 1000 then lc_dlock_ui_sprint_valid(1, 0, s) == 0 else 1 == 1
+
+fn lc_dlock_export_css_var(token_name: str, hex_color: str) -> str = "  --" + token_name + ": " + hex_color + ";"
+
+fn lc_dlock_export_dtcg_json(token_name: str, hex_color: str) -> str =
+  json_write(jv_obj([
+    jv_field(token_name, jv_obj([
+      jv_field("$type", jv_str("color")),
+      jv_field("$value", jv_str(hex_color))
+    ]))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_dlock_guards_and_exports() = lc_dlock_can_edit_design(0, 0) == 1 and lc_dlock_can_edit_design(1, 0) == 0 and lc_dlock_can_edit_design(1, 1) == 1 and lc_dlock_ui_sprint_valid(0, 0, 0) == 1 and lc_dlock_ui_sprint_valid(1, 0, 2) == 0 and lc_dlock_ui_sprint_valid(1, 1, 0) == 0 and lc_dlock_ui_sprint_valid(1, 1, 3) == 1 and lc_dlock_export_css_var("accent-primary", "#00e5ff") == "  --accent-primary: #00e5ff;" and json_valid(lc_dlock_export_dtcg_json("accent-primary", "#00e5ff"))

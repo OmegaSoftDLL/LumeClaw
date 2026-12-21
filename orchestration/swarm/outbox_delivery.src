@@ -1,0 +1,45 @@
+## orchestration/swarm/outbox_delivery.src -- Durable swarm delivery outbox
+## idempotency, retry bounds, aggregation policies, and receipt hash-chain.
+use core/crypto/ct_primitives
+use std/json
+
+type AggPolicy = enum AggConcat | AggMajorityVote | AggFirstSuccess
+
+fn lc_swm_agg_name(p: AggPolicy) -> str = match p
+    AggConcat       => "concat"
+    AggMajorityVote => "majority-vote"
+    AggFirstSuccess => "first-success"
+
+fn lc_swm_retry_allowed(attempts: int, max_retries: int) -> int
+  requires attempts >= 0 and attempts <= 100
+  requires max_retries >= 0 and max_retries <= 10
+  ensures result == 0 or attempts < max_retries
+= if attempts < max_retries then 1 else 0
+
+law lc_swm_maxed_retries_stop(m: int) =
+  if m >= 0 and m <= 10 then lc_swm_retry_allowed(m, m) == 0 else 1 == 1
+
+fn lc_swm_already_delivered(idem_key: str, delivered_keys) -> int = match delivered_keys
+    Nil        => 0
+    Cons(h, t) => if h == idem_key then 1 else lc_swm_already_delivered(idem_key, t)
+
+fn lc_swm_receipt_hash(prev_hash: str, swarm_id: str, worker_id: str, payload: str) -> str = lc_crypto_receipt_hash(prev_hash, swarm_id + ":" + worker_id + ":" + payload)
+
+fn lc_swm_verify_receipt(prev_hash: str, swarm_id: str, worker_id: str, payload: str, expected_hex: str) -> int = lc_crypto_receipt_verify(prev_hash, swarm_id + ":" + worker_id + ":" + payload, expected_hex)
+
+priv fn lc_swm_zeros64(n: int, acc: str) -> str = if n <= 0 then acc else lc_swm_zeros64(n - 1, acc + "0")
+
+## --- Tests ---
+
+fn test_lc_swm_outbox_and_receipts() =
+  let genesis = lc_swm_zeros64(64, "") in
+  let h1 = lc_swm_receipt_hash(genesis, "sw-1", "w-1", "ok") in
+  let h2 = lc_swm_receipt_hash(h1, "sw-1", "w-2", "done") in
+  lc_swm_agg_name(AggMajorityVote) == "majority-vote" and
+  lc_swm_retry_allowed(0, 3) == 1 and
+  lc_swm_retry_allowed(3, 3) == 0 and
+  lc_swm_already_delivered("k-1", ["k-1", "k-2"]) == 1 and
+  lc_swm_already_delivered("k-3", ["k-1", "k-2"]) == 0 and
+  lc_swm_verify_receipt(genesis, "sw-1", "w-1", "ok", h1) == 1 and
+  lc_swm_verify_receipt(h1, "sw-1", "w-2", "done", h2) == 1 and
+  lc_swm_verify_receipt(h1, "sw-1", "w-2", "tampered", h2) == 0

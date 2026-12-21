@@ -40,3 +40,10 @@
    - Built `runtime/router/{classifier,pricing_catalog,budget_guard,router,arena}.src`, `intelligence/memory/{tiers_and_decay,dreaming,obsidian_sync,mgraph}.src`, `intelligence/knowledge/{chunker,retriever,benchmark}.src`, and `verification/phase5_router_intel_gate.src`.
    - Verified with `lume verify --jobs=2`: **`13 passed, 0 failed`** (`32s`), `lume run verification/phase5_router_intel_gate.src` exit `0`, `lume audit unsafe`: **`12/12` zero unsafe lines**, `CRLF_COUNT=0`.
    - **Status:** Cumulative `49/49` `.src` files verified; Router + Intelligence uncommitted pending approval.
+10. **Router + Intel Committed (`ec91f22`) & Orchestration + Code-Intel Verified (10 Modules + Gate):**
+    - Ricardo Bueno authorized (`"sim pode seguir"`).
+    - Committed Router + Intel on `main` (`ec91f22`, `17 files changed, 810 insertions(+), 25 deletions(-)`).
+    - Built `orchestration/pipelines/{pipeline_engine,dev_v2_lock,security_bug_dedup}.src`, `orchestration/workflows/{recipes,workflow_runner}.src`, `orchestration/swarm/outbox_delivery.src`, `orchestration/kanban/kanban_engine.src`, `intelligence/code-intel/{archmap_langs,repo_graph,reversa_guard}.src`, and `verification/phase6_orch_codeintel_gate.src`.
+    - Fixed missing `use std/text` in `archmap_langs.src` (`[R0200]` fix-it).
+    - Verified `lume verify --jobs=2`: **`11 passed (9 from cache), 0 failed`**, `lume audit unsafe`: **`10/10` zero unsafe lines**, `CRLF_COUNT=0`.
+    - **Status:** Cumulative **`60/60` `.src` files** verified; Phase 6 + Code-Intel uncommitted pending approval.

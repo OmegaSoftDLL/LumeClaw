@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_5_ROUTER_INTEL_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_6_ORCH_CODEINTEL_COMPLETE_VERIFIED`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -108,4 +108,13 @@
 - `lume audit unsafe`: **`12/12` modules have `0` unsafe lines**.
 - `CRLF_COUNT=0`.
 - **Cumulative Verified Count:** `49/49` `.src` files passing `check`, `test`, `prove`, `fmt`, and `certify` (`core/lumeclaw_boot.src` + Phases 1, 2, 4-Core, 5-Router-Intel + 4 gates).
-- **Next Step:** Awaiting approval to commit Router + Intelligence locally and proceed to **`orchestration/`** (Pipelines, Dynamic Workflows, Swarm, Kanban) and **`intelligence/code-intel/`** (Repo-Graph, Archmap).
+- **Committed locally:** `ec91f22` on `main` (`0` remotes).
+
+## 8. Verified Orchestration & Code-Intel Baseline (2026-12-21)
+
+- `lume verify --jobs=2` across `11` `.src` files (`orchestration/`, `intelligence/code-intel/`, `verification/phase6_orch_codeintel_gate.src`): **`11 passed (9 from cache), 0 failed`**, exit `0`.
+- `lume run verification/phase6_orch_codeintel_gate.src` → exit `0` (`"phase":"6-orch-codeintel","module_count":10,"pipelines":6,"archmap_langs":15,"status":"ready"`).
+- `lume audit unsafe`: **`10/10` modules have `0` unsafe lines** in project code.
+- `CRLF_COUNT=0`.
+- **Cumulative Verified Count:** **`60/60` `.src` files** passing `check`, `test`, `prove`, `fmt`, and `certify`.
+- **Next Step:** Awaiting approval to commit Orchestration + Code-Intel locally and proceed to **`protocols/{sync,channels,a2a}/`** and **`intelligence/cognitive-os/`**.

@@ -1,0 +1,41 @@
+## verification/phase6_orch_codeintel_gate.src -- Orchestration & Code-Intel gate.
+use orchestration/pipelines/pipeline_engine
+use orchestration/pipelines/dev_v2_lock
+use orchestration/workflows/recipes
+use orchestration/kanban/kanban_engine
+use intelligence/code-intel/archmap_langs
+use intelligence/code-intel/reversa_guard
+use std/json
+
+fn lc_p6_module_count() -> int = 10
+
+fn lc_p6_report() -> str =
+  let modules = [
+    jv_str("orchestration/pipelines/pipeline_engine.src"),
+    jv_str("orchestration/pipelines/dev_v2_lock.src"),
+    jv_str("orchestration/pipelines/security_bug_dedup.src"),
+    jv_str("orchestration/workflows/recipes.src"),
+    jv_str("orchestration/workflows/workflow_runner.src"),
+    jv_str("orchestration/swarm/outbox_delivery.src"),
+    jv_str("orchestration/kanban/kanban_engine.src"),
+    jv_str("intelligence/code-intel/archmap_langs.src"),
+    jv_str("intelligence/code-intel/repo_graph.src"),
+    jv_str("intelligence/code-intel/reversa_guard.src")
+  ] in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("phase", jv_str("6-orch-codeintel")),
+    jv_field("module_count", jv_int(lc_p6_module_count())),
+    jv_field("pipelines", jv_int(lc_pipe_count())),
+    jv_field("archmap_langs", jv_int(lc_am_lang_count())),
+    jv_field("modules", jv_arr(modules)),
+    jv_field("platform", jv_str(os_platform())),
+    jv_field("status", jv_str("ready"))
+  ]))
+
+fn test_lc_p6_cross_module_gate() =
+    let cron_r = lc_rec_next_cron_run("0 9 * * mon-fri", "UTC", 1700000000) in
+    let kan_ok = lc_kan_validate_attachment("/repo", "docs/design.svg", 2048) in
+    lc_pipe_total_phases(PipeDevelopmentV2) == 17 and lc_dlock_can_edit_design(1, 0) == 0 and cron_r.ok == 1 and kan_ok.ok == 1 and lc_am_lang_count() == 15 and lc_rev_detect_magic("MZ" + chr(0) + chr(0)) == "PE" and json_valid(lc_p6_report())
+
+print lc_p6_report()

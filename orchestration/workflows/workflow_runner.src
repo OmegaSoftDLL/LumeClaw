@@ -1,0 +1,79 @@
+## orchestration/workflows/workflow_runner.src -- Dynamic Workflow state machine,
+## sandbox step/memory limits, and fail-closed capability gate.
+use std/json
+
+type WfState = enum WfPending | WfRunning | WfPausedGate | WfDone | WfFailed | WfAborted
+
+fn lc_wf_clamp_steps(n: int) -> int
+  requires n >= 0 and n <= 10000000
+  ensures result >= 100 and result <= 1000000
+=
+  if n < 100 then 100
+  else if n > 1000000 then 1000000
+  else n
+
+fn lc_wf_clamp_mem_mb(mb: int) -> int
+  requires mb >= 0 and mb <= 16384
+  ensures result >= 16 and result <= 512
+=
+  if mb < 16 then 16
+  else if mb > 512 then 512
+  else mb
+
+law lc_wf_steps_floor() = lc_wf_clamp_steps(0) == 100
+law lc_wf_mem_ceil() = lc_wf_clamp_mem_mb(4096) == 512
+
+fn lc_wf_state_name(st: WfState) -> str = match st
+    WfPending    => "pending"
+    WfRunning    => "running"
+    WfPausedGate => "paused-gate"
+    WfDone       => "done"
+    WfFailed     => "failed"
+    WfAborted    => "aborted"
+
+## Terminal states (WfDone, WfFailed, WfAborted) never transition out.
+fn lc_wf_can_transition(from_st: WfState, to_st: WfState) -> int = match from_st
+  WfPending => match to_st
+    WfRunning => 1
+    WfAborted => 1
+    WfPending => 0
+    WfPausedGate => 0
+    WfDone => 0
+    WfFailed => 0
+  WfRunning => match to_st
+    WfPausedGate => 1
+    WfDone => 1
+    WfFailed => 1
+    WfAborted => 1
+    WfPending => 0
+    WfRunning => 0
+  WfPausedGate => match to_st
+    WfRunning => 1
+    WfAborted => 1
+    WfFailed => 1
+    WfPending => 0
+    WfPausedGate => 0
+    WfDone => 0
+  WfDone => 0
+  WfFailed => 0
+  WfAborted => 0
+
+## Fail-closed capability gate: ambient fs/net/process denied unless granted.
+fn lc_wf_sandbox_allows(cap: str, granted) -> int = match granted
+    Nil        => 0
+    Cons(h, t) => if h == cap then 1 else lc_wf_sandbox_allows(cap, t)
+
+## --- Tests ---
+
+fn test_lc_wf_transitions_and_sandbox() =
+  lc_wf_can_transition(WfPending, WfRunning) == 1 and
+  lc_wf_can_transition(WfRunning, WfPausedGate) == 1 and
+  lc_wf_can_transition(WfPausedGate, WfRunning) == 1 and
+  lc_wf_can_transition(WfRunning, WfDone) == 1 and
+  lc_wf_can_transition(WfPending, WfDone) == 0 and
+  lc_wf_can_transition(WfDone, WfRunning) == 0 and
+  lc_wf_can_transition(WfFailed, WfRunning) == 0 and
+  lc_wf_can_transition(WfAborted, WfRunning) == 0 and
+  lc_wf_sandbox_allows("fs", Nil) == 0 and
+  lc_wf_sandbox_allows("net", ["fs"]) == 0 and
+  lc_wf_sandbox_allows("fs", ["fs", "clock"]) == 1

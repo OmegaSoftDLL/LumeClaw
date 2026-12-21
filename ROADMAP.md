@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** Router & Intelligence Core Verified (`13/13` PASS; Phases 1, 2, 4-Core committed at `d541302`, `422e4e1`, `6098295`) — Next Lume-independent layers: `orchestration/` & `intelligence/code-intel/`.
+> **Current Phase:** `60/60` `.src` files verified — Orchestration & Code-Intel Core Done (uncommitted); Phases 1, 2, 4-Core, 5-Router-Intel committed (`d541302`, `422e4e1`, `6098295`, `ec91f22`). Next pure-Lume layers: `protocols/{sync,channels,a2a}/` & `intelligence/cognitive-os/`.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -15,7 +15,7 @@
 | **Phase 3** | Native Desktop Shell & Core Workspace UI | `desktop/{gui,os-bridge}` | `lume build --subsystem windows` (`std/winsys`), `@ui-layout` conservation proof, cold-start check |
 | **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog **(CORE DONE)** | `protocols/mcp`, `mcp-servers/` | `lume verify` (`10/10` PASS), RFC 7636 PKCE, zero-arg `_meta` regression |
 | **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel **(MEMORY + RAG DONE)** | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | `tiers_and_decay`, `dreaming`, `obsidian_sync`, `mgraph`, `chunker`, `retriever`, `benchmark` PASS |
-| **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban | `orchestration/*` | All 6 pipelines + `LumeDesign Studio` lock, workflow sandbox, swarm receipt proofs |
+| **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban **(CORE DONE)** | `orchestration/*` | All 6 pipelines, Design Lock, `std/cron`+`std/tz`, Swarm outbox, Kanban guards PASS |
 | **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A **(ROUTER + BUDGET + ARENA DONE)** | `runtime/router`, `protocols/{sync,channels,a2a}` | Exact micro-USD `budget_guard`, `router` failover proofs, `arena` PASS |
 | **Phase 8** | v6/v7 Cognitive OS, Packaging, Signing & Tri-Machine Deploy | `intelligence/cognitive-os`, `distribution/`, `verification/` | `lume mcdc`, `lume safety-envelope`, `lume qualify --verify`, Ed25519 release & deploy |
 
@@ -70,14 +70,15 @@
   - [x] `verification/phase5_router_intel_gate.src`: cross-module gate (`12` modules, `13/13` PASS w/ `runtime/router/`).
   - [ ] Remaining: `intelligence/code-intel/` (Repo-Graph, 15-lang Archmap, Reversa), `runtime/local-ai/` (Whisper/Piper/WinRT OCR/SIMD vector store).
 
-### Phase 6 — Pipelines, Dynamic Workflows, Swarm & Kanban (`orchestration/`)
-- **Deliverables:**
-  - `orchestration/pipelines/`: All 6 structured pipelines (`development`, `development-v2` 17-phase + `LumeDesign Studio` vector canvas & Design Lock + W3C DTCG/CSS/Tailwind/WCAG/SVG export, `feature`, `security` 7-auditor parallel + skeptical validators, `architecture-review` 11-phase, `bug` 9-phase 3-agent parallel) + Harness Planner/Coder/Evaluator loop.
-  - `orchestration/workflows/`: Conversational Dynamic Workflows (authored & verified in Lume `std/embed` sandbox with step/memory limits!), gates, narrator, cockpit (`Stream`/`Execution`/`Cost`/`Outputs`/`Timeline`), `pipeline:sprint-round` events, and declarative YAML/JSON Workflow Recipes.
-  - `orchestration/swarm/`: Parallel Swarm runner, generic roles, worker bridge, delivery outbox, aggregation policy, receipts.
-  - `orchestration/kanban/`: Native per-repo Kanban boards, cards, attachments, events, drag/move actions, and agent actor.
-- **Gates:** Design Lock immutability & escape-hatch tests, sandbox escape refusal tests, swarm receipt & outbox recovery tests, Kanban `nosniff`/path guards.
-- **Exit Criteria:** End-to-end execution of at least one full sprint across Pipeline, Dynamic Workflow, Swarm, and Kanban views.
+### Phase 6 — Pipelines, Dynamic Workflows, Swarm & Kanban (`orchestration/`) **(CORE COMPLETED 2026-12-21)**
+- **Completed Deliverables:**
+  - [x] `orchestration/pipelines/`: `pipeline_engine.src` (`6` pipelines, max `3` concurrent auditors, monotonic advance, `pipeline:sprint-round` JSON), `dev_v2_lock.src` (Design Lock w/ escape hatch proof, UI sprint guard, CSS/W3C DTCG export), `security_bug_dedup.src` (severity order, skeptical evidence gate proof, normalized dedup key).
+  - [x] `orchestration/workflows/`: `recipes.src` (4 builtins, safe interpolation, live `std/cron` + `std/tz` scheduling), `workflow_runner.src` (state machine w/ terminal immutability + fail-closed capability gate).
+  - [x] `orchestration/swarm/`: `outbox_delivery.src` (idempotency suppression, retry bounds, receipt hash-chain verification).
+  - [x] `orchestration/kanban/`: `kanban_engine.src` (`1B..25MiB` attachment guard + `path_guard` traversal check + event JSON).
+  - [x] `intelligence/code-intel/`: `archmap_langs.src` (`15` langs + import/def counters), `repo_graph.src` (staleness, turn budget, layer classifier), `reversa_guard.src` (`ELF`/`PE`/`WASM`/`Mach-O` magic + Zip-Slip guard).
+  - [x] `verification/phase6_orch_codeintel_gate.src`: cross-module gate (`11/11` PASS, `10/10` zero unsafe lines).
+  - [ ] Remaining: live subprocess runners, `std/embed` VM binding, Louvain clustering, and native canvas UI (`LumeDesign Studio`, Archmap graph).
 
 ### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`) **(ROUTER + BUDGET + ARENA CORE DONE 2026-12-21)**
 - **Completed Deliverables:**

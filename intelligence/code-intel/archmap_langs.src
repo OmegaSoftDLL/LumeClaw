@@ -1,0 +1,97 @@
+## intelligence/code-intel/archmap_langs.src -- 15-language Archmap detector
+## and lightweight structural import/definition counters.
+use std/text
+
+fn lc_am_lang_count() -> int = 15
+
+priv fn lc_am_ends(s: str, sfx: str) -> int =
+    if count(s) >= count(sfx) and slice(s, count(s) - count(sfx), count(s)) == sfx then
+        1
+    else
+        0
+
+priv fn lc_am_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_am_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+fn lc_am_detect_lang(filename: str) -> str =
+    let f = lc_am_lower(filename, 0, "") in
+    if lc_am_ends(f, ".src") == 1 or lc_am_ends(f, ".lume") == 1 then
+        "lume"
+    else if lc_am_ends(f, ".ts") == 1 or lc_am_ends(f, ".tsx") == 1 or lc_am_ends(f, ".js") == 1 or lc_am_ends(f, ".jsx") == 1 then
+        "ts-js"
+    else if lc_am_ends(f, ".py") == 1 then
+        "python"
+    else if lc_am_ends(f, ".rs") == 1 then
+        "rust"
+    else if lc_am_ends(f, ".go") == 1 then
+        "go"
+    else if lc_am_ends(f, ".java") == 1 then
+        "java"
+    else if lc_am_ends(f, ".cs") == 1 then
+        "csharp"
+    else if lc_am_ends(f, ".cpp") == 1 or lc_am_ends(f, ".cc") == 1 or lc_am_ends(f, ".hpp") == 1 then
+        "cpp"
+    else if lc_am_ends(f, ".php") == 1 then
+        "php"
+    else if lc_am_ends(f, ".rb") == 1 then
+        "ruby"
+    else if lc_am_ends(f, ".kt") == 1 then
+        "kotlin"
+    else if lc_am_ends(f, ".scala") == 1 then
+        "scala"
+    else if lc_am_ends(f, ".dart") == 1 then
+        "dart"
+    else if lc_am_ends(f, ".swift") == 1 then
+        "swift"
+    else if lc_am_ends(f, ".sh") == 1 or lc_am_ends(f, ".yaml") == 1 or lc_am_ends(f, ".yml") == 1 then
+        "shell-yaml"
+    else
+        "unknown"
+
+priv fn lc_am_starts(s: str, pfx: str) -> int = if count(s) >= count(pfx) and slice(s, 0, count(pfx)) == pfx then 1 else 0
+
+priv fn lc_am_trim_l(s: str, i: int) -> str =
+    if i >= count(s) then
+        ""
+    else
+        let c = ord_at(s, i) in
+        if c == 32 or c == 9 then
+            lc_am_trim_l(s, i + 1)
+        else
+            slice(s, i, count(s))
+
+priv fn lc_am_is_import(line: str) -> int =
+    let t = lc_am_trim_l(line, 0) in
+    if lc_am_starts(t, "use ") == 1 or lc_am_starts(t, "import ") == 1 or lc_am_starts(t, "from ") == 1 or lc_am_starts(t, "#include ") == 1 then
+        1
+    else
+        0
+
+priv fn lc_am_is_def(line: str) -> int =
+    let t = lc_am_trim_l(line, 0) in
+    if lc_am_starts(t, "fn ") == 1 or lc_am_starts(t, "pub fn ") == 1 or lc_am_starts(t, "priv fn ") == 1 or lc_am_starts(t, "def ") == 1 or lc_am_starts(t, "func ") == 1 or lc_am_starts(t, "function ") == 1 then
+        1
+    else
+        0
+
+priv fn lc_am_count_lines(lines, mode: int, acc: int) -> int = match lines
+    Nil        => acc
+    Cons(h, t) => let add = if mode == 0 then lc_am_is_import(h) else lc_am_is_def(h) in
+        lc_am_count_lines(t, mode, acc + add)
+
+fn lc_am_count_imports(source_text: str) -> int = lc_am_count_lines(str_split(source_text, "\n"), 0, 0)
+
+fn lc_am_count_defs(source_text: str) -> int = lc_am_count_lines(str_split(source_text, "\n"), 1, 0)
+
+## --- Tests ---
+
+fn test_lc_am_fifteen_languages() = lc_am_lang_count() == 15 and lc_am_detect_lang("app.src") == "lume" and lc_am_detect_lang("main.ts") == "ts-js" and lc_am_detect_lang("run.py") == "python" and lc_am_detect_lang("lib.rs") == "rust" and lc_am_detect_lang("srv.go") == "go" and lc_am_detect_lang("App.java") == "java" and lc_am_detect_lang("Prog.cs") == "csharp" and lc_am_detect_lang("core.cpp") == "cpp" and lc_am_detect_lang("idx.php") == "php" and lc_am_detect_lang("app.rb") == "ruby" and lc_am_detect_lang("Main.kt") == "kotlin" and lc_am_detect_lang("App.scala") == "scala" and lc_am_detect_lang("ui.dart") == "dart" and lc_am_detect_lang("View.swift") == "swift" and lc_am_detect_lang("ci.yaml") == "shell-yaml" and lc_am_detect_lang("notes.txt") == "unknown"
+
+fn test_lc_am_import_and_def_counts() =
+    let lume_src = "use std/json\nuse core/auth/licensing\nfn a() = 1\npub fn b() = 2\npriv fn c() = 3\n" in
+    let py_src = "from os import path\nimport sys\ndef hello():\n  return 1\n" in
+    lc_am_count_imports(lume_src) == 2 and lc_am_count_defs(lume_src) == 3 and lc_am_count_imports(py_src) == 2 and lc_am_count_defs(py_src) == 1

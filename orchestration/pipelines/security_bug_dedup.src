@@ -1,0 +1,40 @@
+## orchestration/pipelines/security_bug_dedup.src -- Security & bug finding
+## severity ordering, skeptical evidence gate, and canonical deduplication key.
+
+type FindingSeverity = enum SevCritical | SevHigh | SevMedium | SevLow | SevInfo
+
+fn lc_sbd_sev_rank(s: FindingSeverity) -> int = match s
+    SevCritical => 4
+    SevHigh     => 3
+    SevMedium   => 2
+    SevLow      => 1
+    SevInfo     => 0
+
+fn lc_sbd_skeptical_accept(has_evidence: int, conf_pct: int, min_conf: int) -> int
+  requires has_evidence == 0 or has_evidence == 1
+  requires conf_pct >= 0 and conf_pct <= 100
+  requires min_conf >= 0 and min_conf <= 100
+  ensures result == 0 or (has_evidence == 1 and conf_pct >= min_conf)
+=
+  if has_evidence == 1 and conf_pct >= min_conf then 1 else 0
+
+law lc_sbd_no_evidence_rejected(c: int, m: int) =
+  if c >= 0 and c <= 100 and m >= 0 and m <= 100 then
+    lc_sbd_skeptical_accept(0, c, m) == 0
+  else 1 == 1
+
+priv fn lc_sbd_norm(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        let out = if c == 92 then "/" else chr(if c >= 65 and c <= 90 then c + 32 else c) in
+        lc_sbd_norm(s, i + 1, acc + out)
+
+fn lc_sbd_dedup_key(file_path: str, line_no: int, rule_id: str) -> str =
+    let safe_line = if line_no < 0 then 0 else line_no in
+    lc_sbd_norm(file_path, 0, "") + ":" + str(safe_line) + ":" + lc_sbd_norm(rule_id, 0, "")
+
+## --- Tests ---
+
+fn test_lc_sbd_severity_dedup_and_gate() = lc_sbd_sev_rank(SevCritical) > lc_sbd_sev_rank(SevHigh) and lc_sbd_sev_rank(SevHigh) > lc_sbd_sev_rank(SevMedium) and lc_sbd_sev_rank(SevMedium) > lc_sbd_sev_rank(SevLow) and lc_sbd_sev_rank(SevLow) > lc_sbd_sev_rank(SevInfo) and lc_sbd_skeptical_accept(0, 99, 80) == 0 and lc_sbd_skeptical_accept(1, 79, 80) == 0 and lc_sbd_skeptical_accept(1, 85, 80) == 1 and lc_sbd_dedup_key("Core\\Auth.src", 42, "SEC-01") == lc_sbd_dedup_key("core/auth.src", 42, "sec-01")

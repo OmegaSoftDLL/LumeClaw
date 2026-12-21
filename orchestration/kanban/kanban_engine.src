@@ -1,0 +1,51 @@
+## orchestration/kanban/kanban_engine.src -- Native per-repo Kanban columns,
+## attachment size/path guards, and transactional event JSON.
+use core/security/path_guard
+use std/json
+
+type KanbanCol = enum ColBacklog | ColTodo | ColInProgress | ColReview | ColDone
+
+fn lc_kan_col_name(c: KanbanCol) -> str = match c
+    ColBacklog    => "backlog"
+    ColTodo       => "todo"
+    ColInProgress => "in-progress"
+    ColReview     => "review"
+    ColDone       => "done"
+
+fn lc_kan_attachment_size_ok(bytes: int) -> int
+  requires bytes >= 0 and bytes <= 100000000
+  ensures result == 0 or (bytes >= 1 and bytes <= 26214400)
+= if bytes >= 1 and bytes <= 26214400 then 1 else 0
+
+law lc_kan_zero_bytes_rejected() = lc_kan_attachment_size_ok(0) == 0
+law lc_kan_over_25mb_rejected() = lc_kan_attachment_size_ok(26214401) == 0
+
+fn lc_kan_validate_attachment(repo_root: str, rel_path: str, size_bytes: int) =
+    if size_bytes < 0 or size_bytes > 100000000 then
+        {ok: 0, path: "", err: "attachment size out of range"}
+    else if lc_kan_attachment_size_ok(size_bytes) == 0 then
+        {ok: 0, path: "", err: "attachment must be 1B..25MiB"}
+    else
+        let pr = lc_path_within_root(repo_root, rel_path) in
+        if pr.ok != 1 then
+            {ok: 0, path: "", err: pr.reason}
+        else
+            {ok: 1, path: pr.normalized, err: ""}
+
+fn lc_kan_event_json(board_id: str, card_id: str, actor: str, from_col: KanbanCol, to_col: KanbanCol) -> str =
+  json_write(jv_obj([
+    jv_field("board_id", jv_str(board_id)),
+    jv_field("card_id", jv_str(card_id)),
+    jv_field("actor", jv_str(actor)),
+    jv_field("from", jv_str(lc_kan_col_name(from_col))),
+    jv_field("to", jv_str(lc_kan_col_name(to_col)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_kan_attachments_and_events() =
+    let ok_a = lc_kan_validate_attachment("/repo", "attachments/spec.md", 1024) in
+    let bad_sz = lc_kan_validate_attachment("/repo", "attachments/spec.md", 0) in
+    let bad_path = lc_kan_validate_attachment("/repo", "../../etc/passwd", 1024) in
+    let ev = lc_kan_event_json("b1", "c1", "agent-dev", ColTodo, ColInProgress) in
+    ok_a.ok == 1 and bad_sz.ok == 0 and bad_path.ok == 0 and json_valid(ev) and lc_kan_col_name(ColDone) == "done"

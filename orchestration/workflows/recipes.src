@@ -1,0 +1,58 @@
+## orchestration/workflows/recipes.src -- Workflow recipes, safe template
+## interpolation, and real 5-field DST-aware cron scheduling (std/cron + std/tz).
+use std/json
+use std/cron
+use std/tz
+
+fn lc_rec_builtin_count() -> int = 4
+
+fn lc_rec_builtin_lookup(name: str) =
+    if name == "code-review" then
+        {ok: 1, name: name, steps: 3}
+    else if name == "release-check" then
+        {ok: 1, name: name, steps: 4}
+    else if name == "doc-sync" then
+        {ok: 1, name: name, steps: 2}
+    else if name == "bug-triage" then
+        {ok: 1, name: name, steps: 3}
+    else
+        {ok: 0, name: "", steps: 0}
+
+## Builds template markers dynamically to avoid Lume [W0006] brace escaping.
+priv fn lc_rec_tok(inner: str) -> str = chr(123) + chr(123) + inner + chr(125) + chr(125)
+
+priv fn lc_rec_replace_once(s: str, needle: str, repl: str) -> str =
+    let pos = str_find(s, needle, 0) in
+    if pos < 0 then
+        s
+    else
+        slice(s, 0, pos) + repl + slice(s, pos + count(needle), count(s))
+
+fn lc_rec_interpolate(tmpl: str, workspace: str, prev_out: str, var_val: str) -> str =
+    let s1 = lc_rec_replace_once(tmpl, lc_rec_tok("workspace"), workspace) in
+    let s2 = lc_rec_replace_once(s1, lc_rec_tok("prev.output"), prev_out) in
+    lc_rec_replace_once(s2, lc_rec_tok("vars.target"), var_val)
+
+fn lc_rec_next_cron_run(expr: str, tz_spec: str, now_unix: int) =
+  let c = cron_parse(expr) in
+  if not c.ok then {ok: 0, next_unix: 0 - 1, err: c.err}
+  else
+    let z = tz_zone(tz_spec) in
+    if not z.ok then {ok: 0, next_unix: 0 - 1, err: z.err}
+    else
+      let nxt = cron_next(c, z, now_unix) in
+      if nxt < 0 then {ok: 0, next_unix: 0 - 1, err: "no matching run in schedule window"}
+      else {ok: 1, next_unix: nxt, err: ""}
+
+## --- Tests ---
+
+fn test_lc_rec_builtins_and_interpolation() =
+    let t = "cd " + lc_rec_tok("workspace") + " && check " + lc_rec_tok("prev.output") + " " + lc_rec_tok("vars.target") in
+    let out = lc_rec_interpolate(t, "/repo", "ok", "main") in
+    lc_rec_builtin_count() == 4 and (lc_rec_builtin_lookup("code-review")).ok == 1 and (lc_rec_builtin_lookup("release-check")).ok == 1 and (lc_rec_builtin_lookup("doc-sync")).ok == 1 and (lc_rec_builtin_lookup("bug-triage")).ok == 1 and (lc_rec_builtin_lookup("missing")).ok == 0 and out == "cd /repo && check ok main"
+
+fn test_lc_rec_cron_scheduling() =
+    let r_utc = lc_rec_next_cron_run("30 3 * * mon-fri", "UTC", 1700000000) in
+    let r_br = lc_rec_next_cron_run("30 3 * * mon-fri", "-03:00", 1700000000) in
+    let r_bad = lc_rec_next_cron_run("bad cron", "UTC", 1700000000) in
+    r_utc.ok == 1 and r_utc.next_unix > 1700000000 and r_br.ok == 1 and r_br.next_unix > 1700000000 and r_bad.ok == 0

@@ -1,0 +1,40 @@
+## intelligence/code-intel/reversa_guard.src -- Binary magic detection
+## (ELF/PE/WASM/Mach-O), timeout bounds, and archive Zip-Slip guard.
+use core/security/path_guard
+
+fn lc_rev_timeout_clamp(ms: int) -> int
+  requires ms >= 0 and ms <= 10000000
+  ensures result >= 5000 and result <= 1800000
+=
+  if ms < 5000 then 5000
+  else if ms > 1800000 then 1800000
+  else ms
+
+law lc_rev_timeout_floor() = lc_rev_timeout_clamp(0) == 5000
+law lc_rev_timeout_ceil() = lc_rev_timeout_clamp(9999999) == 1800000
+
+fn lc_rev_detect_magic(hdr: str) -> str =
+    let n = count(hdr) in
+    if n >= 4 and ord_at(hdr, 0) == 127 and slice(hdr, 1, 4) == "ELF" then
+        "ELF"
+    else if n >= 2 and ord_at(hdr, 0) == 77 and ord_at(hdr, 1) == 90 then
+        "PE"
+    else if n >= 4 and ord_at(hdr, 0) == 0 and slice(hdr, 1, 4) == "asm" then
+        "WASM"
+    else if n >= 4 and ord_at(hdr, 0) == 207 and ord_at(hdr, 1) == 250 and ord_at(hdr, 2) == 237 and ord_at(hdr, 3) == 254 then
+        "MACHO"
+    else if n >= 4 and ord_at(hdr, 0) == 254 and ord_at(hdr, 1) == 237 and ord_at(hdr, 2) == 250 and ord_at(hdr, 3) == 207 then
+        "MACHO"
+    else
+        "unknown"
+
+fn lc_rev_archive_entry_safe(entry_path: str) = lc_path_check_relative(entry_path)
+
+## --- Tests ---
+
+fn test_lc_rev_magic_and_zip_slip() =
+    let elf = chr(127) + "ELF" in
+    let pe = "MZ" + chr(144) + chr(0) in
+    let wasm = chr(0) + "asm" in
+    let macho = chr(207) + chr(250) + chr(237) + chr(254) in
+    lc_rev_detect_magic(elf) == "ELF" and lc_rev_detect_magic(pe) == "PE" and lc_rev_detect_magic(wasm) == "WASM" and lc_rev_detect_magic(macho) == "MACHO" and lc_rev_detect_magic("TEXT") == "unknown" and (lc_rev_archive_entry_safe("lib/sample.dll")).ok == 1 and (lc_rev_archive_entry_safe("../../evil.dll")).ok == 0 and (lc_rev_archive_entry_safe("/etc/passwd")).ok == 0 and (lc_rev_archive_entry_safe("\\\\?\\C:\\Windows\\x")).ok == 0
