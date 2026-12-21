@@ -145,3 +145,4 @@
 1. Commit this ODSI Suite 2-in-1 wave locally when Ricardo authorizes (`build/` is already gitignored).
 2. Wait for Lume **`2026.51.26`** (items `424`/`425` tracked; `std/observe` already confirmed working on Windows!).
 3. Once **`2026.51.26`** lands, run `lume verify --jobs=2` across all `126` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`**, `lumeclaw daemon` 24/7, live LSP/MCP/Signal/mDNS/n8n/Omega CLI/SSE/WebSocket/WASM loops, installers, and tri-machine verification.
+4. **Post-`2026.51.26` Quantum/PQC Track (`ADR-009`):** Once the Lume dev assigns ledger IDs and ships `std/pqc`, upgrade LUMECLAW TLS 1.3, E2EE Sync, release signing, `omg1` licensing, and patch certificates to hybrid PQC (`X25519MLKEM768` / `Ed25519 + ML-DSA-65`).
