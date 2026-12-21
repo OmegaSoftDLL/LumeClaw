@@ -1,0 +1,74 @@
+## desktop/gui/app_state.src -- Pure-Lume desktop UI state machine:
+## 10 views, 6-option onboarding (5 SDKs + decide-later), lock/panic guards,
+## Quick-Ask overlay, and crash-proof recovery boundary.
+use std/json
+
+type UiView =
+  enum ViewHoje | ViewChat | ViewTerminal | ViewKanban | ViewAgents | ViewMcp | ViewVault | ViewSettings | ViewUsage | ViewLogs
+
+fn lc_ui_view_name(v: UiView) -> str = match v
+    ViewHoje     => "hoje"
+    ViewChat     => "chat"
+    ViewTerminal => "terminal"
+    ViewKanban   => "kanban"
+    ViewAgents   => "agents"
+    ViewMcp      => "mcp"
+    ViewVault    => "vault"
+    ViewSettings => "settings"
+    ViewUsage    => "usage"
+    ViewLogs     => "logs"
+
+fn lc_ui_onboarding_choices() -> int = 6
+
+fn lc_ui_onboarding_valid(choice: str) -> int =
+    if choice == "codex" or choice == "claude" or choice == "agy" or choice == "kimi" or choice == "grok" or choice == "decide-later" then
+        1
+    else
+        0
+
+fn lc_ui_can_render_sensitive(locked: int, panic: int) -> int
+  requires locked == 0 or locked == 1
+  requires panic == 0 or panic == 1
+  ensures result == 0 or (locked == 0 and panic == 0)
+=
+  if locked == 0 and panic == 0 then 1 else 0
+
+law lc_ui_locked_hides_sensitive() = lc_ui_can_render_sensitive(1, 0) == 0
+law lc_ui_panic_hides_sensitive() = lc_ui_can_render_sensitive(0, 1) == 0
+law lc_ui_unlocked_live_renders() = lc_ui_can_render_sensitive(0, 0) == 1
+
+fn lc_ui_recover_view(view_name: str) -> str =
+    if view_name == "hoje" or view_name == "chat" or view_name == "terminal" or view_name == "kanban" or view_name == "agents" or view_name == "mcp" or view_name == "vault" or view_name == "settings" or view_name == "usage" or view_name == "logs" then
+        view_name
+    else
+        "hoje"
+
+fn lc_ui_state_json(active_view: UiView, locked: int, panic: int, quick_ask_open: int, onboarded: int) -> str =
+  let safe_lock = if locked == 1 then 1 else 0 in
+  let safe_panic = if panic == 1 then 1 else 0 in
+  let sensitive = lc_ui_can_render_sensitive(safe_lock, safe_panic) in
+  json_write(jv_obj([
+    jv_field("active_view", jv_str(lc_ui_view_name(active_view))),
+    jv_field("locked", jv_bool(safe_lock == 1)),
+    jv_field("panic", jv_bool(safe_panic == 1)),
+    jv_field("quick_ask_open", jv_bool(quick_ask_open == 1 and sensitive == 1)),
+    jv_field("onboarded", jv_bool(onboarded == 1)),
+    jv_field("sensitive_visible", jv_bool(sensitive == 1)),
+    jv_field("onboarding_choices", jv_int(lc_ui_onboarding_choices()))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ui_state_fsm_and_recovery() =
+  let s_ok = lc_ui_state_json(ViewChat, 0, 0, 1, 1) in
+  let s_lock = lc_ui_state_json(ViewVault, 1, 0, 1, 1) in
+  let p_ok = json_parse(s_ok) in
+  let p_lock = json_parse(s_lock) in
+  lc_ui_onboarding_valid("codex") == 1 and
+  lc_ui_onboarding_valid("decide-later") == 1 and
+  lc_ui_onboarding_valid("unknown-sdk") == 0 and
+  lc_ui_recover_view("chat") == "chat" and
+  lc_ui_recover_view("broken-route") == "hoje" and
+  p_ok.ok and json_bool(json_get(p_ok.value, "sensitive_visible")) and
+  p_lock.ok and not json_bool(json_get(p_lock.value, "sensitive_visible")) and
+  not json_bool(json_get(p_lock.value, "quick_ask_open"))

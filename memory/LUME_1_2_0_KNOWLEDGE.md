@@ -62,7 +62,7 @@
 20. **Lume dev items `438`–`440` & `418` confirmed (2026-12-21, `2026.51.25` / `36922f4e`):**
     - **Item `438` (`[W0064]` bare target on Windows):** confirmed — Windows driver injects `--win64` on bare targets too. Fixed in `2026.51.26`. Workaround today: `lume build x.src -o x.kernel`.
     - **Item `439` (`[T0900] __str_in_expr__` on `x86_64-uefi-pe` and `x86_64-none-ihex`):** confirmed, fixed in `2026.51.26`.
-    - **Item `440` (`lstack` `mmio_volatile_read64 -> mkint` inside `@interrupt` + slow `lume verify`):** dev asked for `uefi_serial_kernel.src` and minimal `@interrupt` + `mmio_volatile_read64` reproducer; slow prover on multi-branch contracts matches **item `418`** (already being fixed for `2026.51.26`).
+    - **Item `440` (`lstack` `mmio_volatile_read64 -> mkint` inside `@interrupt` + slow `lume verify`):** reproduced by Lume dev on `2026.51.25` (`36922f4e`) — `lume stack` rejects `on_pit_timer` and `uefi_serial_kernel.src` proof took `30 s`. Queued for **`2026.51.26`** alongside items `438` (`[W0064]`, workaround `-o x.kernel`) and `439` (`[T0900]`).
 
 ---
 

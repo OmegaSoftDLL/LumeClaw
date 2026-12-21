@@ -1,0 +1,65 @@
+## desktop/os-bridge/win32_contracts.src -- Canonical Win32 hotkeys,
+## System Tray actions, and fail-closed [I0003] window/ConPTY bounds.
+use std/json
+
+type TrayAction =
+  enum TrayShowMain | TrayQuickAsk | TrayLock | TrayPanicKill | TrayQuit
+
+fn lc_w32_tray_action_name(a: TrayAction) -> str = match a
+    TrayShowMain  => "show-main"
+    TrayQuickAsk  => "quick-ask"
+    TrayLock      => "lock"
+    TrayPanicKill => "panic-kill"
+    TrayQuit      => "quit"
+
+fn lc_w32_hotkey_count() -> int = 7
+
+fn lc_w32_hotkey_action(combo: str) -> str =
+    if combo == "Ctrl+Shift+Space" then
+        "quick-ask"
+    else if combo == "Ctrl+L" then
+        "lock"
+    else if combo == "Ctrl+Shift+Esc" then
+        "panic-kill"
+    else if combo == "Ctrl+K" then
+        "command-palette"
+    else if combo == "Alt+M" then
+        "voice-toggle"
+    else if combo == "F1" then
+        "help"
+    else if combo == "Ctrl+/" then
+        "shortcuts"
+    else
+        ""
+
+fn lc_w32_valid_window_rect(w: int, h: int, dpi_pct: int) -> int
+  requires w >= 0 and w <= 16384
+  requires h >= 0 and h <= 16384
+  requires dpi_pct >= 0 and dpi_pct <= 800
+  ensures result == 0 or (w >= 640 and h >= 480 and dpi_pct >= 100 and dpi_pct <= 400)
+=
+  if w >= 640 and h >= 480 and dpi_pct >= 100 and dpi_pct <= 400 then 1 else 0
+
+fn lc_w32_valid_conpty_grid(cols: int, rows: int) -> int
+  requires cols >= 0 and cols <= 2000
+  requires rows >= 0 and rows <= 2000
+  ensures result == 0 or (cols >= 20 and cols <= 500 and rows >= 5 and rows <= 200)
+=
+  if cols >= 20 and cols <= 500 and rows >= 5 and rows <= 200 then 1 else 0
+
+law lc_w32_min_window_enforced() = lc_w32_valid_window_rect(320, 240, 100) == 0
+law lc_w32_standard_fhd_ok() = lc_w32_valid_window_rect(1920, 1080, 100) == 1
+law lc_w32_conpty_default_ok() = lc_w32_valid_conpty_grid(120, 36) == 1
+
+fn lc_w32_contract_summary_json() -> str =
+  json_write(jv_obj([
+    jv_field("bridge", jv_str("win32-i0003")),
+    jv_field("hotkeys", jv_int(lc_w32_hotkey_count())),
+    jv_field("panic_hotkey", jv_str("Ctrl+Shift+Esc")),
+    jv_field("quick_ask_hotkey", jv_str("Ctrl+Shift+Space")),
+    jv_field("tray_actions", jv_int(5))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_w32_hotkeys_and_bounds() = lc_w32_hotkey_action("Ctrl+Shift+Esc") == "panic-kill" and lc_w32_hotkey_action("Ctrl+Shift+Space") == "quick-ask" and lc_w32_hotkey_action("Ctrl+K") == "command-palette" and lc_w32_hotkey_action("Ctrl+Z") == "" and lc_w32_tray_action_name(TrayPanicKill) == "panic-kill" and lc_w32_valid_window_rect(1280, 720, 125) == 1 and lc_w32_valid_window_rect(1280, 720, 50) == 0 and lc_w32_valid_conpty_grid(80, 24) == 1 and lc_w32_valid_conpty_grid(10, 24) == 0 and json_valid(lc_w32_contract_summary_json())

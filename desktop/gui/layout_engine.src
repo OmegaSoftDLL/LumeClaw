@@ -1,0 +1,66 @@
+## desktop/gui/layout_engine.src -- Conservation-proven layout math,
+## DPI scaling, 4 semantic sidebar groups, and Ctrl+K command palette.
+use std/json
+
+fn lc_ui_main_width(viewport_w: int, sidebar_w: int, inspector_w: int) -> int
+  requires viewport_w >= 640 and viewport_w <= 7680
+  requires sidebar_w >= 0 and sidebar_w <= 600
+  requires inspector_w >= 0 and inspector_w <= 800
+  requires sidebar_w + inspector_w < viewport_w
+  ensures sidebar_w + result + inspector_w == viewport_w
+  ensures result >= 1
+= viewport_w - sidebar_w - inspector_w
+
+fn lc_ui_scale_px(px: int, dpi_pct: int) -> int
+  requires px >= 0 and px <= 4096
+  requires dpi_pct >= 100 and dpi_pct <= 400
+  ensures result >= px
+= (px * dpi_pct) / 100
+
+law lc_ui_split_conservation_1080p() = lc_ui_main_width(1920, 260, 320) + 260 + 320 == 1920
+law lc_ui_scale_identity_100pct() = lc_ui_scale_px(16, 100) == 16
+law lc_ui_scale_double_200pct() = lc_ui_scale_px(16, 200) == 32
+
+fn lc_ui_sidebar_group_count() -> int = 4
+
+fn lc_ui_sidebar_group_name(idx: int) -> str =
+    if idx == 0 then
+        "Operacao"
+    else if idx == 1 then
+        "Inteligencia"
+    else if idx == 2 then
+        "Ferramentas"
+    else if idx == 3 then
+        "Sistema"
+    else
+        ""
+
+fn lc_ui_palette_count() -> int = 12
+
+fn lc_ui_palette_has(cmd: str) -> int =
+    if cmd == "nav.hoje" or cmd == "nav.chat" or cmd == "nav.terminal" or cmd == "nav.kanban" or cmd == "nav.agents" or cmd == "nav.mcp" or cmd == "nav.vault" or cmd == "nav.settings" or cmd == "nav.usage" or cmd == "action.quick_ask" or cmd == "action.lock" or cmd == "action.panic_kill" then
+        1
+    else
+        0
+
+fn lc_ui_layout_snapshot_json(viewport_w: int, sidebar_w: int, inspector_w: int, dpi_pct: int) -> str =
+  let safe_vp = if viewport_w < 640 then 640 else if viewport_w > 7680 then 7680 else viewport_w in
+  let safe_sb = if sidebar_w < 0 then 0 else if sidebar_w > 600 then 600 else sidebar_w in
+  let safe_in = if inspector_w < 0 then 0 else if inspector_w > 800 then 800 else inspector_w in
+  let safe_dpi = if dpi_pct < 100 then 100 else if dpi_pct > 400 then 400 else dpi_pct in
+  let main_w = if safe_sb + safe_in < safe_vp then lc_ui_main_width(safe_vp, safe_sb, safe_in) else 1 in
+  json_write(jv_obj([
+    jv_field("viewport_w", jv_int(safe_vp)),
+    jv_field("sidebar_w", jv_int(safe_sb)),
+    jv_field("main_w", jv_int(main_w)),
+    jv_field("inspector_w", jv_int(safe_in)),
+    jv_field("dpi_pct", jv_int(safe_dpi)),
+    jv_field("sidebar_groups", jv_int(lc_ui_sidebar_group_count())),
+    jv_field("palette_commands", jv_int(lc_ui_palette_count()))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ui_layout_and_palette() =
+    let snap = lc_ui_layout_snapshot_json(1440, 240, 300, 125) in
+    lc_ui_main_width(1440, 240, 300) == 900 and lc_ui_scale_px(24, 150) == 36 and lc_ui_sidebar_group_name(0) == "Operacao" and lc_ui_sidebar_group_name(3) == "Sistema" and lc_ui_palette_has("action.panic_kill") == 1 and lc_ui_palette_has("unknown.cmd") == 0 and json_valid(snap)
