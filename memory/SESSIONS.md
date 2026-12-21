@@ -113,4 +113,9 @@
     - `orchestration/workflows/lumeclaw_daemon.src` -> **`build/lumeclaw-daemon.exe` (`763,904` B)** — live cross-binary Kill Switch coordination (`HTTP engage` -> `Daemon halt` -> `CLI release` -> `Daemon resume`).
     - `intelligence/knowledge/lumeclaw_rag_cli.src` -> **`build/lumeclaw-rag.exe` (`734,208` B)** — `README.md` (`26` chunks in `w1`): `w1` `hits: 8`, `w2` `hits: 0`.
     - `verification/lumeclaw_master_gate.src` — **`8/8` checks PASS**, `"total_verified_files":147,"native_executables":7,"status":"ok"`.
-    - **Status:** **`147/147` project `.src` files verified**, **`7` native PE64 executables** (SHA-256 verified via `lumeclaw-release.exe`); committed locally on `main` (`0` remotes).
+    - **Status:** **`147/147` project `.src` files verified**, **`7` native PE64 executables** (SHA-256 verified via `lumeclaw-release.exe`); committed locally on `main` (`0` remotes, through `0d76789`).
+22. **Orchestrator CLI, 8-Binary Smoke Suite & `build/SHA256SUMS` (`148/148`, `8` PE64 `.exe`, 2026-12-21):**
+    - Created `orchestration/lumeclaw_orchestrator_cli.src` -> **`build/lumeclaw-orchestrator.exe` (`648,704` B)**, live-tested pipelines/Kanban/swarm/race.
+    - Updated `verification/lumeclaw_master_gate.src` (`148/148`, `8` executables, **`8/8` ok**).
+    - Ran unified **`8/8` binary startup smoke test** (all exit `0`, valid JSON) and wrote pure-LF **`build/SHA256SUMS`**.
+    - **Status:** **`148/148` project `.src` files verified**, **`8` native PE64 executables**; committed locally on `main` (`0` remotes).

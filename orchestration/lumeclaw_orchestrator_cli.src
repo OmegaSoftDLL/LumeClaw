@@ -1,0 +1,154 @@
+## orchestration/lumeclaw_orchestrator_cli.src -- Standalone orchestrator CLI
+## unifying 6 pipelines, Design Lock, SQLite Kanban, swarm receipts, and race scoring.
+use std/json
+use std/sqlite
+use core/db/schema_v178
+use core/db/repos
+use orchestration/pipelines/pipeline_engine
+use orchestration/pipelines/dev_v2_lock
+use orchestration/swarm/outbox_delivery
+use intelligence/cognitive-os/worktree_race
+
+fn lc_orch_slots_valid(n: int) -> int
+  requires n >= 0 and n <= 16
+  ensures result == 0 or (n >= 1 and n <= 5)
+= if n >= 1 and n <= 5 then 1 else 0
+
+law lc_orch_zero_slots_invalid() = lc_orch_slots_valid(0) == 0
+law lc_orch_three_slots_valid() = lc_orch_slots_valid(3) == 1
+law lc_orch_six_slots_invalid() = lc_orch_slots_valid(6) == 0
+
+priv fn lc_orch_genesis64(n: int, acc: str) -> str = if n <= 0 then acc else lc_orch_genesis64(n - 1, acc + "0")
+
+fn lc_orch_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-orchestrator")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("pipelines", jv_int(lc_pipe_count())),
+    jv_field("max_auditors", jv_int(lc_pipe_auditor_concurrency_clamp(9))),
+    jv_field("ambient_default", jv_bool(lc_amb_default_enabled() == 1)),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+priv fn lc_orch_pipe_entry(k: PipelineKind) =
+  jv_obj([
+    jv_field("name", jv_str(lc_pipe_name(k))),
+    jv_field("phases", jv_int(lc_pipe_total_phases(k)))
+  ])
+
+fn lc_orch_pipelines_json() -> str =
+  json_write(jv_obj([
+    jv_field("count", jv_int(lc_pipe_count())),
+    jv_field("pipelines", jv_arr([
+      lc_orch_pipe_entry(PipeDevelopment),
+      lc_orch_pipe_entry(PipeDevelopmentV2),
+      lc_orch_pipe_entry(PipeFeature),
+      lc_orch_pipe_entry(PipeSecurity),
+      lc_orch_pipe_entry(PipeArchReview),
+      lc_orch_pipe_entry(PipeBug)
+    ]))
+  ]))
+
+fn lc_orch_kanban_create_json(db_path: str, board_id: str, ws_id: str, name: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let wr = lc_repo_kanban_board_create(o.db, board_id, ws_id, name) in
+    let cnt = lc_repo_kanban_board_count(o.db) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and wr == 1 and cl == 1)),
+      jv_field("board_id", jv_str(board_id)),
+      jv_field("board_count", jv_int(cnt))
+    ]))
+
+fn lc_orch_kanban_card_json(db_path: str, card_id: str, board_id: str, title: str, col_name: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let wr = lc_repo_kanban_card_upsert(o.db, card_id, board_id, title, col_name) in
+    let cnt = lc_repo_kanban_card_count(o.db, board_id) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and wr == 1 and cl == 1)),
+      jv_field("card_id", jv_str(card_id)),
+      jv_field("board_id", jv_str(board_id)),
+      jv_field("card_count", jv_int(cnt))
+    ]))
+
+fn lc_orch_swarm_receipt_json(swarm_id: str, worker_id: str, payload: str) -> str =
+  let gen = lc_orch_genesis64(64, "") in
+  let h = lc_swm_receipt_hash(gen, swarm_id, worker_id, payload) in
+  let ver = lc_swm_verify_receipt(gen, swarm_id, worker_id, payload, h) in
+  json_write(jv_obj([
+    jv_field("swarm_id", jv_str(swarm_id)),
+    jv_field("worker_id", jv_str(worker_id)),
+    jv_field("receipt_hash", jv_str(h)),
+    jv_field("verified", jv_bool(ver == 1))
+  ]))
+
+fn lc_orch_race_score_json(pa: int, sa: int, pb: int, sb: int) -> str =
+  let w = lc_race_pick_winner(if pa == 1 then 1 else 0, sa, if pb == 1 then 1 else 0, sb) in
+  json_write(jv_obj([
+    jv_field("winner", jv_int(w)),
+    jv_field("passed_a", jv_bool(pa == 1)),
+    jv_field("score_a", jv_int(sa)),
+    jv_field("passed_b", jv_bool(pb == 1)),
+    jv_field("score_b", jv_int(sb))
+  ]))
+
+fn lc_orch_self_test_json() -> str =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let db = o.db in
+    let sch = lc_db_apply_schema(db) in
+    let b_ok = lc_repo_kanban_board_create(db, "b1", "w1", "Main") in
+    let c_ok = lc_repo_kanban_card_upsert(db, "c1", "b1", "Ship Lume", "doing") in
+    let bc = lc_repo_kanban_board_count(db) in
+    let cc = lc_repo_kanban_card_count(db, "b1") in
+    let cl = sqlite_close(db) in
+    let lock_ok = lc_dlock_can_edit_design(1, 0) == 0 and lc_dlock_can_edit_design(1, 1) == 1 in
+    let rc_ok = lc_race_pick_winner(1, 70, 0, 99) == 1 in
+    let gen = lc_orch_genesis64(64, "") in
+    let h = lc_swm_receipt_hash(gen, "sw1", "w1", "ok") in
+    let sw_ok = lc_swm_verify_receipt(gen, "sw1", "w1", "ok", h) == 1 in
+    let passed = sch.ok == 1 and b_ok == 1 and c_ok == 1 and bc == 1 and cc == 1 and cl == 1 and lock_ok and rc_ok and sw_ok in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(passed)),
+      jv_field("pipelines", jv_int(lc_pipe_count())),
+      jv_field("kanban_boards", jv_int(bc)),
+      jv_field("kanban_cards", jv_int(cc)),
+      jv_field("design_lock_ok", jv_bool(lock_ok)),
+      jv_field("swarm_receipt_ok", jv_bool(sw_ok)),
+      jv_field("race_winner_ok", jv_bool(rc_ok))
+    ]))
+
+fn lc_orch_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_orch_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_orch_version_json()
+    else if cmd == "--pipelines" then lc_orch_pipelines_json()
+    else if cmd == "--self-test" then lc_orch_self_test_json()
+    else if cmd == "--kanban-create" and argc >= 6 then lc_orch_kanban_create_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5))
+    else if cmd == "--kanban-card" and argc >= 7 then lc_orch_kanban_card_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5), os_arg_at(6))
+    else if cmd == "--swarm-receipt" and argc >= 5 then lc_orch_swarm_receipt_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
+    else if cmd == "--race-score" and argc >= 6 then lc_orch_race_score_json(toint(os_arg_at(2)), toint(os_arg_at(3)), toint(os_arg_at(4)), toint(os_arg_at(5)))
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_orch_all_engines() =
+    let st = json_parse(lc_orch_self_test_json()) in
+    let pl = json_parse(lc_orch_pipelines_json()) in
+    let rs = json_parse(lc_orch_race_score_json(1, 75, 0, 99)) in
+    st.ok and json_bool(json_get(st.value, "ok")) and pl.ok and json_int(json_get(pl.value, "count")) == 6 and rs.ok and json_int(json_get(rs.value, "winner")) == 1
+
+print lc_orch_dispatch()

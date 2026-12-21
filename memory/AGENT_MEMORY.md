@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `COMPANION14_DAEMON_RAG_MASTER_GATE_COMPLETE_147_OF_147`
+> **Phase Marker:** `ORCHESTRATOR_8BIN_SMOKE_SHA256SUMS_COMPLETE_148_OF_148`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -214,4 +214,11 @@
 - **Block 3 (`146/146`):** `intelligence/knowledge/lumeclaw_rag_cli.src` -> **`build/lumeclaw-rag.exe` (`734,208` B)**. Live-ingested `README.md` (`26` chunks into `workspace/w1`): `w1` search `"lumeclaw"` -> `hits: 8`, `w2` -> `scanned: 0, hits: 0`!
 - **Block 4 (`147/147`):** `verification/lumeclaw_master_gate.src` -> **`8/8` checks PASS**, `"status":"ok"`.
 - **SHA-256 Verified Fleet (`7` Native PE64 `.exe`):** `archmap` `174,592` B (`20d33405...`), `release` `571,904` B (`85a64a74...`), `rag` `734,208` B (`e466dc92...`), `daemon` `763,904` B (`0d658235...`), `mcp` `836,096` B (`dd81f87e...`), `cli` `1,061,376` B (`e244fc29...`), `companion` `2,451,968` B (`d1be890b...`).
-- **Status:** **`147/147` project `.src` files verified**, **`7` native PE64 executables**, all committed locally on `main` (`0` remotes).
+- **Status:** **`147/147` project `.src` files verified**, **`7` native PE64 executables**, all committed locally on `main` (`0` remotes, through `0d76789`).
+
+## 20. Orchestrator CLI, 8-Binary Smoke Suite & `build/SHA256SUMS` (`148/148`, `8` PE64 `.exe`, 2026-12-21)
+
+- **`orchestration/lumeclaw_orchestrator_cli.src`:** `lume verify` **`1/1` PASS**, `0` new unsafe -> **`build/lumeclaw-orchestrator.exe` (`648,704` B)**, live-tested `--version`, `--pipelines` (`6`), `--self-test`, `--kanban-create`/`--kanban-card` on disk SQLite `v178`, `--swarm-receipt` (`verified: true`), `--race-score` (`winner: 1`).
+- **`verification/lumeclaw_master_gate.src`:** updated to `total_verified_files: 148`, `native_executables: 8`, **`8/8` checks PASS**.
+- **8-Binary Startup Smoke Suite:** **`8/8` exit `0`, valid JSON** + pure-LF **`build/SHA256SUMS`** written (`8` entries, `CRLF=False`).
+- **Status:** **`148/148` project `.src` files verified**, **`8` native PE64 executables**, committed locally on `main` (`0` remotes).

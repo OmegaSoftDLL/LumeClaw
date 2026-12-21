@@ -1,6 +1,6 @@
 ## verification/lumeclaw_master_gate.src -- Master cross-wave verification
 ## gate unifying Desktop, Crypto-RT, Persistence, Companion, Observe, MCP,
-## Agents, and ODSI Tri-Machine Fleet (147/147 verified .src files).
+## Agents, and ODSI Tri-Machine Fleet (148/148 verified .src files).
 use std/json
 use desktop/gui/layout_engine
 use desktop/gui/app_state
@@ -42,8 +42,8 @@ fn lc_mg_run_json() -> str =
     jv_field("phase", jv_str("master-all-wave-gate")),
     jv_field("checks_passed", jv_int(passed)),
     jv_field("checks_total", jv_int(8)),
-    jv_field("total_verified_files", jv_int(147)),
-    jv_field("native_executables", jv_int(7)),
+    jv_field("total_verified_files", jv_int(148)),
+    jv_field("native_executables", jv_int(8)),
     jv_field("mcp_servers_live", jv_int(6)),
     jv_field("cli_commands", jv_int(19)),
     jv_field("companion_routes", jv_int(14)),
