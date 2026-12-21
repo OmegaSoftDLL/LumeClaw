@@ -1,0 +1,64 @@
+## runtime/local-ai/gguf_inspector.src -- Pure-Lume GGUF v2/v3 binary header
+## inspector and QF_LIA RAM footprint estimator (zero external dependencies).
+use std/json
+
+fn lc_gguf_version_valid(v: int) -> int
+  requires v >= 0 and v <= 1000
+  ensures result == 0 or v == 2 or v == 3
+= if v == 2 or v == 3 then 1 else 0
+
+law lc_gguf_v1_rejected() = lc_gguf_version_valid(1) == 0
+law lc_gguf_v2_valid() = lc_gguf_version_valid(2) == 1
+law lc_gguf_v3_valid() = lc_gguf_version_valid(3) == 1
+
+fn lc_gguf_estimate_ram_mb(file_size_mb: int, ctx_tokens: int) -> int
+  requires file_size_mb >= 1 and file_size_mb <= 200000
+  requires ctx_tokens >= 512 and ctx_tokens <= 262144
+  ensures result >= file_size_mb
+= (file_size_mb * 12) / 10 + ctx_tokens / 16
+
+law lc_gguf_ram_always_covers_file(sz: int, ctx: int) =
+  if sz >= 1 and sz <= 200000 and ctx >= 512 and ctx <= 262144 then
+    lc_gguf_estimate_ram_mb(sz, ctx) >= sz
+  else 1 == 1
+
+priv fn lc_gguf_u32le(s: str, off: int) -> int = ord_at(s, off) + ord_at(s, off + 1) * 256 + ord_at(s, off + 2) * 65536 + ord_at(s, off + 3) * 16777216
+
+priv fn lc_gguf_u64le(s: str, off: int) -> int = lc_gguf_u32le(s, off) + lc_gguf_u32le(s, off + 4) * 4294967296
+
+fn lc_gguf_parse_header(raw_bytes: str) =
+    if count(raw_bytes) < 24 then
+        {ok: 0, version: 0, tensor_count: 0, kv_count: 0, err: "truncated gguf header (<24 bytes)"}
+    else if slice(raw_bytes, 0, 4) != "GGUF" then
+        {ok: 0, version: 0, tensor_count: 0, kv_count: 0, err: "invalid gguf magic"}
+    else
+        let ver = lc_gguf_u32le(raw_bytes, 4) in
+        if ver != 2 and ver != 3 then
+            {ok: 0, version: ver, tensor_count: 0, kv_count: 0, err: "unsupported gguf version"}
+        else
+            {ok: 1, version: ver, tensor_count: lc_gguf_u64le(raw_bytes, 8), kv_count: lc_gguf_u64le(raw_bytes, 16), err: ""}
+
+fn lc_gguf_inspect_file(path: str) =
+    if count(path) == 0 or fs_path_exists(path) != 1 then
+        {ok: 0, version: 0, tensor_count: 0, kv_count: 0, err: "gguf file not found"}
+    else
+        lc_gguf_parse_header(fs_read_file(path))
+
+priv fn lc_gguf_put_u32le(v: int) -> str = chr(bit_and(v, 255)) + chr(bit_and(bit_shr(v, 8), 255)) + chr(bit_and(bit_shr(v, 16), 255)) + chr(bit_and(bit_shr(v, 24), 255))
+
+priv fn lc_gguf_put_u64le(v: int) -> str = lc_gguf_put_u32le(v % 4294967296) + lc_gguf_put_u32le(v / 4294967296)
+
+priv fn lc_gguf_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_gguf_header_parse_and_file() =
+    let hdr_v3 = "GGUF" + lc_gguf_put_u32le(3) + lc_gguf_put_u64le(291) + lc_gguf_put_u64le(34) in
+    let bad_magic = "MZ" + lc_gguf_put_u32le(3) + lc_gguf_put_u64le(1) + lc_gguf_put_u64le(1) + "xx" in
+    let bad_ver = "GGUF" + lc_gguf_put_u32le(1) + lc_gguf_put_u64le(1) + lc_gguf_put_u64le(1) in
+    let p = lc_gguf_tmp_dir() + "/lumeclaw_gguf_test_" + str(os_getpid()) + ".gguf" in
+    let w = fs_write_sync(p, hdr_v3) in
+    let fi = lc_gguf_inspect_file(p) in
+    let z = fs_remove(p) in
+    let ok_h = lc_gguf_parse_header(hdr_v3) in
+    ok_h.ok == 1 and ok_h.version == 3 and ok_h.tensor_count == 291 and ok_h.kv_count == 34 and (lc_gguf_parse_header(bad_magic)).ok == 0 and (lc_gguf_parse_header(bad_ver)).ok == 0 and (lc_gguf_parse_header("GGUF")).ok == 0 and w == 1 and fi.ok == 1 and fi.tensor_count == 291 and lc_gguf_estimate_ram_mb(4000, 8192) == 5312

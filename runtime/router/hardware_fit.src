@@ -1,0 +1,64 @@
+## runtime/router/hardware_fit.src -- Hardware-aware Auto-Router placement
+## using live std/sysinfo telemetry (RAM + P/E CPU cores).
+use std/sysinfo
+use std/json
+
+type PlacementTarget = enum PlaceLocal | PlaceTailscaleMesh | PlaceCloudFallback
+
+fn lc_hw_placement_name(t: PlacementTarget) -> str = match t
+    PlaceLocal         => "local"
+    PlaceTailscaleMesh => "tailscale-mesh"
+    PlaceCloudFallback => "cloud-fallback"
+
+fn lc_hw_fits_local(avail_mb: int, needed_mb: int, reserve_mb: int) -> int
+  requires avail_mb >= 0 and avail_mb <= 1048576
+  requires needed_mb >= 1 and needed_mb <= 1048576
+  requires reserve_mb >= 512 and reserve_mb <= 32768
+  ensures result == 0 or avail_mb >= needed_mb + reserve_mb
+= if avail_mb >= needed_mb + reserve_mb then 1 else 0
+
+law lc_hw_respects_os_headroom() = lc_hw_fits_local(4096, 3500, 1024) == 0
+law lc_hw_fits_when_roomy() = lc_hw_fits_local(8192, 4096, 1024) == 1
+
+priv fn lc_hw_clamp_mb(v: int) -> int = if v < 0 then 0 else if v > 1048576 then 1048576 else v
+
+priv fn lc_hw_clamp_need(v: int) -> int = if v < 1 then 1 else if v > 1048576 then 1048576 else v
+
+priv fn lc_hw_clamp_res(v: int) -> int = if v < 512 then 512 else if v > 32768 then 32768 else v
+
+fn lc_hw_choose_placement(local_avail_mb: int, peer_avail_mb: int, mesh_enabled: int, needed_mb: int, reserve_mb: int) -> PlacementTarget =
+    let la = lc_hw_clamp_mb(local_avail_mb) in
+    let pa = lc_hw_clamp_mb(peer_avail_mb) in
+    let nd = lc_hw_clamp_need(needed_mb) in
+    let rs = lc_hw_clamp_res(reserve_mb) in
+    if lc_hw_fits_local(la, nd, rs) == 1 then
+        PlaceLocal
+    else if mesh_enabled == 1 and lc_hw_fits_local(pa, nd, rs) == 1 then
+        PlaceTailscaleMesh
+    else
+        PlaceCloudFallback
+
+fn lc_hw_live_probe() =
+    let m = mem_info() in
+    let c = cpu_cores() in
+    {total_mb: m.total_bytes / 1048576, avail_mb: m.available_bytes / 1048576, logical_cores: c.logical, perf_cores: c.performance, eff_cores: c.efficiency}
+
+fn lc_hw_live_probe_json() -> str =
+  let hw = lc_hw_live_probe() in
+  json_write(jv_obj([
+    jv_field("total_mb", jv_int(hw.total_mb)),
+    jv_field("avail_mb", jv_int(hw.avail_mb)),
+    jv_field("logical_cores", jv_int(hw.logical_cores)),
+    jv_field("perf_cores", jv_int(hw.perf_cores)),
+    jv_field("eff_cores", jv_int(hw.eff_cores))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_hw_placement_and_live_probe() =
+    let p_loc = lc_hw_choose_placement(12000, 16000, 1, 6000, 2048) in
+    let p_mesh = lc_hw_choose_placement(4000, 16000, 1, 6000, 2048) in
+    let p_cloud_off = lc_hw_choose_placement(4000, 16000, 0, 6000, 2048) in
+    let p_cloud_small = lc_hw_choose_placement(4000, 5000, 1, 6000, 2048) in
+    let hw = lc_hw_live_probe() in
+    lc_hw_placement_name(p_loc) == "local" and lc_hw_placement_name(p_mesh) == "tailscale-mesh" and lc_hw_placement_name(p_cloud_off) == "cloud-fallback" and lc_hw_placement_name(p_cloud_small) == "cloud-fallback" and hw.total_mb > 0 and hw.logical_cores >= 1 and json_valid(lc_hw_live_probe_json())

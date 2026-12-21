@@ -13,6 +13,8 @@ Delivers zero-cloud local intelligence: native embeddings, zero-Cohere local rer
 - `reranker.src` — Pure-Lume BM25 + lexical + cosine hybrid reranker (zero Cohere dependency)
 - `lume_llm_adapter.src` — Optional wrapper around Lume's `lume_llm_core.src` (1-bit/ternary MAC, LFM3, Colibri MoE)
 - `models_manager.src` — On-demand SHA-256 verified Whisper/Piper/Ollama model registry (`local_models_registry`)
+- `gguf_inspector.src` — Pure-Lume GGUF `v2`/`v3` 24-byte binary header parser & `QF_LIA` RAM estimator
+- `dlpack_finetune_spec.src` — Opt-in LoRA/QLoRA fine-tuning job validator for zero-copy `std/cpython` (`python_dlpack`) handoff
 - `ocr.src` — WinRT OCR (`pt-BR`/`en-US`/`it-IT`) via `os-bridge` + scanned PDF extraction
 - `voice_companion.src` — **`use std/audio`** WASAPI (`"mic"` + `"loopback"`) + local Whisper/OpenAI STT, SAPI/Piper/ElevenLabs/Cartesia TTS, RMS/ZCR VAD, barge-in, foreground/clipboard/OCR context
 

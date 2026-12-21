@@ -1,0 +1,46 @@
+## intelligence/cognitive-os/rlvr_collector.src -- Opt-in RLVR mathematical
+## oracle gate & redacted verified JSONL dataset emitter (default OFF).
+use core/security/redactor
+use core/crypto/ct_primitives
+use std/json
+
+fn lc_rlvr_default_enabled() -> int = 0
+
+fn lc_rlvr_oracle_accept(opt_in: int, check_ok: int, test_ok: int, prove_ok: int, certify_ok: int, unsafe_lines: int) -> int
+  requires opt_in == 0 or opt_in == 1
+  requires check_ok == 0 or check_ok == 1
+  requires test_ok == 0 or test_ok == 1
+  requires prove_ok == 0 or prove_ok == 1
+  requires certify_ok == 0 or certify_ok == 1
+  requires unsafe_lines >= 0 and unsafe_lines <= 10000
+  ensures result == 0 or (opt_in == 1 and check_ok == 1 and test_ok == 1 and prove_ok == 1 and certify_ok == 1 and unsafe_lines == 0)
+=
+  if opt_in == 1 and check_ok == 1 and test_ok == 1 and prove_ok == 1 and certify_ok == 1 and unsafe_lines == 0 then 1
+  else 0
+
+law lc_rlvr_opt_out_never_collects(c: int, t: int, p: int, cf: int, u: int) =
+  if (c == 0 or c == 1) and (t == 0 or t == 1) and (p == 0 or p == 1) and (cf == 0 or cf == 1) and u >= 0 and u <= 10000 then
+    lc_rlvr_oracle_accept(0, c, t, p, cf, u) == 0
+  else 1 == 1
+
+law lc_rlvr_unsafe_rejected() = lc_rlvr_oracle_accept(1, 1, 1, 1, 1, 1) == 0
+law lc_rlvr_unproven_rejected() = lc_rlvr_oracle_accept(1, 1, 1, 0, 1, 0) == 0
+
+fn lc_rlvr_build_record_jsonl(prompt: str, code: str, proof_count: int, model_id: str) -> str =
+  let safe_prompt = lc_redact_text(prompt) in
+  let safe_code = lc_redact_text(code) in
+  json_write(jv_obj([
+    jv_field("schema", jv_str("lumeclaw-rlvr-v1")),
+    jv_field("model", jv_str(model_id)),
+    jv_field("proof_count", jv_int(proof_count)),
+    jv_field("code_sha256", jv_str(lc_crypto_sha256_hex(safe_code))),
+    jv_field("prompt", jv_str(safe_prompt)),
+    jv_field("code", jv_str(safe_code))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_rlvr_oracle_and_redaction() =
+    let synth = "sk" + "_live_" + "demo11223344556677" in
+    let rec = lc_rlvr_build_record_jsonl("fix key=" + synth, "fn ok() = 1", 4, "codex") in
+    lc_rlvr_default_enabled() == 0 and lc_rlvr_oracle_accept(1, 1, 1, 1, 1, 0) == 1 and lc_rlvr_oracle_accept(0, 1, 1, 1, 1, 0) == 0 and lc_rlvr_oracle_accept(1, 1, 1, 0, 1, 0) == 0 and lc_rlvr_oracle_accept(1, 1, 1, 1, 1, 2) == 0 and json_valid(rec) and str_find(rec, synth, 0) < 0 and str_find(rec, "[redacted]", 0) >= 0

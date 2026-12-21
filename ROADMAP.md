@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`86/86` `.src` files verified + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Zero-Rework Backend Complete (final wave uncommitted). Holding `desktop/` UI & concurrent streaming loops for next Lume release.
+> **Current Phase:** **`90/90` `.src` files verified + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Zero-Rework Backend + Sovereign Edge Extensions Complete (latest 4 modules + docs uncommitted). Holding `desktop/` UI & concurrent streaming loops for next Lume release.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -28,7 +28,8 @@
 - [x] `intelligence/code-intel/archmap_engine.src` (edge normalizer + layer communities + tour JSON).
 - [x] `distribution/{release_signer,fleet_updater,deploy_check}.src` (`SHA256SUMS`, Ed25519 manifest verify, differential `HTTP Range 206` chunk/apply proofs, tri-machine fleet check).
 - [x] `core/lumeclaw_cli.src` -> compiled native **`build/lumeclaw-cli.exe` (`700,928` B / ~684 KB)** and live-tested (`--version`, `--health`, `--discover-clis`, `--init-db`, `--inspect-legacy`).
-- [x] `verification/phase_backend_complete_gate.src` (`14/14` PASS, **`86/86` total `.src`**, `CRLF_COUNT=0`, `0` new unsafe lines).
+- [x] `verification/phase_backend_complete_gate.src` (`14/14` PASS, `86/86` `.src`, `CRLF_COUNT=0`, `0` new unsafe lines; committed `1b932ba`).
+- [x] **Sovereign Edge Extensions (`90/90` `.src`):** `runtime/local-ai/gguf_inspector.src` (GGUF v2/v3 header parser + `QF_LIA` RAM estimator), `intelligence/cognitive-os/rlvr_collector.src` (opt-in RLVR oracle + redacted JSONL), `runtime/router/hardware_fit.src` (live `std/sysinfo` probe + `Local -> Mesh -> Cloud` placement), `runtime/local-ai/dlpack_finetune_spec.src` (zero-copy `std/cpython` `python_dlpack` job validator). All `4/4` PASS (`18s`, `0` unsafe lines).
 
 ---
 

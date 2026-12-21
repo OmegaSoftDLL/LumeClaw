@@ -1,0 +1,49 @@
+## runtime/local-ai/dlpack_finetune_spec.src -- Opt-in LoRA/QLoRA fine-tuning
+## job validator for zero-copy std/cpython (python_dlpack) handoff.
+use std/json
+use core/security/path_guard
+
+fn lc_ft_lora_rank_valid(r: int) -> int
+  requires r >= 0 and r <= 1024
+  ensures result == 0 or (r >= 4 and r <= 128)
+= if r >= 4 and r <= 128 then 1 else 0
+
+fn lc_ft_epochs_valid(e: int) -> int
+  requires e >= 0 and e <= 100
+  ensures result == 0 or (e >= 1 and e <= 20)
+= if e >= 1 and e <= 20 then 1 else 0
+
+law lc_ft_rank_floor() = lc_ft_lora_rank_valid(3) == 0
+law lc_ft_rank_ceil() = lc_ft_lora_rank_valid(129) == 0
+law lc_ft_epochs_zero_invalid() = lc_ft_epochs_valid(0) == 0
+
+fn lc_ft_validate_job(workspace_root: str, rel_dataset: str, base_model: str, lora_r: int, epochs: int, zero_copy_dlpack: int) =
+  if count(base_model) == 0 then {ok: 0, spec_json: "", err: "empty base model"}
+  else if lora_r < 0 or lora_r > 1024 or lc_ft_lora_rank_valid(lora_r) == 0 then
+    {ok: 0, spec_json: "", err: "lora rank must be 4..128"}
+  else if epochs < 0 or epochs > 100 or lc_ft_epochs_valid(epochs) == 0 then
+    {ok: 0, spec_json: "", err: "epochs must be 1..20"}
+  else
+    let pr = lc_path_within_root(workspace_root, rel_dataset) in
+    if pr.ok != 1 then {ok: 0, spec_json: "", err: pr.reason}
+    else
+      {
+        ok: 1,
+        spec_json: json_write(jv_obj([
+          jv_field("base_model", jv_str(base_model)),
+          jv_field("dataset", jv_str(pr.normalized)),
+          jv_field("lora_r", jv_int(lora_r)),
+          jv_field("epochs", jv_int(epochs)),
+          jv_field("zero_copy_dlpack", jv_bool(zero_copy_dlpack == 1))
+        ])),
+        err: ""
+      }
+
+## --- Tests ---
+
+fn test_lc_ft_job_validation() =
+    let ok = lc_ft_validate_job("/repo", "datasets/dataset-rlvr.jsonl", "qwen2.5-coder:7b", 16, 3, 1) in
+    let bad_rank = lc_ft_validate_job("/repo", "datasets/dataset-rlvr.jsonl", "qwen2.5-coder:7b", 2, 3, 1) in
+    let bad_ep = lc_ft_validate_job("/repo", "datasets/dataset-rlvr.jsonl", "qwen2.5-coder:7b", 16, 25, 1) in
+    let bad_path = lc_ft_validate_job("/repo", "../../etc/passwd", "qwen2.5-coder:7b", 16, 3, 1) in
+    ok.ok == 1 and json_valid(ok.spec_json) and bad_rank.ok == 0 and bad_ep.ok == 0 and bad_path.ok == 0

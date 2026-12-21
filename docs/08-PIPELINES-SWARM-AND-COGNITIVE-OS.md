@@ -74,3 +74,4 @@
 | **Ambient Recall DVR** | Opt-in, 100% local, privacy-first frame/OCR history with search & 1-click wipe (default OFF) |
 | **Modular Runtime Packs** | On-demand optional packs (e.g., local Whisper/Piper weights, Ghidra pack, extra fonts) tracked by SHA-256 |
 | **Fleet Auto-Calibration** | Closed-loop health monitor (`healthy` / `degraded` / `recommended`), persisted `lastHealth`, 1-click approve/dismiss proposals |
+| **RLVR Verified Dataset Collector** | Opt-in (default OFF) mathematical oracle powered by `lume verify` (`check` + `test` + `prove` + `certify` + `0` unsafe lines). Redacts prompts/code via `core/security/redactor.src` before emitting SHA-256-stamped `dataset-rlvr.jsonl` records for sovereign local fine-tuning |

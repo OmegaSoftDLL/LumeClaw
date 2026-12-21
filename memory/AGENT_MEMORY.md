@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `ALL_ZERO_REWORK_BACKEND_COMPLETE_86_OF_86_CLI_LIVE`
+> **Phase Marker:** `SOVEREIGN_EDGE_EXTENSIONS_COMPLETE_90_OF_90`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -135,4 +135,12 @@
 - `lume build core/lumeclaw_cli.src -o build/lumeclaw-cli.exe` → **`700,928` B (~684 KB)** native PE64! Live-verified: `--version`, `--health` (SQLite `3.53.4`, schema `178`, `37` tables), `--discover-clis` (`git 2.56.1`, `codex-cli 0.178.0`, `agy 1.6.1`, `kimi 2.4.1`, `grok 1.0.112`, `ollama 0.40.15`), `--init-db`, `--inspect-legacy` (`read_only: true`).
 - `lume audit unsafe`: **0 new unsafe lines**; `CRLF_COUNT=0`; **`TOTAL_SRC=86`**.
 - **Compiler Findings Logged (`memory/LUME_1_2_0_KNOWLEDGE.md`):** `std/sh` + `std/http` `Failed` constructor clash (worked around via `std/hostio` + `os_run_capture_limit`), `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`.
-- **Next Step:** Awaiting Ricardo Bueno's approval to commit this wave locally and wait for Lume UI/threading updates before building `desktop/` & installers.
+- **Committed locally:** `1b932ba` on `main` (`0` remotes).
+
+## 11. Verified Sovereign Edge Extensions (`90/90`, 2026-12-21)
+
+- Docs updated: `docs/07`, `docs/08`, `runtime/local-ai/README.md`, `runtime/router/README.md`, `intelligence/cognitive-os/README.md`.
+- `lume verify --jobs=2` (`4` files): **`4 passed, 0 failed`** (`18s`) — `gguf_inspector.src`, `hardware_fit.src`, `rlvr_collector.src`, `dlpack_finetune_spec.src`.
+- Live `Dell-G3` `std/sysinfo` probe: `{"total_mb":32529,"avail_mb":15385,"logical_cores":12,"perf_cores":12,"eff_cores":0}`.
+- `lume audit unsafe`: **`4/4` zero unsafe lines** in project code; `CRLF_COUNT=0`; **`TOTAL_SRC=90`**.
+- **Next Step:** Awaiting Ricardo's approval to commit the 4 modules + 5 updated docs locally.

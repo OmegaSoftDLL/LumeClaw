@@ -68,3 +68,17 @@ Connects four subsystems into a self-improving loop (persisted `lastHealth` + 1-
 2. **Eval Lab** scores candidate configurations against declarative assertion suites (`contains`, `not_contains`, `regex`, `json_valid`, `max_latency_ms`).
 3. **Darwin Gödel Engine** proposes prompt/agent/skill mutations (`yagni-ponytail`, `strict-verification`, `tool-efficiency`, `reasoning-depth`) with baseline delta scoring and 1-click rollback.
 4. **Auto-Router** promotes evidence-backed target weights only after explicit user approval or configured policy.
+
+---
+
+## 6. Sovereign Edge Extensions (`runtime/local-ai/`, `runtime/router/`)
+
+1. **Pure-Lume GGUF Binary Inspector + Optional Chameleon GPU Bridge (`gguf_inspector.src`):**
+   - Parses GGUF `v2`/`v3` 24-byte binary headers (`"GGUF"` magic, LE `u32` version, LE `u64` tensor & KV counts) in 100% pure Lume without external tools or Ollama.
+   - Estimates required runtime RAM with `QF_LIA` lower-bound proof (`estimated_mb >= file_size_mb`, adding KV-cache and runtime overhead) before activation.
+   - Optional future GPU bridge loads user-installed `llama.dll` / `onnxruntime.dll` (CUDA/Vulkan/DirectML) directly via `lchameleon`.
+2. **Hardware-Aware Auto-Router (`hardware_fit.src`):**
+   - Reads live host RAM & P/E CPU cores via **`use std/sysinfo`** (`mem_info()`, `cpu_cores()`).
+   - Routes model execution with proven OS headroom reservation: **`PlaceLocal`** (`$0`) → **`PlaceTailscaleMesh`** (when `allowRemoteTools` is ON and a trusted peer fits, sealed with Ed25519 flight receipt) → **`PlaceCloudFallback`** (gated by Budget Guard).
+3. **Opt-In Zero-Copy Local Fine-Tuning Bridge (`dlpack_finetune_spec.src`):**
+   - Zero Python required for normal LUMECLAW operation. When a user explicitly enables local LoRA/QLoRA training against a curated RLVR dataset, validates dataset path isolation (`path_guard`), LoRA rank (`4..128`), and epoch bounds (`1..20`) for zero-copy **`std/cpython` (`python_dlpack`)** handoff.

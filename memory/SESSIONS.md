@@ -60,3 +60,10 @@
     - Fixed `scope` reserved word (`[P0002]`), exact squared-norm cosine scaling in `embeddings.src`, and documented/worked around Lume `1.2.0` `std/sh` + `std/http` `Failed` constructor clash (via `std/hostio` + `os_run_capture_limit`).
     - Compiled & live-tested native **`build/lumeclaw-cli.exe` (`700,928` B)** against real `winsqlite3.dll` `3.53.4` and installed CLIs (`git`, `codex`, `agy`, `kimi`, `grok`, `ollama`).
     - **Status:** **`86/86` `.src` files** verified, `CRLF_COUNT=0`, `0` new unsafe lines; final backend wave uncommitted pending approval.
+13. **Backend Wave Committed (`1b932ba`) & Sovereign Edge Extensions Documented + Verified (`90/90`!):**
+    - Ricardo Bueno approved committing (`"commit tudo"`) and adding all 4 Sovereign Edge extensions (`"coloque na documentação e implemente tudo"`).
+    - Committed `1b932ba` (`19 files changed, 976 insertions(+), 8 deletions(-)`).
+    - Documented GGUF/Chameleon GPU, Hardware-Aware Auto-Router (`std/sysinfo`), RLVR verified dataset loop, and zero-copy `std/cpython` (`python_dlpack`) fine-tuning across `docs/07`, `docs/08`, and subsystem READMEs.
+    - Built & verified `runtime/local-ai/{gguf_inspector,dlpack_finetune_spec}.src`, `intelligence/cognitive-os/rlvr_collector.src`, and `runtime/router/hardware_fit.src`: **`4/4` PASS (`18s`)**, `0` unsafe lines in project code, `CRLF_COUNT=0`, **`TOTAL_SRC=90`**.
+    - Live `Dell-G3` `std/sysinfo` probe: `32,529 MB` total / `15,385 MB` free / `12` logical P-cores.
+    - **Status:** **`90/90` `.src` files** verified; latest 4 modules + docs uncommitted pending approval.

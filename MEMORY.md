@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `ALL_ZERO_REWORK_BACKEND_COMPLETE_86_OF_86_CLI_LIVE`
+> **Phase Marker:** `SOVEREIGN_EDGE_EXTENSIONS_COMPLETE_90_OF_90`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **100% Zero-Rework Backend Complete & Verified — `86/86` `.src` files + live native `build/lumeclaw-cli.exe` (`700,928` B / ~684 KB)!** Covers SQLite CRUD repos, PT-BR FTS, live CLI/HTTP drivers, Local Sovereign AI (`lume-local-hash-v1` embeddings, hybrid reranker, SHA-256 model gate), live SQLite-backed framed MCP server, Archmap engine, read-only legacy migrator, Ed25519 release signer, differential `HTTP Range 206` fleet updater, and tri-machine deploy check. Only UI/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, concurrent multi-stream live loops, WASM Web Companion & installers) remain awaiting the Lume dev's next drop.
+4. **Current Phase:** **90/90 `.src` Files Verified + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Includes all zero-rework backend modules plus 4 Sovereign Edge Extensions (`gguf_inspector.src`, `rlvr_collector.src`, `hardware_fit.src` w/ live `std/sysinfo` probe, and `dlpack_finetune_spec.src`). Only UI/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, concurrent multi-stream live loops, WASM Web Companion & installers) remain awaiting the Lume dev's next drop.
 
 ---
 
@@ -112,9 +112,15 @@
   - **Native executable built & live-tested:** `lume build core/lumeclaw_cli.src -o build/lumeclaw-cli.exe` → **`700,928` B (~684 KB)** PE64 (zero Electron/Node/Python/bundled DLL!). Verified `--version`, `--health` (`sqlite_version: "3.53.4"`, `schema_version: 178`, `table_count: 37`), `--discover-clis` (`git 2.56.1`, `codex-cli 0.178.0`, `agy 1.6.1`, `kimi 2.4.1`, `grok 1.0.112`, `ollama 0.40.15`), `--init-db`, and `--inspect-legacy` (`read_only: true`).
   - `lume audit unsafe`: **0 new unsafe lines** across all 13 modules; `CRLF_COUNT=0`; **`TOTAL_SRC=86`** (`86/86` verified!).
 
+  - Committed locally on `main` as **`1b932ba`** (`19 files changed, 976 insertions(+), 8 deletions(-)`, `0` remotes).
+- **Sovereign Edge Extensions Documented & Verified (2026-12-21, Lume `1.2.0`, delivery `36922f4e`):**
+  - Updated `docs/07`, `docs/08`, and subsystem READMEs (`local-ai`, `router`, `cognitive-os`).
+  - Implemented `runtime/local-ai/{gguf_inspector,dlpack_finetune_spec}.src`, `intelligence/cognitive-os/rlvr_collector.src` (opt-in default OFF + redacted JSONL), and `runtime/router/hardware_fit.src` (live `std/sysinfo` probe on `Dell-G3`: `total_mb: 32529`, `avail_mb: 15385`, `logical_cores: 12`).
+  - `lume verify --jobs=2` (`4` files): **`4 passed, 0 failed`** (`18s`), `lume audit unsafe`: **`4/4` zero unsafe lines** in project code, `CRLF_COUNT=0`, **`TOTAL_SRC=90`**.
+
 ---
 
-## 5. Resume Protocol (86/86 Backend Complete — Uncommitted Final Wave)
+## 5. Resume Protocol (90/90 Complete — Uncommitted Sovereign Edge Batch)
 
 1. Commit this zero-rework backend wave locally when authorized (`build/` is already gitignored).
 2. Send the documented Lume `1.2.0` findings (`std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`) to the Lume dev.

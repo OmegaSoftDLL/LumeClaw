@@ -17,6 +17,7 @@ Implements all v6.0 and v7.1 autonomous cognitive superpowers: Autopilot, Event 
 - `ambient_recall.src` — Opt-in (default OFF) 100% local screen/OCR recall DVR with search & wipe
 - `auto_calibration.src` — Closed-loop health monitor (`lastHealth` persisted), 1-click approve/dismiss proposals
 - `modular_packs.src` — Optional SHA-256 verified runtime pack registry
+- `rlvr_collector.src` — Opt-in (default OFF) RLVR mathematical oracle (`check`/`test`/`prove`/`certify`/`0` unsafe) + redacted `dataset-rlvr.jsonl` emitter
 
 ## Lume Contracts & OS-Bridge Boundaries
 - War Room DAG topological sort proves acyclicity before execution.

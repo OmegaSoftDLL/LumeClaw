@@ -16,6 +16,7 @@ Selects optimal provider/model targets per request using 5 strategies, performs 
 - `budget_guard.src` — Daily/monthly caps with `warn`, `downgrade-free`, and hard `block` actions
 - `router.src` — 5 strategies (`smart-balanced`, `cost-first`, `quality-first`, `speed-local-first`, `manual`), explicit override handling, ordered transient failover, live simulator
 - `arena.src` — `2x–4x` parallel streaming coordinator, latency/token/cost metrics, winner voting, abort, Continue in Chat
+- `hardware_fit.src` — Live `std/sysinfo` RAM/CPU probe & `QF_LIA`-proven placement (`Local` -> `TailscaleMesh` -> `CloudFallback`)
 
 ## Lume Contracts & OS-Bridge Boundaries
 - All spend math uses `decimal.src` (`money[USD]`) — **zero IEEE-754 floats**.
