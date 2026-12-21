@@ -1,0 +1,81 @@
+## core/auth/odsi_suite_license.src -- ODSI Suite 2-in-1 omg1 license rules
+## (7d offline, clock anti-rollback, 4 plans) & staged busy-safe auto-update.
+use std/json
+use core/crypto/ct_primitives
+
+fn lc_olic_offline_grace_sec() -> int = 604800
+fn lc_olic_refresh_sec() -> int = 86400
+fn lc_olic_trial_days() -> int = 14
+
+fn lc_olic_clock_valid(now_sec: int, last_seen_sec: int, max_skew_sec: int) -> int
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires last_seen_sec >= 0 and last_seen_sec <= 4102444800
+  requires max_skew_sec >= 0 and max_skew_sec <= 86400
+  ensures result == 0 or now_sec + max_skew_sec >= last_seen_sec
+=
+  if now_sec + max_skew_sec >= last_seen_sec then 1
+  else 0
+
+fn lc_olic_offline_valid(now_sec: int, token_exp_sec: int, clock_ok: int, fp_ok: int, sig_ok: int) -> int
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires token_exp_sec >= 0 and token_exp_sec <= 4102444800
+  requires clock_ok == 0 or clock_ok == 1
+  requires fp_ok == 0 or fp_ok == 1
+  requires sig_ok == 0 or sig_ok == 1
+  ensures result == 0 or (clock_ok == 1 and fp_ok == 1 and sig_ok == 1 and now_sec < token_exp_sec)
+=
+  if clock_ok == 1 and fp_ok == 1 and sig_ok == 1 and now_sec < token_exp_sec then 1
+  else 0
+
+fn lc_olic_can_restart_update(active_sessions: int, active_pipelines: int, force_user_ok: int) -> int
+  requires active_sessions >= 0 and active_sessions <= 1000
+  requires active_pipelines >= 0 and active_pipelines <= 1000
+  requires force_user_ok == 0 or force_user_ok == 1
+  ensures result == 0 or ((active_sessions == 0 and active_pipelines == 0) or force_user_ok == 1)
+=
+  if (active_sessions == 0 and active_pipelines == 0) or force_user_ok == 1 then 1
+  else 0
+
+fn lc_olic_rollout_eligible(bucket_0_99: int, staging_pct: int) -> int
+  requires bucket_0_99 >= 0 and bucket_0_99 <= 99
+  requires staging_pct >= 0 and staging_pct <= 100
+  ensures result == 0 or bucket_0_99 < staging_pct
+=
+  if bucket_0_99 < staging_pct then 1
+  else 0
+
+law lc_olic_clock_rollback_rejected() = lc_olic_clock_valid(1000, 5000, 300) == 0
+law lc_olic_expired_offline_rejected() = lc_olic_offline_valid(700000, 604800, 1, 1, 1) == 0
+law lc_olic_never_restarts_busy_pipeline() = lc_olic_can_restart_update(0, 1, 0) == 0
+law lc_olic_rollout_10pct_bounds() = lc_olic_rollout_eligible(10, 10) == 0
+
+fn lc_olic_plan_allows_odsi_models(plan: str) -> int = if plan == "empresa" then 1 else 0
+
+fn lc_olic_plan_max_seats(plan: str) -> int =
+    if plan == "teste" then
+        2
+    else if plan == "pro" then
+        2
+    else if plan == "equipe" then
+        6
+    else if plan == "empresa" then
+        100
+    else
+        0
+
+fn lc_olic_fingerprint_hex(machine_id: str) -> str = lc_crypto_sha256_hex("odsi.lumeclaw.fingerprint.v1" + chr(0) + machine_id)
+
+fn lc_olic_update_feed_json(channel: str, version: str, min_version: str, staging_pct: int) -> str =
+  json_write(jv_obj([
+    jv_field("provider", jv_str("generic")),
+    jv_field("url", jv_str("https://omegacli.com.br/downloads/lumeclaw/" + channel)),
+    jv_field("version", jv_str(version)),
+    jv_field("min_version", jv_str(min_version)),
+    jv_field("staging_pct", jv_int(staging_pct))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_olic_clock_plans_and_staged_update() =
+    let fp = lc_olic_fingerprint_hex("dell-g3-guid") in
+    lc_olic_offline_grace_sec() == 604800 and lc_olic_refresh_sec() == 86400 and lc_olic_trial_days() == 14 and lc_olic_clock_valid(5000, 5000, 300) == 1 and lc_olic_clock_valid(4800, 5000, 300) == 1 and lc_olic_clock_valid(4000, 5000, 300) == 0 and lc_olic_offline_valid(100, 604800, 1, 1, 1) == 1 and lc_olic_offline_valid(100, 604800, 0, 1, 1) == 0 and lc_olic_can_restart_update(0, 0, 0) == 1 and lc_olic_can_restart_update(1, 0, 0) == 0 and lc_olic_can_restart_update(1, 1, 1) == 1 and lc_olic_rollout_eligible(9, 10) == 1 and lc_olic_rollout_eligible(10, 10) == 0 and lc_olic_plan_allows_odsi_models("empresa") == 1 and lc_olic_plan_allows_odsi_models("pro") == 0 and lc_olic_plan_max_seats("equipe") == 6 and count(fp) == 64 and json_valid(lc_olic_update_feed_json("latest", "0.2.0", "0.1.0", 10))

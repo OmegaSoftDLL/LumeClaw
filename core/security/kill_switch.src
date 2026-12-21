@@ -1,0 +1,49 @@
+## core/security/kill_switch.src -- Persistent Global Kill Switch, bypass-OFF
+## default policy, and admin-ID allowlist for all channels (incl. Signal).
+use std/json
+use core/crypto/ct_primitives
+
+fn lc_ks_default_bypass_enabled() -> int = 0
+
+fn lc_ks_runtime_allowed(kill_engaged: int) -> int
+  requires kill_engaged == 0 or kill_engaged == 1
+  ensures result == 0 or kill_engaged == 0
+=
+  if kill_engaged == 0 then 1
+  else 0
+
+fn lc_ks_channel_msg_allowed(kill_engaged: int, sender_is_admin: int) -> int
+  requires kill_engaged == 0 or kill_engaged == 1
+  requires sender_is_admin == 0 or sender_is_admin == 1
+  ensures result == 0 or (kill_engaged == 0 and sender_is_admin == 1)
+=
+  if kill_engaged == 0 and sender_is_admin == 1 then 1
+  else 0
+
+law lc_ks_engaged_halts_all() = lc_ks_runtime_allowed(1) == 0
+law lc_ks_non_admin_channel_blocked() = lc_ks_channel_msg_allowed(0, 0) == 0
+law lc_ks_admin_live_allowed() = lc_ks_channel_msg_allowed(0, 1) == 1
+
+fn lc_ks_channel_supported(ch: str) -> int =
+    if ch == "telegram" or ch == "discord" or ch == "whatsapp" or ch == "slack" or ch == "signal" then
+        1
+    else
+        0
+
+fn lc_ks_admin_id_match(expected_admin: str, sender_id: str) -> int =
+    if count(expected_admin) == 0 then
+        0
+    else
+        lc_crypto_ct_eq(expected_admin, sender_id)
+
+fn lc_ks_state_json(engaged: int, reason: str, stopped_count: int) -> str =
+  json_write(jv_obj([
+    jv_field("engaged", jv_bool(engaged == 1)),
+    jv_field("bypass_default", jv_bool(lc_ks_default_bypass_enabled() == 1)),
+    jv_field("reason", jv_str(reason)),
+    jv_field("stopped_count", jv_int(stopped_count))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ks_global_halt_and_channel_allowlist() = lc_ks_default_bypass_enabled() == 0 and lc_ks_runtime_allowed(0) == 1 and lc_ks_runtime_allowed(1) == 0 and lc_ks_channel_msg_allowed(0, 1) == 1 and lc_ks_channel_msg_allowed(1, 1) == 0 and lc_ks_channel_msg_allowed(0, 0) == 0 and lc_ks_channel_supported("telegram") == 1 and lc_ks_channel_supported("signal") == 1 and lc_ks_channel_supported("unknown") == 0 and lc_ks_admin_id_match("123456789", "123456789") == 1 and lc_ks_admin_id_match("123456789", "999999999") == 0 and lc_ks_admin_id_match("", "") == 0 and json_valid(lc_ks_state_json(1, "user panic", 4))

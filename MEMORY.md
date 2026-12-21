@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `OMEGACLAW_V7_1_0_FULL_BACKEND_PARITY_117_OF_117`
+> **Phase Marker:** `ODSI_SUITE_2IN1_WAVE_COMPLETE_126_OF_126`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **117/117 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Full 1:1 backend parity with OmegaClaw `v7.1.0` achieved (uncommitted wave) on top of Frontier Architecture (`35532ab`). Only UI/OS/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, `lumeclaw daemon` 24/7, live LSP/MCP/SSE/WebSocket/WASM loops, Flamegraph UI, UIA-first Computer Use, Screenpipe memory w/ Panic Wipe, installers & tri-machine deploy) remain awaiting the next Lume release.
+4. **Current Phase:** **126/126 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Full OmegaClaw `v7.1.0` backend parity (`f2f38c2`) + Frontier Architecture (`35532ab`) + ODSI Suite 2-in-1 & Ecosystem Wave (`ADR-008`, uncommitted). Only UI/OS/live-wire layers remain awaiting Lume **`2026.51.26`+**.
 
 ---
 
@@ -132,10 +132,16 @@
   - Transplanted all **18 built-in skills** read-only into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, `10` Python/JS/TS scripts skipped).
   - `lume verify --jobs=2`: **`17 passed (0 from the cache), 0 failed`** (`61s`, first try!), `phase_parity_complete_gate.src` exit `0` (`"total_verified_files":117,"seed_agents":107,"catalog_items":16,"builtin_skills":18,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`14/17` clean even transitively; `3/17` only `lcrypto_tls.src: 4`), **`PROJ_SRC=117`**.
 
+  - Committed locally on `main` as **`f2f38c2`** (`63 files changed, 7707 insertions(+), 12 deletions(-)`, `0` remotes) + Lume dev items 424/425 update **`8d75d95`**.
+- **ODSI Suite 2-in-1 & Ecosystem Extensions Wave (`126/126` `.src`, 2026-12-21):**
+  - Added **ADR-008** (`memory/DECISIONS.md`) and updated `docs/04`, `05`, `07`, `08` capturing 12 capabilities from `55 - OMEGACLAW` (`PLANO.md`, `PLANO-DETALHADO.md`, `openclaw-custom`, `openclaw-workspace`, `openclaw` MIT — read-only, zero secrets copied, `bridge.py` excluded).
+  - Implemented & verified 8 engines + gate: `runtime/providers/omega_cli_runtime.src`, `core/auth/odsi_suite_license.src`, `mcp-servers/odsi_personal_mcps.src`, `protocols/mcp/mcp_2026_spec.src`, `core/security/kill_switch.src`, `intelligence/memory/heartbeat_and_import.src`, `orchestration/kanban/ticket_pr_bridge.src`, `core/telemetry/doctor_and_decisions.src`, `verification/phase_odsi_suite_gate.src`.
+  - `lume verify --jobs=2`: **`9 passed (0 from the cache), 0 failed`** (`38s`, first try!), `phase_odsi_suite_gate.src` exit `0` (`"total_verified_files":126,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`5/9` clean even transitively; `4/9` only `lcrypto_tls.src: 4`), **`PROJ_SRC=126`**.
+
 ---
 
-## 5. Resume Protocol (117/117 Complete — Uncommitted Parity-Closure Wave)
+## 5. Resume Protocol (126/126 Complete — Uncommitted ODSI Suite Wave)
 
-1. Commit this OmegaClaw `v7.1.0` parity-closure wave + `skills/` locally when Ricardo authorizes (`build/` is already gitignored).
-2. Wait for the Lume dev's next release (bugs already reported: `std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`, `runtime_checked` -> `'alone'` verify driver crash, `std/observe` Linux-only `sys_call(228)`).
-3. Once the next Lume UI/threading delivery lands, run `lume verify --jobs=2` across all `117` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`** (incl. 32 screens, Flamegraph UI, UIA-first Computer Use, opt-in Screen/Audio memory w/ Panic Wipe), `lumeclaw daemon` 24/7, live LSP/MCP/SSE/WebSocket/WASM loops, installers, and tri-machine verification.
+1. Commit this ODSI Suite 2-in-1 wave locally when Ricardo authorizes (`build/` is already gitignored).
+2. Wait for Lume **`2026.51.26`** (items `424`/`425` tracked; `std/observe` already confirmed working on Windows!).
+3. Once **`2026.51.26`** lands, run `lume verify --jobs=2` across all `126` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`**, `lumeclaw daemon` 24/7, live LSP/MCP/Signal/mDNS/n8n/Omega CLI/SSE/WebSocket/WASM loops, installers, and tri-machine verification.

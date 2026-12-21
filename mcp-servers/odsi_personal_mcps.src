@@ -1,0 +1,67 @@
+## mcp-servers/odsi_personal_mcps.src -- Safety guards & registry for ODSI
+## personal MCP servers ported from openclaw-custom (zero .env, Vault-only).
+use std/json
+
+fn lc_odsi_coinbase_order_allowed(
+  vault_trade_flag: int,
+  human_approved: int,
+  order_cents: int,
+  max_order_cents: int
+) -> int
+  requires vault_trade_flag == 0 or vault_trade_flag == 1
+  requires human_approved == 0 or human_approved == 1
+  requires order_cents >= 0 and order_cents <= 1000000000
+  requires max_order_cents >= 0 and max_order_cents <= 1000000000
+  ensures result == 0 or (vault_trade_flag == 1 and human_approved == 1 and order_cents >= 1 and order_cents <= max_order_cents)
+=
+  if vault_trade_flag == 1 and human_approved == 1 and order_cents >= 1 and order_cents <= max_order_cents then 1
+  else 0
+
+fn lc_odsi_hass_write_allowed(is_write: int, human_approved: int) -> int
+  requires is_write == 0 or is_write == 1
+  requires human_approved == 0 or human_approved == 1
+  ensures result == 0 or (is_write == 0 or human_approved == 1)
+=
+  if is_write == 0 or human_approved == 1 then 1
+  else 0
+
+fn lc_odsi_thermal_alert(temp_c: int, warn_c: int) -> int
+  requires temp_c >= 0 and temp_c <= 150
+  requires warn_c >= 40 and warn_c <= 120
+  ensures result == 0 or temp_c >= warn_c
+=
+  if temp_c >= warn_c then 1
+  else 0
+
+law lc_odsi_coinbase_readonly_default() = lc_odsi_coinbase_order_allowed(0, 1, 1000, 50000) == 0
+law lc_odsi_coinbase_over_cap_blocked() = lc_odsi_coinbase_order_allowed(1, 1, 60000, 50000) == 0
+law lc_odsi_hass_write_needs_approval() = lc_odsi_hass_write_allowed(1, 0) == 0
+law lc_odsi_thermal_85c_alerts() = lc_odsi_thermal_alert(85, 85) == 1
+
+fn lc_odsi_bitcoin_is_readonly() -> int = 1
+
+fn lc_odsi_monitor_cmd_allowed(cmd_id: str) -> int =
+    if cmd_id == "cpu_ram" or cmd_id == "thermal" or cmd_id == "disk" or cmd_id == "services" or cmd_id == "btc_sync" then
+        1
+    else
+        0
+
+fn lc_odsi_mcp_catalog_count() -> int = 7
+
+fn lc_odsi_mcp_catalog_json() -> str =
+  json_write(jv_obj([
+    jv_field("count", jv_int(lc_odsi_mcp_catalog_count())),
+    jv_field("servers", jv_arr([
+      jv_str("lumeclaw-home-assistant"),
+      jv_str("lumeclaw-coinbase"),
+      jv_str("lumeclaw-finance"),
+      jv_str("lumeclaw-bitcoin"),
+      jv_str("lumeclaw-monitor"),
+      jv_str("lumeclaw-brave"),
+      jv_str("lumeclaw-n8n")
+    ]))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_odsi_personal_mcps_guards() = lc_odsi_coinbase_order_allowed(1, 1, 2500, 5000) == 1 and lc_odsi_coinbase_order_allowed(1, 0, 2500, 5000) == 0 and lc_odsi_coinbase_order_allowed(0, 1, 2500, 5000) == 0 and lc_odsi_coinbase_order_allowed(1, 1, 0, 5000) == 0 and lc_odsi_hass_write_allowed(0, 0) == 1 and lc_odsi_hass_write_allowed(1, 0) == 0 and lc_odsi_hass_write_allowed(1, 1) == 1 and lc_odsi_thermal_alert(70, 85) == 0 and lc_odsi_thermal_alert(90, 85) == 1 and lc_odsi_bitcoin_is_readonly() == 1 and lc_odsi_monitor_cmd_allowed("btc_sync") == 1 and lc_odsi_monitor_cmd_allowed("arbitrary_shell") == 0 and lc_odsi_mcp_catalog_count() == 7 and json_valid(lc_odsi_mcp_catalog_json())

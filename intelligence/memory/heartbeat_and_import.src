@@ -1,0 +1,57 @@
+## intelligence/memory/heartbeat_and_import.src -- Autonomous HEARTBEAT.md
+## scheduler guards & secret-safe openclaw-workspace markdown importer.
+use std/json
+use std/text
+use core/security/path_guard
+use core/security/redactor
+
+fn lc_hb_should_tick(enabled: int, now_sec: int, last_tick_sec: int, interval_sec: int) -> int
+  requires enabled == 0 or enabled == 1
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires last_tick_sec >= 0 and last_tick_sec <= 4102444800
+  requires interval_sec >= 60 and interval_sec <= 864000
+  ensures result == 0 or (enabled == 1 and now_sec >= last_tick_sec + interval_sec)
+=
+  if enabled == 1 and now_sec >= last_tick_sec + interval_sec then 1
+  else 0
+
+fn lc_hb_notify_user(findings_count: int, quiet_mode: int) -> int
+  requires findings_count >= 0 and findings_count <= 10000
+  requires quiet_mode == 0 or quiet_mode == 1
+  ensures result == 0 or (findings_count > 0 and quiet_mode == 0)
+=
+  if findings_count > 0 and quiet_mode == 0 then 1
+  else 0
+
+law lc_hb_zero_findings_silent() = lc_hb_notify_user(0, 0) == 0
+law lc_hb_interval_enforced() = lc_hb_should_tick(1, 500, 300, 300) == 0
+law lc_hb_quiet_mode_suppresses() = lc_hb_notify_user(5, 1) == 0
+
+fn lc_hb_workspace_file_importable(rel_path: str) -> int =
+    let chk = lc_path_check_relative(rel_path) in
+    if chk.ok != 1 then
+        0
+    else
+        let n = chk.normalized in
+        if str_find(n, ".env", 0) >= 0 or str_find(n, "auth", 0) >= 0 or str_find(n, ".py", 0) >= 0 then
+            0
+        else if n == "USER.md" or n == "DIRETRIZES_EVOLUCAO.md" or n == "DIRETRIZES_FINANCEIRAS.md" or n == "memoria_evolutiva.md" or n == "HEARTBEAT.md" or n == "SOUL.md" then
+            1
+        else if count(n) > 10 and slice(n, 0, 7) == "memory/" and slice(n, count(n) - 3, count(n)) == ".md" then
+            1
+        else
+            0
+
+fn lc_hb_import_record_json(rel_path: str, theme: str, content: str) -> str =
+  json_write(jv_obj([
+    jv_field("source", jv_str(rel_path)),
+    jv_field("theme", jv_str(theme)),
+    jv_field("content", jv_str(lc_redact_text(content)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_hb_ticks_and_safe_workspace_import() =
+    let synth = "sk" + "_live_" + "hb11223344556677" in
+    let rec = lc_hb_import_record_json("USER.md", "profile", "demo key=" + synth) in
+    lc_hb_should_tick(1, 600, 300, 300) == 1 and lc_hb_should_tick(1, 599, 300, 300) == 0 and lc_hb_should_tick(0, 9999, 0, 300) == 0 and lc_hb_notify_user(2, 0) == 1 and lc_hb_notify_user(0, 0) == 0 and lc_hb_notify_user(2, 1) == 0 and lc_hb_workspace_file_importable("USER.md") == 1 and lc_hb_workspace_file_importable("HEARTBEAT.md") == 1 and lc_hb_workspace_file_importable("memory/ricardo_goals.md") == 1 and lc_hb_workspace_file_importable("generate_auth_url.py") == 0 and lc_hb_workspace_file_importable("../../.env") == 0 and json_valid(rec) and str_find(rec, synth, 0) < 0 and str_find(rec, "[redacted]", 0) >= 0

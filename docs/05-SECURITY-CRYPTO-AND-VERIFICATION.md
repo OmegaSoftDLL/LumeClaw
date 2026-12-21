@@ -49,6 +49,8 @@ All cryptographic routines reuse Lume's verified `lcrypto_tls.src` and `lx509.sr
 | **Proof-Carrying Patches (`verification/patch_certifier.src`)** | Emits Ed25519 `"Verified Patch"` certificates bound to diff SHA-256 only when LSP errors, failed tests, failed proofs, and detected secrets are all `0` and diff size is within policy bounds. |
 | **Directory Trust & Risk Markers (`core/security/directory_trust.src`)** | Flags workspace risk markers (`.claude`, `.omegaclaw`, `.lumeclaw`, `.mcp.json`, `mcp.json`, `AGENTS.md`, `CLAUDE.md`, `LUMECLAW.md`, `.cursorrules`) and traversal paths before trusting a directory (`QF_LIA` gate requiring explicit trust). |
 | **Dual-Model Adversarial Guard (`core/security/adversarial_guard.src`)** | Evaluates independent secondary-model risk verdicts (`allow`/`warn`/`deny`) with configurable auto-deny threshold (default `>= 85%` critical confidence, `QF_LIA` proven). |
+| **Global Kill Switch & Channel Allowlist (`core/security/kill_switch.src`)** | Persistent halt across all runtimes/pipelines/triggers, bypass **OFF** by default, and constant-time admin-ID filtering for Telegram, Discord, WhatsApp, Slack, and Signal. |
+| **ODSI `omg1` Suite Licensing & Staged Auto-Update (`core/auth/odsi_suite_license.src`)** | 7-day offline grace, anti-rollback clock check, 4 plans (`teste`, `pro`, `equipe`, `empresa`), staged rollout buckets (`stagingPercentage`), `minVersion`, and busy-no-restart guard. |
 
 ---
 

@@ -1,0 +1,63 @@
+## protocols/mcp/mcp_2026_spec.src -- MCP 2026-07-28 stateless discovery,
+## multi-turn elicitation bounds, async tasks/get, & cache-control headers.
+use std/json
+
+fn lc_m26_protocol_version() -> str = "2026-07-28"
+
+fn lc_m26_cache_ttl_clamp(sec: int) -> int
+  requires sec >= 0 and sec <= 1000000
+  ensures result >= 0 and result <= 86400
+=
+  if sec > 86400 then 86400
+  else sec
+
+fn lc_m26_elicitation_round_ok(round_idx: int, max_rounds: int) -> int
+  requires round_idx >= 0 and round_idx <= 100
+  requires max_rounds >= 1 and max_rounds <= 100
+  ensures result == 0 or (round_idx >= 1 and round_idx <= max_rounds)
+=
+  if round_idx >= 1 and round_idx <= max_rounds then 1
+  else 0
+
+law lc_m26_elicitation_zero_invalid() = lc_m26_elicitation_round_ok(0, 5) == 0
+law lc_m26_elicitation_over_cap_invalid() = lc_m26_elicitation_round_ok(6, 5) == 0
+law lc_m26_cache_ttl_ceil() = lc_m26_cache_ttl_clamp(999999) == 86400
+
+fn lc_m26_discover_request_json(req_id: int) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(req_id)),
+    jv_field("method", jv_str("server/discover")),
+    jv_field("params", jv_obj([jv_field("protocolVersion", jv_str(lc_m26_protocol_version()))]))
+  ]))
+
+fn lc_m26_tasks_get_json(req_id: int, task_id: str) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(req_id)),
+    jv_field("method", jv_str("tasks/get")),
+    jv_field("params", jv_obj([jv_field("taskId", jv_str(task_id))]))
+  ]))
+
+fn lc_m26_elicitation_json(req_id: int, prompt: str, round_idx: int) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(req_id)),
+    jv_field("method", jv_str("elicitation/create")),
+    jv_field("params", jv_obj([
+      jv_field("message", jv_str(prompt)),
+      jv_field("round", jv_int(round_idx))
+    ]))
+  ]))
+
+fn lc_m26_cache_control_header(ttl_sec: int) -> str =
+    let s = if ttl_sec < 0 then 0 else if ttl_sec > 1000000 then 1000000 else ttl_sec in
+    "public, max-age=" + str(lc_m26_cache_ttl_clamp(s))
+
+## --- Tests ---
+
+fn test_lc_m26_discover_tasks_and_elicitation() =
+    let disc = lc_m26_discover_request_json(1) in
+    let tg = lc_m26_tasks_get_json(2, "task-pipe-1") in
+    let el = lc_m26_elicitation_json(3, "Confirm deploy?", 1) in
+    lc_m26_protocol_version() == "2026-07-28" and lc_m26_cache_control_header(300) == "public, max-age=300" and lc_m26_cache_control_header(999999) == "public, max-age=86400" and lc_m26_elicitation_round_ok(1, 5) == 1 and lc_m26_elicitation_round_ok(0, 5) == 0 and lc_m26_elicitation_round_ok(6, 5) == 0 and json_valid(disc) and json_valid(tg) and json_valid(el)

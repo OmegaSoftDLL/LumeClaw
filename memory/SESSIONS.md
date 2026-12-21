@@ -78,4 +78,9 @@
     - Recorded Golden Rule (always draft a ready-to-send `pt-BR` bug report for the Lume dev on any compiler/stdlib/verifier bug) and Ricardo forwarded the 2 new Lume `1.2.0` findings (`'alone'` verify crash & `std/observe` Linux `sys_call(228)`).
     - Audited read-only OmegaClaw `v7.1.0` and implemented all 16 missing backend engines + `verification/phase_parity_complete_gate.src` (`17/17` `lume verify --jobs=2` PASS in `61s` on the very first run, `0` unsafe lines in project code).
     - Transplanted all **18 built-in skills** into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, `10` scripts skipped) + updated `docs/01`, `04`, `05`, `07`, `08`, `agents/README.md`, `ROADMAP.md`, `MEMORY.md`, `AGENT_MEMORY.md`.
-    - **Status:** **`117/117` project `.src` files** verified + `18` skills; uncommitted pending Ricardo's approval.
+    - **Status:** **`117/117` project `.src` files** verified + `18` skills; committed locally on `main` as **`f2f38c2`** (`63 files, +7707/-12`), followed by **`8d75d95`** (Lume dev items `424`/`425` + live Windows `std/observe` verification PASS).
+16. **55 - OMEGACLAW Full Analysis & ODSI Suite 2-in-1 Wave (`126/126` `.src`!):**
+    - Audited `55 - OMEGACLAW` read-only (`omegaclaw-app/` v5.0.0 superseded by v7.1.0; harvested 12 capabilities from `PLANO.md`, `PLANO-DETALHADO.md`, `openclaw-custom`, `openclaw-workspace`, `openclaw` MIT — zero secrets copied, `bridge.py` excluded).
+    - Added **ADR-008** (`memory/DECISIONS.md`) and updated `docs/04`, `05`, `07`, `08`, `ROADMAP.md`, `MEMORY.md`, `AGENT_MEMORY.md`.
+    - Implemented & verified 8 pure-Lume engines + `verification/phase_odsi_suite_gate.src`: **`9/9` `lume verify --jobs=2` PASS in `38s` (first try!)**, `0` unsafe lines in project code (`5/9` clean even transitively), **`PROJ_SRC=126`**.
+    - **Status:** **`126/126` project `.src` files** verified; uncommitted pending Ricardo's approval.

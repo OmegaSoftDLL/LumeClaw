@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`117/117` project `.src` files verified + `18` built-in skills + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Full OmegaClaw `v7.1.0` Backend Parity Achieved + Frontier Architecture (`35532ab`). Holding `desktop/` UI, `lumeclaw daemon` live loop, live LSP/MCP stdio loops, Flamegraph UI, UIA-first Computer Use, Screenpipe memory, and installers for next Lume release.
+> **Current Phase:** **`126/126` project `.src` files verified + `18` built-in skills + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Full OmegaClaw `v7.1.0` Parity (`f2f38c2`) + Frontier (`35532ab`) + ODSI Suite 2-in-1 Wave (`ADR-008`, uncommitted). Holding `desktop/` UI, `lumeclaw daemon` live loop, live LSP/MCP/Signal/mDNS/n8n/Omega CLI wire loops, Flamegraph UI, UIA-first Computer Use, Screenpipe memory, and installers for Lume `2026.51.26`+.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -45,10 +45,16 @@
 - [x] `verification/phase_frontier_gate.src` (`10/10` `lume verify` PASS, `0` new unsafe lines, `CRLF_COUNT=0`, `100/100` project `.src`).
 - [ ] Held for post-update Lume release: `lumeclaw daemon` 24/7 live loop, live LSP stdio wire loop, OTel Flamegraph UI, UIA-first Computer Use, and opt-in local Screen/Audio memory w/ `Ctrl+Shift+Esc` Panic Wipe.
 
-### OmegaClaw `v7.1.0` Full Backend Parity Wave **(COMPLETED 2026-12-21 — `117/117` `.src` + `18` skills, uncommitted)**
+### OmegaClaw `v7.1.0` Full Backend Parity Wave **(COMPLETED 2026-12-21 — `117/117` `.src` + `18` skills, committed `f2f38c2`)**
 - [x] Closed all 16 backend parity gaps from forensic audit (`drive_engine`, `capability_gate`, `directory_trust`, `adversarial_guard`, `tool_output_pager`, `tool_script`, `autopilot`, `event_triggers`, `procedural_memory`, `night_shift_live_context`, `modular_packs`, `enrich_engine`, `artifact_engine`, `system_health`, `agents_catalog` [107 seed agents / 16 catalog items], `integrations_hub`).
 - [x] Transplanted all **18 built-in skills** read-only into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, zero Python/JS/TS scripts).
 - [x] `verification/phase_parity_complete_gate.src` — **`17/17` `lume verify` PASS (`61s`, `0` from cache)**, `0` unsafe lines in project code (`14/17` clean even transitively), **`PROJ_SRC=117`**.
+
+### ODSI Suite 2-in-1 & Ecosystem Extensions Wave **(COMPLETED 2026-12-21 — `126/126` `.src`, uncommitted)**
+- [x] **ADR-008 & Specs:** Documented all 12 capabilities harvested read-only from `55 - OMEGACLAW` (`PLANO.md`, `PLANO-DETALHADO.md`, `openclaw-custom`, `openclaw-workspace`, `openclaw` MIT — zero secrets copied, `bridge.py` excluded) in `memory/DECISIONS.md` and `docs/04`, `05`, `07`, `08`.
+- [x] `runtime/providers/omega_cli_runtime.src` (9th runtime `omega` + `--meta` loop + BRL cost cap + meta-harness picker), `core/auth/odsi_suite_license.src` (`omg1`, 7d offline, clock anti-rollback, 4 plans, staged rollout + busy-no-restart), `mcp-servers/odsi_personal_mcps.src` (7 Vault-only ODSI MCP guards incl. Coinbase Z3 cap & read-only Bitcoin), `protocols/mcp/mcp_2026_spec.src` (`2026-07-28` stateless discovery/elicitation/`tasks/get`/`cache-control`).
+- [x] `core/security/kill_switch.src` (persistent Kill Switch + bypass-OFF + admin-ID allowlist incl. Signal), `intelligence/memory/heartbeat_and_import.src` (`HEARTBEAT.md` + safe `openclaw-workspace` importer), `orchestration/kanban/ticket_pr_bridge.src` (worktree ports `19000+slot*10` + certified PR gate), `core/telemetry/doctor_and_decisions.src` (`LC-DOC-001..008`, Decision Ledger, pairing, tenant isolation).
+- [x] `verification/phase_odsi_suite_gate.src` — **`9/9` `lume verify` PASS (`38s`, first try)**, `0` unsafe lines in project code (`5/9` clean even transitively), **`PROJ_SRC=126`**.
 
 ---
 

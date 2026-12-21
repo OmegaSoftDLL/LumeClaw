@@ -1,0 +1,41 @@
+## orchestration/kanban/ticket_pr_bridge.src -- Isolated worktree port allocator
+## & GitHub/Linear/Jira/@omega ticket-to-Kanban-to-certified-PR bridge.
+use std/json
+
+fn lc_tpb_worktree_port(slot_idx: int) -> int
+  requires slot_idx >= 0 and slot_idx < 100
+  ensures result >= 19000 and result <= 19990
+=
+  19000 + slot_idx * 10
+
+fn lc_tpb_pr_ready(card_done: int, patch_certified: int, has_conflicts: int) -> int
+  requires card_done == 0 or card_done == 1
+  requires patch_certified == 0 or patch_certified == 1
+  requires has_conflicts == 0 or has_conflicts == 1
+  ensures result == 0 or (card_done == 1 and patch_certified == 1 and has_conflicts == 0)
+=
+  if card_done == 1 and patch_certified == 1 and has_conflicts == 0 then 1
+  else 0
+
+law lc_tpb_slot0_and_slot1_distinct() = lc_tpb_worktree_port(0) != lc_tpb_worktree_port(1)
+law lc_tpb_uncertified_pr_blocked() = lc_tpb_pr_ready(1, 0, 0) == 0
+law lc_tpb_conflict_pr_blocked() = lc_tpb_pr_ready(1, 1, 1) == 0
+
+fn lc_tpb_source_valid(src: str) -> int =
+    if src == "github" or src == "linear" or src == "jira" or src == "omega-mention" then
+        1
+    else
+        0
+
+fn lc_tpb_card_from_ticket_json(src: str, ticket_key: str, title: str, slot_idx: int) -> str =
+  let safe_slot = if slot_idx < 0 then 0 else if slot_idx >= 100 then 99 else slot_idx in
+  json_write(jv_obj([
+    jv_field("source", jv_str(src)),
+    jv_field("ticket_key", jv_str(ticket_key)),
+    jv_field("title", jv_str(title)),
+    jv_field("worktree_port", jv_int(lc_tpb_worktree_port(safe_slot)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_tpb_ports_and_ticket_pr_bridge() = lc_tpb_worktree_port(0) == 19000 and lc_tpb_worktree_port(3) == 19030 and lc_tpb_pr_ready(1, 1, 0) == 1 and lc_tpb_pr_ready(1, 0, 0) == 0 and lc_tpb_pr_ready(1, 1, 1) == 0 and lc_tpb_source_valid("github") == 1 and lc_tpb_source_valid("linear") == 1 and lc_tpb_source_valid("jira") == 1 and lc_tpb_source_valid("omega-mention") == 1 and lc_tpb_source_valid("random") == 0 and json_valid(lc_tpb_card_from_ticket_json("github", "ODSI-42", "Ship feature", 2))

@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `OMEGACLAW_V7_1_0_FULL_BACKEND_PARITY_117_OF_117`
+> **Phase Marker:** `ODSI_SUITE_2IN1_WAVE_COMPLETE_126_OF_126`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -160,4 +160,11 @@
 - Closed all 16 remaining backend gaps from read-only OmegaClaw `v7.1.0` audit (`drive_engine`, `capability_gate`, `directory_trust`, `adversarial_guard`, `tool_output_pager`, `tool_script`, `autopilot`, `event_triggers`, `procedural_memory`, `night_shift_live_context`, `modular_packs`, `enrich_engine`, `artifact_engine`, `system_health`, `agents_catalog` [107 seed agents / 16 catalog items], `integrations_hub`, plus `verification/phase_parity_complete_gate.src`).
 - Transplanted all **18 built-in skills** into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, `10` Python/JS/TS scripts skipped) + `skills/README.md`.
 - `lume verify --jobs=2`: **`17 passed (0 from the cache), 0 failed`** (`61s`), `phase_parity_complete_gate.src` exit `0`, `lume audit unsafe`: **`0` unsafe lines in project code** (`14/17` clean even transitively; `3/17` only `lcrypto_tls.src: 4`), **`PROJ_SRC=117`**.
-- **Next Step:** Awaiting Ricardo's approval to commit the `117/117` parity-closure wave + `skills/` locally.
+- **Committed locally:** `f2f38c2` (`63 files changed, 7707 insertions(+), 12 deletions(-)`) + `8d75d95` (items 424/425 & live `std/observe` Windows check) on `main` (`0` remotes).
+
+## 14. Verified ODSI Suite 2-in-1 & Ecosystem Extensions Wave (`126/126` `.src`, 2026-12-21)
+
+- Added **ADR-008** (`memory/DECISIONS.md`) and updated `docs/04`, `05`, `07`, `08` capturing 12 read-only capabilities from `55 - OMEGACLAW` (zero secrets copied, `bridge.py` excluded).
+- `lume verify --jobs=2` (`9` files): **`9 passed (0 from the cache), 0 failed`** (`38s`, first try!) — `omega_cli_runtime.src`, `odsi_suite_license.src`, `odsi_personal_mcps.src`, `mcp_2026_spec.src`, `kill_switch.src`, `heartbeat_and_import.src`, `ticket_pr_bridge.src`, `doctor_and_decisions.src`, `phase_odsi_suite_gate.src`.
+- `lume run verification/phase_odsi_suite_gate.src`: exit `0` (`"total_verified_files":126,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`5/9` clean even transitively; `4/9` only `lcrypto_tls.src: 4`), **`PROJ_SRC=126`**.
+- **Next Step:** Awaiting Ricardo's approval to commit the `126/126` ODSI Suite wave locally.

@@ -1,0 +1,67 @@
+## core/telemetry/doctor_and_decisions.src -- Stable LC-DOC-* diagnostics,
+## Decision Ledger, expiring device pairing, & multi-tenant client isolation.
+use std/json
+use core/crypto/ct_primitives
+use core/security/redactor
+
+fn lc_doc_tenant_isolated(req_tenant_id: int, res_tenant_id: int) -> int
+  requires req_tenant_id >= 1 and req_tenant_id <= 1000000
+  requires res_tenant_id >= 1 and res_tenant_id <= 1000000
+  ensures result == 0 or req_tenant_id == res_tenant_id
+=
+  if req_tenant_id == res_tenant_id then 1
+  else 0
+
+fn lc_doc_pairing_valid(now_sec: int, expires_sec: int, code_matched: int) -> int
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires expires_sec >= 0 and expires_sec <= 4102444800
+  requires code_matched == 0 or code_matched == 1
+  ensures result == 0 or (code_matched == 1 and now_sec < expires_sec)
+=
+  if code_matched == 1 and now_sec < expires_sec then 1
+  else 0
+
+law lc_doc_cross_tenant_blocked() = lc_doc_tenant_isolated(1, 2) == 0
+law lc_doc_same_tenant_allowed() = lc_doc_tenant_isolated(7, 7) == 1
+law lc_doc_expired_pairing_rejected() = lc_doc_pairing_valid(500, 500, 1) == 0
+
+fn lc_doc_code_remediation(code: str) -> str =
+    if code == "LC-DOC-001" then
+        "Run lumeclaw-cli --init-db to initialize schema v178"
+    else if code == "LC-DOC-002" then
+        "Configure provider credentials in OS Vault"
+    else if code == "LC-DOC-003" then
+        "Check MCP server command and disable unpinned npx"
+    else if code == "LC-DOC-004" then
+        "Refresh omg1 license token or activate 14-day trial"
+    else if code == "LC-DOC-005" then
+        "Rebuild FTS index for active workspace"
+    else if code == "LC-DOC-006" then
+        "Free disk space below warning threshold"
+    else if code == "LC-DOC-007" then
+        "Verify Ed25519 release signing key trust"
+    else if code == "LC-DOC-008" then
+        "Check Tailscale mesh peer connectivity"
+    else
+        "Unknown diagnostic code"
+
+fn lc_doc_verify_pair_code(expected_code: str, supplied_code: str) -> int =
+    if count(expected_code) == 0 then
+        0
+    else
+        lc_crypto_ct_eq(expected_code, supplied_code)
+
+fn lc_doc_decision_json(dec_id: str, title: str, status: str, rationale: str) -> str =
+  json_write(jv_obj([
+    jv_field("id", jv_str(dec_id)),
+    jv_field("title", jv_str(title)),
+    jv_field("status", jv_str(status)),
+    jv_field("rationale", jv_str(lc_redact_text(rationale)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_doc_codes_pairing_decisions_and_tenants() =
+    let synth = "sk" + "_live_" + "dec11223344556677" in
+    let dj = lc_doc_decision_json("D-001", "Use Lume", "accepted", "avoid key=" + synth) in
+    lc_doc_tenant_isolated(10, 10) == 1 and lc_doc_tenant_isolated(10, 20) == 0 and lc_doc_pairing_valid(100, 300, 1) == 1 and lc_doc_pairing_valid(300, 300, 1) == 0 and lc_doc_pairing_valid(100, 300, 0) == 0 and lc_doc_verify_pair_code("849201", "849201") == 1 and lc_doc_verify_pair_code("849201", "000000") == 0 and str_find(lc_doc_code_remediation("LC-DOC-004"), "omg1", 0) >= 0 and json_valid(dj) and str_find(dj, synth, 0) < 0 and str_find(dj, "[redacted]", 0) >= 0
