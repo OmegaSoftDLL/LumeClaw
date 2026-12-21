@@ -1,0 +1,106 @@
+## core/db/state_repo.src -- Stateful disk-backed SQLite v178 persistence
+## for Kill Switch, Decision Ledger, and hash-chained Session Tape.
+use std/sqlite
+use std/json
+use core/db/schema_v178
+use core/db/repos
+use core/db/session_tape
+use core/security/redactor
+use core/security/kill_switch
+use core/telemetry/doctor_and_decisions
+
+fn lc_srepo_chain_seq(prev_count: int) -> int
+  requires prev_count >= 0 and prev_count <= 1000000
+  ensures result == prev_count + 1
+  ensures result >= 1
+= prev_count + 1
+
+law lc_srepo_first_seq_one() = lc_srepo_chain_seq(0) == 1
+law lc_srepo_monotonic_seq() = lc_srepo_chain_seq(4) == 5
+
+priv fn lc_srepo_first_str(q) -> str = if q.ok != 1 then "" else match q.rows
+    Nil             => ""
+    Cons(row, rest) => match row
+        Nil              => ""
+        Cons(cell, more) => cell
+
+priv fn lc_srepo_first_int(q) -> int = if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+fn lc_srepo_setting_set(db, k: str, v: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'));", [k, v]) in
+  r.ok
+
+fn lc_srepo_setting_get(db, k: str) -> str =
+  lc_srepo_first_str(sqlite_query(db, "SELECT value FROM settings WHERE key = ?1;", [k]))
+
+fn lc_srepo_kill_switch_set(db, engaged: int, reason: str) -> int =
+    let safe_eng = if engaged == 1 then 1 else 0 in
+    let safe_reason = lc_redact_text(reason) in
+    let ok1 = lc_srepo_setting_set(db, "kill_switch.engaged", str(safe_eng)) in
+    let ok2 = lc_srepo_setting_set(db, "kill_switch.reason", safe_reason) in
+    let ok3 = lc_repo_audit_append(db, "security", if safe_eng == 1 then "kill-switch-engage" else "kill-switch-release", "state-repo", safe_reason) in
+    if ok1 == 1 and ok2 == 1 and ok3 == 1 then
+        1
+    else
+        0
+
+fn lc_srepo_kill_switch_get(db) =
+    let ev = lc_srepo_setting_get(db, "kill_switch.engaged") in
+    let rs = lc_srepo_setting_get(db, "kill_switch.reason") in
+    let eng = if ev == "1" then 1 else 0 in
+    {engaged: eng, reason: if count(rs) > 0 then rs else "default-disengaged", runtime_allowed: lc_ks_runtime_allowed(eng)}
+
+fn lc_srepo_decision_add(db, dec_id: str, title: str, status: str, rationale: str) -> int =
+    let dj = lc_doc_decision_json(dec_id, title, status, rationale) in
+    let ok1 = lc_srepo_setting_set(db, "decision:" + dec_id, dj) in
+    let ok2 = lc_repo_audit_append(db, "decision", "add", "state-repo", dec_id) in
+    if ok1 == 1 and ok2 == 1 then
+        1
+    else
+        0
+
+fn lc_srepo_decision_count(db) -> int = lc_srepo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM settings WHERE key LIKE 'decision:%';", Nil))
+
+fn lc_srepo_tape_count(db, session_id: str) -> int =
+  lc_srepo_first_int(sqlite_query(db, "SELECT COUNT(*) FROM flight_receipts WHERE run_id = ?1;", [session_id]))
+
+priv fn lc_srepo_tape_last_hash(db, session_id: str) -> str =
+  let h = lc_srepo_first_str(sqlite_query(db, "SELECT payload_hash FROM flight_receipts WHERE run_id = ?1 ORDER BY rowid DESC LIMIT 1;", [session_id])) in
+  if count(h) == 64 then h else lc_tape_genesis_hash()
+
+fn lc_srepo_tape_append(db, session_id: str, model: str, payload: str) =
+    let prev_cnt = lc_srepo_tape_count(db, session_id) in
+    let seq = if prev_cnt >= 0 and prev_cnt <= 1000000 then lc_srepo_chain_seq(prev_cnt) else 1 in
+    let prev_hash = lc_srepo_tape_last_hash(db, session_id) in
+    let ev = lc_tape_append_event(prev_hash, seq, TapeUserMsg, model, payload) in
+    let ver = lc_tape_verify_event(prev_hash, ev.hash, seq, TapeUserMsg, model, payload) in
+    let rid = session_id + "#" + str(seq) in
+    let ins = lc_repo_receipt_insert(db, rid, session_id, prev_hash, ev.hash, "unsigned-local", "local-tape") in
+    {ok: if ins == 1 and ver == 1 then 1 else 0, seq: seq, prev_hash: prev_hash, hash: ev.hash, verified: ver, redacted_json: ev.json}
+
+## --- Tests ---
+
+fn test_lc_srepo_persistence_roundtrip() =
+    let synth = "sk" + "_live_" + "srepo112233445566" in
+    let o = lc_db_open(":memory:") in
+    if o.ok != 1 then
+        false
+    else
+        let db = o.db in
+        let sch = lc_db_apply_schema(db) in
+        let ks0 = lc_srepo_kill_switch_get(db) in
+        let ks_set = lc_srepo_kill_switch_set(db, 1, "panic test") in
+        let ks1 = lc_srepo_kill_switch_get(db) in
+        let ks_rel = lc_srepo_kill_switch_set(db, 0, "cleared") in
+        let d1 = lc_srepo_decision_add(db, "D-001", "Pure Lume", "accepted", "avoid key=" + synth) in
+        let dcnt = lc_srepo_decision_count(db) in
+        let dval = lc_srepo_setting_get(db, "decision:D-001") in
+        let t1 = lc_srepo_tape_append(db, "sess-1", "codex", "step1 key=" + synth) in
+        let t2 = lc_srepo_tape_append(db, "sess-1", "codex", "step2 ok") in
+        let tcnt = lc_srepo_tape_count(db, "sess-1") in
+        let cl = sqlite_close(db) in
+        sch.ok == 1 and ks0.engaged == 0 and ks_set == 1 and ks1.engaged == 1 and ks1.runtime_allowed == 0 and ks_rel == 1 and d1 == 1 and dcnt == 1 and str_find(dval, synth, 0) < 0 and str_find(dval, "[redacted]", 0) >= 0 and t1.ok == 1 and t1.seq == 1 and t2.ok == 1 and t2.seq == 2 and t2.prev_hash == t1.hash and tcnt == 2 and str_find(t1.redacted_json, synth, 0) < 0 and cl == 1

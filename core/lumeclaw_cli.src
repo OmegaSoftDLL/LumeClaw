@@ -1,16 +1,21 @@
-## core/lumeclaw_cli.src -- Native headless LUMECLAW CLI executable (15 commands).
+## core/lumeclaw_cli.src -- Native headless LUMECLAW CLI executable (19 commands).
 ## Commands: --version, --help, --health, --discover-clis, --init-db <path>,
 ##   --inspect-legacy <path>, --doctor [code], --hardware-fit [needed_mb],
 ##   --kill-switch [status|engage|release] [reason],
 ##   --policy-eval <actor> <tool> <target> [jit_0_or_1],
 ##   --taint-check <text>, --session-tape <session_id> <model> <payload>,
-##   --agents-catalog, --mcp-catalog [server_name], --metrics.
+##   --agents-catalog, --mcp-catalog [server_name], --metrics,
+##   --ks-persist <db_path> <status|engage|release> [reason],
+##   --tape-append <db_path> <session_id> <model> <payload>,
+##   --decision-add <db_path> <id> <title> <status> <rationale>,
+##   --migrate-legacy <src_db> <dst_db>.
 use std/json
 use std/sqlite
 use core/db/schema_v178
 use core/db/repos
 use core/db/omegaclaw_importer
 use core/db/session_tape
+use core/db/state_repo
 use runtime/providers/live_drivers
 use runtime/router/hardware_fit
 use core/security/kill_switch
@@ -22,7 +27,7 @@ use core/telemetry/observe_bridge
 use orchestration/agents_catalog
 use protocols/mcp/catalog
 
-fn lc_cli_command_count() -> int = 15
+fn lc_cli_command_count() -> int = 19
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -64,7 +69,11 @@ fn lc_cli_help_json() -> str =
       jv_str("--session-tape <session_id> <model> <payload>"),
       jv_str("--agents-catalog"),
       jv_str("--mcp-catalog [server_name]"),
-      jv_str("--metrics")
+      jv_str("--metrics"),
+      jv_str("--ks-persist <db_path> <status|engage|release> [reason]"),
+      jv_str("--tape-append <db_path> <session_id> <model> <payload>"),
+      jv_str("--decision-add <db_path> <id> <title> <status> <rationale>"),
+      jv_str("--migrate-legacy <src_db> <dst_db>")
     ]))
   ]))
 
@@ -204,6 +213,75 @@ fn lc_cli_mcp_catalog_json(server_name: str) -> str =
 
 fn lc_cli_metrics_prom() -> str = lc_obs_record_genai_metrics("lumeclaw-cli", OpChat, "local", "lumeclaw-cli-smoke", 128, 64, 0, 1500)
 
+fn lc_cli_ks_persist_json(db_path: str, action: str, reason: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let wr = if action == "engage" then lc_srepo_kill_switch_set(o.db, 1, reason) else if action == "release" then lc_srepo_kill_switch_set(o.db, 0, reason) else 1 in
+    let st = lc_srepo_kill_switch_get(o.db) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and wr == 1 and cl == 1)),
+      jv_field("action", jv_str(action)),
+      jv_field("engaged", jv_bool(st.engaged == 1)),
+      jv_field("reason", jv_str(st.reason)),
+      jv_field("runtime_allowed", jv_bool(st.runtime_allowed == 1))
+    ]))
+
+fn lc_cli_tape_append_json(db_path: str, session_id: str, model: str, payload: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let r = lc_srepo_tape_append(o.db, session_id, model, payload) in
+    let cnt = lc_srepo_tape_count(o.db, session_id) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and r.ok == 1 and cl == 1)),
+      jv_field("session_id", jv_str(session_id)),
+      jv_field("seq", jv_int(r.seq)),
+      jv_field("count", jv_int(cnt)),
+      jv_field("prev_hash", jv_str(r.prev_hash)),
+      jv_field("hash", jv_str(r.hash)),
+      jv_field("verified", jv_bool(r.verified == 1))
+    ]))
+
+fn lc_cli_decision_add_json(db_path: str, dec_id: str, title: str, status: str, rationale: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let wr = lc_srepo_decision_add(o.db, dec_id, title, status, rationale) in
+    let cnt = lc_srepo_decision_count(o.db) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and wr == 1 and cl == 1)),
+      jv_field("id", jv_str(dec_id)),
+      jv_field("decision_count", jv_int(cnt))
+    ]))
+
+fn lc_cli_migrate_legacy_json(src_db: str, dst_db: str) -> str =
+  let src = lc_imp_inspect(src_db) in
+  let o = lc_db_open(dst_db) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let au = lc_repo_audit_append(o.db, "migration", "inspect-legacy", "lumeclaw-cli", src_db) in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and au == 1 and cl == 1 and src.ok == 1)),
+      jv_field("source_read_only", jv_bool(true)),
+      jv_field("source_schema_version", jv_int(src.schema_version)),
+      jv_field("source_table_count", jv_int(src.table_count)),
+      jv_field("target_schema_version", jv_int(lc_db_schema_target())),
+      jv_field("source_err", jv_str(src.err))
+    ]))
+
 fn lc_cli_dispatch() -> str =
   let argc = os_arg_count() in
   if argc <= 1 then lc_cli_health_json()
@@ -224,6 +302,10 @@ fn lc_cli_dispatch() -> str =
     else if cmd == "--agents-catalog" then lc_agcat_summary_json()
     else if cmd == "--mcp-catalog" then lc_cli_mcp_catalog_json(if argc >= 3 then os_arg_at(2) else "")
     else if cmd == "--metrics" then lc_cli_metrics_prom()
+    else if cmd == "--ks-persist" and argc >= 4 then lc_cli_ks_persist_json(os_arg_at(2), os_arg_at(3), if argc >= 5 then os_arg_at(4) else "cli")
+    else if cmd == "--tape-append" and argc >= 6 then lc_cli_tape_append_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5))
+    else if cmd == "--decision-add" and argc >= 7 then lc_cli_decision_add_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5), os_arg_at(6))
+    else if cmd == "--migrate-legacy" and argc >= 4 then lc_cli_migrate_legacy_json(os_arg_at(2), os_arg_at(3))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -256,7 +338,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 15 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 19 and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and
     pp0.ok and not json_bool(json_get(pp0.value, "allowed")) and
