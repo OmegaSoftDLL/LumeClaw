@@ -1,0 +1,24 @@
+## protocols/channels/companion_html.src -- Pure-Lume Sovereign dark violet
+## HTML dashboard for Web Companion 2.0 (zero JS frameworks, zero CDN, XSS-safe).
+use desktop/gui/theme_tokens
+use desktop/gui/markdown_blocks
+
+fn lc_chtml_status_label(engaged: int) -> int
+  requires engaged == 0 or engaged == 1
+  ensures result == 0 or result == 1
+= if engaged == 1 then 1 else 0
+
+law lc_chtml_engaged_flagged() = lc_chtml_status_label(1) == 1
+law lc_chtml_disengaged_clear() = lc_chtml_status_label(0) == 0
+
+fn lc_chtml_dashboard(port: int, db_ok: int, total_mb: int, avail_mb: int, cores: int, ks_engaged: int, ks_reason: str, decisions: int, agents: int, skills: int, mcps: int) -> str =
+    let safe_reason = lc_md_escape_html(ks_reason) in
+    let ks_text = if lc_chtml_status_label(if ks_engaged == 1 then 1 else 0) == 1 then "ENGAGED (" + safe_reason + ")" else "CLEAR" in
+    let db_text = if db_ok == 1 then "ONLINE (v178)" else "ERROR" in
+    "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">" + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + "<title>LUMECLAW — Mission Control</title><style>" + "body { background:" + lc_theme_bg_hex() + "; color:" + lc_theme_text_hex() + "; font-family:system-ui,sans-serif; margin:0; padding:32px; } " + ".wrap { max-width:920px; margin:0 auto; } " + "h1 { color:" + lc_theme_accent_hi_hex() + "; margin:0 0 8px 0; } " + ".sub { color:" + lc_theme_muted_hex() + "; margin:0 0 24px 0; } " + ".grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; } " + ".card { background:" + lc_theme_surface_hex() + "; border:1px solid " + lc_theme_accent_hex() + "; border-radius:12px; padding:16px; } " + ".k { color:" + lc_theme_muted_hex() + "; font-size:12px; text-transform:uppercase; } " + ".v { font-size:20px; font-weight:600; margin-top:6px; } " + "a { color:" + lc_theme_accent_hi_hex() + "; margin-right:16px; } " + "</style></head><body><div class=\"wrap\">" + "<h1>LUMECLAW</h1><p class=\"sub\">100% Pure Lume Web Companion 2.0 — porta " + str(port) + "</p>" + "<div class=\"grid\">" + "<div class=\"card\"><div class=\"k\">SQLite</div><div class=\"v\">" + db_text + "</div></div>" + "<div class=\"card\"><div class=\"k\">Kill Switch</div><div class=\"v\">" + ks_text + "</div></div>" + "<div class=\"card\"><div class=\"k\">Memoria RAM</div><div class=\"v\">" + str(avail_mb) + " / " + str(total_mb) + " MB</div></div>" + "<div class=\"card\"><div class=\"k\">CPU Cores</div><div class=\"v\">" + str(cores) + "</div></div>" + "<div class=\"card\"><div class=\"k\">Agents / Skills</div><div class=\"v\">" + str(agents) + " / " + str(skills) + "</div></div>" + "<div class=\"card\"><div class=\"k\">MCP / Decisions</div><div class=\"v\">" + str(mcps) + " / " + str(decisions) + "</div></div>" + "</div><p style=\"margin-top:24px\">" + "<a href=\"/health\">/health</a>" + "<a href=\"/.well-known/agent.json\">/.well-known/agent.json</a>" + "<a href=\"/metrics\">/metrics (Bearer)</a>" + "</p></div></body></html>"
+
+## --- Tests ---
+
+fn test_lc_chtml_dashboard_xss_and_tokens() =
+    let h = lc_chtml_dashboard(18130, 1, 32529, 14800, 12, 1, "<script>alert(1)</script>", 3, 107, 18, 29) in
+    str_find(h, "<!doctype html>", 0) == 0 and str_find(h, "#09090B", 0) >= 0 and str_find(h, "#6D28D9", 0) >= 0 and str_find(h, "<script>", 0) < 0 and str_find(h, "&lt;script&gt;", 0) >= 0 and str_find(h, "18130", 0) >= 0
