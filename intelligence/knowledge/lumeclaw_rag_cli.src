@@ -1,0 +1,145 @@
+## intelligence/knowledge/lumeclaw_rag_cli.src -- Native local RAG indexer
+## and strictly scope-isolated PT-BR search CLI backed by SQLite v178.
+use std/json
+use std/text
+use std/sqlite
+use core/db/schema_v178
+use core/db/fts_index
+use intelligence/knowledge/chunker
+use runtime/local-ai/embeddings
+
+fn lc_rag_scope_code(sc: str) -> int =
+    if sc == "global" then
+        1
+    else if sc == "workspace" then
+        2
+    else if sc == "agent" then
+        3
+    else
+        0
+
+fn lc_rag_scope_matches(req_code: int, row_code: int) -> int
+  requires req_code >= 0 and req_code <= 3
+  requires row_code >= 0 and row_code <= 3
+  ensures result == 0 or (req_code >= 1 and req_code == row_code)
+= if req_code >= 1 and req_code == row_code then 1 else 0
+
+law lc_rag_invalid_scope_denied() = lc_rag_scope_matches(0, 0) == 0
+law lc_rag_cross_scope_denied() = lc_rag_scope_matches(2, 3) == 0
+law lc_rag_same_scope_allowed() = lc_rag_scope_matches(2, 2) == 1
+
+fn lc_rag_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-rag")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("embedding_dims", jv_int(lc_emb_dims())),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+priv fn lc_rag_insert_chunks(db, src_id: str, sc: str, sid: str, idx: int, chunks) -> int = match chunks
+  Nil        => idx
+  Cons(h, t) =>
+    let cid = src_id + "#" + str(idx) in
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunks (id, source_id, scope, scope_id, chunk_index, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6);", [cid, src_id, sc, sid, str(idx), h]) in
+    if r.ok != 1 then idx else lc_rag_insert_chunks(db, src_id, sc, sid, idx + 1, t)
+
+priv fn lc_rag_count_hits(rows, folded_q: str, scanned: int, hits: int) = match rows
+    Nil        => {scanned: scanned, hits: hits}
+    Cons(r, t) => let txt = match r
+        Nil        => ""
+        Cons(c, m) => c in let ft = lc_fts_fold_ptbr(txt) in let hit = if count(folded_q) > 0 and str_find(ft, folded_q, 0) >= 0 then 1 else 0 in lc_rag_count_hits(t, folded_q, scanned + 1, hits + hit)
+
+fn lc_rag_ingest_db(db, sc: str, sid: str, src_id: str, raw: str) -> str =
+  if lc_rag_scope_code(sc) == 0 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("invalid scope"))]))
+  else
+    let chunks = lc_chk_split(raw, 512, 64) in
+    let n = lc_rag_insert_chunks(db, src_id, sc, sid, 0, chunks) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(n >= 0)),
+      jv_field("scope", jv_str(sc)),
+      jv_field("scope_id", jv_str(sid)),
+      jv_field("chunks_inserted", jv_int(n))
+    ]))
+
+fn lc_rag_search_db(db, sc: str, sid: str, query: str) -> str =
+  if lc_rag_scope_code(sc) == 0 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("invalid scope"))]))
+  else
+    let fq = lc_fts_fold_ptbr(query) in
+    let q = sqlite_query(db, "SELECT text FROM knowledge_chunks WHERE scope = ?1 AND scope_id = ?2;", [sc, sid]) in
+    let st = if q.ok == 1 then lc_rag_count_hits(q.rows, fq, 0, 0) else {scanned: 0, hits: 0} in
+    let vec = lc_emb_hash_vec(fq) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(q.ok == 1)),
+      jv_field("scope", jv_str(sc)),
+      jv_field("scope_id", jv_str(sid)),
+      jv_field("query_folded", jv_str(fq)),
+      jv_field("embedding_dims", jv_int(lc_emb_dims())),
+      jv_field("scanned", jv_int(st.scanned)),
+      jv_field("hits", jv_int(st.hits)),
+      jv_field("vec_ready", jv_bool(vec != Nil))
+    ]))
+
+fn lc_rag_ingest_file_json(db_path: str, sc: str, sid: str, src_id: str, file_path: str) -> str =
+  if fs_path_exists(file_path) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("source file not found"))]))
+  else
+    let raw = fs_read_file(file_path) in
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+    else
+      let sch = lc_db_apply_schema(o.db) in
+      let res = if sch.ok == 1 then lc_rag_ingest_db(o.db, sc, sid, src_id, raw) else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sch.err))])) in
+      let cl = sqlite_close(o.db) in
+      if cl == 1 then res else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("close failed"))]))
+
+fn lc_rag_search_path_json(db_path: str, sc: str, sid: str, query: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let res = if sch.ok == 1 then lc_rag_search_db(o.db, sc, sid, query) else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sch.err))])) in
+    let cl = sqlite_close(o.db) in
+    if cl == 1 then res else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("close failed"))]))
+
+fn lc_rag_self_test_json() -> str =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let ing = lc_rag_ingest_db(o.db, "workspace", "w1", "doc1", "LUMECLAW verificacao formal e inteligencia soberana em Lume puro.") in
+    let s1 = lc_rag_search_db(o.db, "workspace", "w1", "inteligencia") in
+    let s2 = lc_rag_search_db(o.db, "workspace", "w2", "inteligencia") in
+    let cl = sqlite_close(o.db) in
+    let p1 = json_parse(s1) in
+    let p2 = json_parse(s2) in
+    let ok = sch.ok == 1 and cl == 1 and json_valid(ing) and p1.ok and json_int(json_get(p1.value, "hits")) >= 1 and p2.ok and json_int(json_get(p2.value, "hits")) == 0 in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(ok)),
+      jv_field("w1_hits", jv_int(if p1.ok then json_int(json_get(p1.value, "hits")) else 0)),
+      jv_field("w2_hits", jv_int(if p2.ok then json_int(json_get(p2.value, "hits")) else 0)),
+      jv_field("scope_isolated", jv_bool(p2.ok and json_int(json_get(p2.value, "hits")) == 0))
+    ]))
+
+fn lc_rag_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_rag_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_rag_version_json()
+    else if cmd == "--self-test" then lc_rag_self_test_json()
+    else if cmd == "--ingest" and argc >= 7 then lc_rag_ingest_file_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5), os_arg_at(6))
+    else if cmd == "--search" and argc >= 6 then lc_rag_search_path_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5))
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_rag_scope_isolation() =
+    let st = json_parse(lc_rag_self_test_json()) in
+    st.ok and json_bool(json_get(st.value, "ok")) and json_bool(json_get(st.value, "scope_isolated")) and json_int(json_get(st.value, "w1_hits")) >= 1
+
+print lc_rag_dispatch()
