@@ -1,0 +1,162 @@
+## core/crypto/ct_primitives.src -- LUMECLAW Phase 1 cryptographic primitives.
+## Wraps Lume's verified std/lcrypto_tls and std/encoding modules with explicit
+## key/nonce/signature length contracts, constant-time equality, and receipt
+## hash-chain verification.
+use std/lcrypto_tls
+use std/encoding
+
+fn lc_crypto_key_len_valid(n: int) -> int
+  requires n >= 0 and n <= 1024
+  ensures result == 0 or n == 32
+= if n == 32 then 1 else 0
+
+fn lc_crypto_nonce_len_valid(n: int) -> int
+  requires n >= 0 and n <= 1024
+  ensures result == 0 or n == 12
+= if n == 12 then 1 else 0
+
+fn lc_crypto_sig_len_valid(n: int) -> int
+  requires n >= 0 and n <= 1024
+  ensures result == 0 or n == 64
+= if n == 64 then 1 else 0
+
+law lc_crypto_key_32_valid() = lc_crypto_key_len_valid(32) == 1
+law lc_crypto_key_zero_invalid() = lc_crypto_key_len_valid(0) == 0
+law lc_crypto_nonce_12_valid() = lc_crypto_nonce_len_valid(12) == 1
+law lc_crypto_sig_64_valid() = lc_crypto_sig_len_valid(64) == 1
+
+fn lc_crypto_sha256_raw(msg: str) -> str = lcs_sha256(msg)
+fn lc_crypto_sha256_hex(msg: str) -> str = hex_encode(lcs_sha256(msg))
+
+fn lc_crypto_hmac_sha256_raw(key_bytes: str, msg: str) -> str = lcs_hmac_sha256(key_bytes, msg)
+
+fn lc_crypto_hmac_sha256_hex(key_bytes: str, msg: str) -> str = hex_encode(lcs_hmac_sha256(key_bytes, msg))
+
+## Constant-time byte-string comparison (length check then full XOR scan).
+fn lc_crypto_ct_eq(a: str, b: str) -> int =
+    if count(a) != count(b) then
+        0
+    else if lcs_ct_diff(a, b, 0, 0) == 0 then
+        1
+    else
+        0
+
+fn lc_crypto_aes256_gcm_seal(key_bytes: str, nonce: str, aad: str, plain: str) =
+    if count(key_bytes) != 32 then
+        {ok: 0, sealed: "", err: "invalid key length (expected 32 bytes)"}
+    else if count(nonce) != 12 then
+        {ok: 0, sealed: "", err: "invalid nonce length (expected 12 bytes)"}
+    else
+        let out = lcs_aes256_gcm_seal(key_bytes, nonce, aad, plain) in
+        if count(out) < 16 then
+            {ok: 0, sealed: "", err: "aes256-gcm seal failed"}
+        else
+            {ok: 1, sealed: out, err: ""}
+
+fn lc_crypto_aes256_gcm_open(key_bytes: str, nonce: str, aad: str, sealed: str) =
+    if count(key_bytes) != 32 then
+        {ok: 0, plain: "", err: "invalid key length (expected 32 bytes)"}
+    else if count(nonce) != 12 then
+        {ok: 0, plain: "", err: "invalid nonce length (expected 12 bytes)"}
+    else if count(sealed) < 16 then
+        {ok: 0, plain: "", err: "ciphertext too short"}
+    else
+        let r = lcs_aes256_gcm_open(key_bytes, nonce, aad, sealed) in
+        if r.ok == 1 then
+            {ok: 1, plain: r.plain, err: ""}
+        else
+            {ok: 0, plain: "", err: "authentication tag mismatch"}
+
+fn lc_crypto_chacha20_xor(key_bytes: str, nonce: str, counter: int, data: str) =
+    if count(key_bytes) != 32 then
+        {ok: 0, out: "", err: "invalid key length (expected 32 bytes)"}
+    else if count(nonce) != 12 then
+        {ok: 0, out: "", err: "invalid nonce length (expected 12 bytes)"}
+    else
+        {ok: 1, out: lcs_chacha20(key_bytes, nonce, counter, data), err: ""}
+
+fn lc_crypto_x25519_public(priv_bytes: str) -> str = if count(priv_bytes) != 32 then "" else lcs_x25519_base(priv_bytes)
+
+fn lc_crypto_x25519_shared(priv_bytes: str, peer_pub: str) =
+    if count(priv_bytes) != 32 or count(peer_pub) != 32 then
+        {ok: 0, shared: "", err: "invalid x25519 key length"}
+    else
+        let r = lcs_x25519_shared(priv_bytes, peer_pub) in
+        if r.ok == 1 then
+            {ok: 1, shared: r.secret, err: ""}
+        else
+            {ok: 0, shared: "", err: "low-order peer public key rejected"}
+
+fn lc_crypto_ed25519_public(seed: str) -> str = if count(seed) != 32 then "" else lcs_ed25519_public(seed)
+
+fn lc_crypto_ed25519_sign(seed: str, msg: str) -> str = if count(seed) != 32 then "" else lcs_ed25519_sign(seed, msg)
+
+fn lc_crypto_ed25519_verify(pk: str, msg: str, sig: str) -> int =
+    if count(pk) != 32 or count(sig) != 64 then
+        0
+    else
+        lcs_ed25519_verify(pk, msg, sig)
+
+## Flight receipt hash-chain link: SHA-256(prev_hash_hex + "|" + payload).
+fn lc_crypto_receipt_hash(prev_hash_hex: str, payload: str) -> str = lc_crypto_sha256_hex(prev_hash_hex + "|" + payload)
+
+fn lc_crypto_receipt_verify(prev_hash_hex: str, payload: str, expected_hex: str) -> int =
+    if count(expected_hex) != 64 then
+        0
+    else
+        lc_crypto_ct_eq(lc_crypto_receipt_hash(prev_hash_hex, payload), expected_hex)
+
+priv fn lc_crypto_repeat_byte(b: int, n: int, acc: str) -> str =
+    if n <= 0 then
+        acc
+    else
+        lc_crypto_repeat_byte(b, n - 1, acc + chr(b))
+
+## --- Tests ---
+
+fn test_lc_crypto_sha256_vectors() = lc_crypto_sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" and lc_crypto_sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+fn test_lc_crypto_hmac_rfc4231_tc2() = lc_crypto_hmac_sha256_hex("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+
+fn test_lc_crypto_ct_eq_cases() = lc_crypto_ct_eq("lumeclaw", "lumeclaw") == 1 and lc_crypto_ct_eq("lumeclaw", "lumeclax") == 0 and lc_crypto_ct_eq("lumeclaw", "lumecla") == 0 and lc_crypto_ct_eq("", "") == 1
+
+fn test_lc_crypto_aes256_gcm_roundtrip() =
+    let k = lc_crypto_repeat_byte(65, 32, "") in
+    let n = lc_crypto_repeat_byte(7, 12, "") in
+    let sealed_r = lc_crypto_aes256_gcm_seal(k, n, "lumeclaw-aad", "sovereign payload") in
+    let open_ok = lc_crypto_aes256_gcm_open(k, n, "lumeclaw-aad", sealed_r.sealed) in
+    let open_bad_aad = lc_crypto_aes256_gcm_open(k, n, "wrong-aad", sealed_r.sealed) in
+    let tampered = slice(sealed_r.sealed, 0, count(sealed_r.sealed) - 1) + chr(bit_xor(ord_at(sealed_r.sealed, count(sealed_r.sealed) - 1), 1)) in
+    let open_tampered = lc_crypto_aes256_gcm_open(k, n, "lumeclaw-aad", tampered) in
+    let bad_key = lc_crypto_aes256_gcm_seal("short", n, "", "x") in
+    sealed_r.ok == 1 and open_ok.ok == 1 and open_ok.plain == "sovereign payload" and open_bad_aad.ok == 0 and open_tampered.ok == 0 and bad_key.ok == 0
+
+fn test_lc_crypto_chacha20_involution() =
+    let k = lc_crypto_repeat_byte(90, 32, "") in
+    let n = lc_crypto_repeat_byte(3, 12, "") in
+    let msg = "stream cipher check 2026" in
+    let enc = lc_crypto_chacha20_xor(k, n, 1, msg) in
+    let dec = lc_crypto_chacha20_xor(k, n, 1, enc.out) in
+    enc.ok == 1 and dec.ok == 1 and enc.out != msg and dec.out == msg
+
+fn test_lc_crypto_x25519_agreement() =
+    let a_priv = lc_crypto_sha256_raw("lumeclaw-test-alice") in
+    let b_priv = lc_crypto_sha256_raw("lumeclaw-test-bob") in
+    let a_pub = lc_crypto_x25519_public(a_priv) in
+    let b_pub = lc_crypto_x25519_public(b_priv) in
+    let sa = lc_crypto_x25519_shared(a_priv, b_pub) in
+    let sb = lc_crypto_x25519_shared(b_priv, a_pub) in
+    sa.ok == 1 and sb.ok == 1 and lc_crypto_ct_eq(sa.shared, sb.shared) == 1
+
+fn test_lc_crypto_ed25519_sign_verify() =
+    let seed = lc_crypto_sha256_raw("lumeclaw-test-ed25519-seed") in
+    let pk = lc_crypto_ed25519_public(seed) in
+    let sig = lc_crypto_ed25519_sign(seed, "flight-receipt-001") in
+    let bad_sig = slice(sig, 0, 63) + chr(bit_xor(ord_at(sig, 63), 1)) in
+    count(pk) == 32 and count(sig) == 64 and lc_crypto_ed25519_verify(pk, "flight-receipt-001", sig) == 1 and lc_crypto_ed25519_verify(pk, "flight-receipt-002", sig) == 0 and lc_crypto_ed25519_verify(pk, "flight-receipt-001", bad_sig) == 0
+
+fn test_lc_crypto_receipt_chain() =
+    let genesis = lc_crypto_repeat_byte(48, 64, "") in
+    let h1 = lc_crypto_receipt_hash(genesis, "step-1:ok") in
+    let h2 = lc_crypto_receipt_hash(h1, "step-2:ok") in
+    lc_crypto_receipt_verify(genesis, "step-1:ok", h1) == 1 and lc_crypto_receipt_verify(h1, "step-2:ok", h2) == 1 and lc_crypto_receipt_verify(h1, "step-2:tampered", h2) == 0 and lc_crypto_receipt_verify(genesis, "step-1:ok", "bad") == 0

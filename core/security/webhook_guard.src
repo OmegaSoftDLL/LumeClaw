@@ -1,0 +1,119 @@
+## core/security/webhook_guard.src -- Fail-closed (401) webhook verification.
+## Covers GitHub, Stripe, Standard Webhooks (via std/webhook), Slack HMAC-SHA256,
+## WhatsApp HMAC-SHA256, and Discord Ed25519 (via std/lcrypto_tls + std/encoding).
+use std/webhook
+use std/lcrypto_tls
+use std/encoding
+
+fn lc_wh_time_in_window(ts: int, now_sec: int, tol_sec: int) -> int
+  requires ts >= 0 and now_sec >= 0 and tol_sec >= 0 and tol_sec <= 86400
+  ensures result == 0 or result == 1
+=
+  if now_sec - ts > tol_sec then 0
+  else if ts - now_sec > tol_sec then 0
+  else 1
+
+law lc_wh_exact_time_in_window(now_sec: int, tol_sec: int) =
+  if now_sec >= 0 and tol_sec >= 0 and tol_sec <= 86400 then
+    lc_wh_time_in_window(now_sec, now_sec, tol_sec) == 1
+  else 1 == 1
+
+law lc_wh_expired_time_rejected() =
+  lc_wh_time_in_window(1000, 1301, 300) == 0
+
+priv fn lc_wh_ok() = {ok: 1, status: 200, err: ""}
+priv fn lc_wh_deny(err: str) = {ok: 0, status: 401, err: err}
+
+priv fn lc_wh_wrap(r) = if r.ok == 1 then lc_wh_ok() else lc_wh_deny(r.err)
+
+priv fn lc_wh_digits_go(s: str, i: int) -> int =
+    if i >= count(s) then
+        (if count(s) > 0 and count(s) < 13 then 1 else 0)
+    else
+        let c = ord_at(s, i) in
+        if c >= 48 and c <= 57 then
+            lc_wh_digits_go(s, i + 1)
+        else
+            0
+
+fn lc_wh_verify_github(sig_header: str, body: str, keys) = lc_wh_wrap(webhook_github(sig_header, body, keys))
+
+fn lc_wh_verify_stripe(sig_header: str, body: str, keys, now_sec: int, tol_sec: int) = lc_wh_wrap(webhook_stripe(sig_header, body, keys, now_sec, tol_sec))
+
+fn lc_wh_verify_standard(msg_id: str, ts_str: str, sig_header: str, body: str, keys, now_sec: int, tol_sec: int) = lc_wh_wrap(webhook_standard(msg_id, ts_str, sig_header, body, keys, now_sec, tol_sec))
+
+fn lc_wh_verify_whatsapp(sig_header: str, body: str, app_key: str) =
+  if count(app_key) == 0 then lc_wh_deny("missing whatsapp app key")
+  else lc_wh_wrap(webhook_github(sig_header, body, [app_key]))
+
+fn lc_wh_slack_sign(signing_key: str, ts_str: str, body: str) -> str = "v0=" + hex_encode(lcs_hmac_sha256(signing_key, "v0:" + ts_str + ":" + body))
+
+fn lc_wh_verify_slack(sig_header: str, ts_str: str, body: str, signing_key: str, now_sec: int, tol_sec: int) =
+    if count(signing_key) == 0 then
+        lc_wh_deny("missing slack signing key")
+    else if count(sig_header) == 0 then
+        lc_wh_deny("missing slack signature")
+    else if lc_wh_digits_go(ts_str, 0) == 0 then
+        lc_wh_deny("invalid slack timestamp")
+    else if tol_sec < 0 or tol_sec > 86400 or now_sec < 0 then
+        lc_wh_deny("invalid replay window")
+    else
+        let ts = toint(ts_str) in
+        if lc_wh_time_in_window(ts, now_sec, tol_sec) == 0 then
+            lc_wh_deny("slack timestamp outside tolerance")
+        else
+            let expected = lc_wh_slack_sign(signing_key, ts_str, body) in
+            if wh_same(signing_key, sig_header, expected) then
+                lc_wh_ok()
+            else
+                lc_wh_deny("slack signature mismatch")
+
+fn lc_wh_verify_discord(sig_hex: str, ts_str: str, body: str, pubkey_hex: str) =
+  if count(pubkey_hex) != 64 then lc_wh_deny("invalid discord public key length")
+  else if count(sig_hex) != 128 then lc_wh_deny("invalid discord signature length")
+  else if count(ts_str) == 0 then lc_wh_deny("missing discord timestamp")
+  else
+    let pk_r = hex_decode(pubkey_hex) in
+    let sig_r = hex_decode(sig_hex) in
+    if not pk_r.ok or not sig_r.ok then lc_wh_deny("invalid hex encoding")
+    else if count(pk_r.bytes) != 32 or count(sig_r.bytes) != 64 then lc_wh_deny("decoded length mismatch")
+    else if lcs_ed25519_verify(pk_r.bytes, ts_str + body, sig_r.bytes) == 1 then lc_wh_ok()
+    else lc_wh_deny("discord ed25519 signature mismatch")
+
+## --- Tests ---
+
+fn test_lc_wh_github_and_whatsapp() =
+  let k = "test-webhook-key" in
+  let body = "{\"event\":\"push\"}" in
+  let sig = webhook_github_sign(k, body) in
+  (lc_wh_verify_github(sig, body, [k])).status == 200 and
+  (lc_wh_verify_github(sig, body + "!", [k])).status == 401 and
+  (lc_wh_verify_github("", body, [k])).status == 401 and
+  (lc_wh_verify_whatsapp(sig, body, k)).status == 200 and
+  (lc_wh_verify_whatsapp(sig, body, "")).status == 401
+
+fn test_lc_wh_stripe_and_standard() =
+  let k = "whsec_test_stripe" in
+  let body = "{\"id\":\"evt_1\"}" in
+  let hdr = webhook_stripe_sign(k, 1700000000, body) in
+  let std_k = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" in
+  let std_hdr = webhook_standard_sign(std_k, "msg_1", 1700000000, body) in
+  (lc_wh_verify_stripe(hdr, body, [k], 1700000050, 300)).status == 200 and
+  (lc_wh_verify_stripe(hdr, body, [k], 1700000400, 300)).status == 401 and
+  (lc_wh_verify_standard("msg_1", "1700000000", std_hdr, body, [std_k], 1700000010, 300)).status == 200 and
+  (lc_wh_verify_standard("msg_1", "1700000000", std_hdr, body, [std_k], 1700000500, 300)).status == 401
+
+fn test_lc_wh_slack() =
+    let k = "slack-test-signing-key" in
+    let ts = "1700000100" in
+    let body = "token=x&text=hello" in
+    let sig = lc_wh_slack_sign(k, ts, body) in
+    (lc_wh_verify_slack(sig, ts, body, k, 1700000150, 300)).status == 200 and (lc_wh_verify_slack(sig, ts, body + "x", k, 1700000150, 300)).status == 401 and (lc_wh_verify_slack(sig, ts, body, k, 1700000900, 300)).status == 401 and (lc_wh_verify_slack("", ts, body, k, 1700000150, 300)).status == 401 and (lc_wh_verify_slack(sig, ts, body, "", 1700000150, 300)).status == 401
+
+fn test_lc_wh_discord_ed25519() =
+    let seed = lcs_sha256("lumeclaw-discord-test-seed") in
+    let pk_hex = hex_encode(lcs_ed25519_public(seed)) in
+    let ts = "1700000200" in
+    let body = "{\"type\":1}" in
+    let sig_hex = hex_encode(lcs_ed25519_sign(seed, ts + body)) in
+    (lc_wh_verify_discord(sig_hex, ts, body, pk_hex)).status == 200 and (lc_wh_verify_discord(sig_hex, ts, "{\"type\":2}", pk_hex)).status == 401 and (lc_wh_verify_discord(sig_hex, "", body, pk_hex)).status == 401 and (lc_wh_verify_discord("deadbeef", ts, body, pk_hex)).status == 401

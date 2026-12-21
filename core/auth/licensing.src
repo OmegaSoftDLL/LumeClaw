@@ -1,0 +1,81 @@
+## core/auth/licensing.src -- ODSI Dual-Key Ed25519 license & release verifier.
+## Pins PUBLIC keys only (never private keys). Mirrors OmegaClaw v7.1.0
+## electron/main/licensing/config.ts.
+use std/lcrypto_tls
+use std/encoding
+
+fn lc_lic_server_url() -> str = "https://licencas.omegacli.com.br"
+fn lc_lic_portal_url() -> str = "https://conta.omegacli.com.br"
+
+fn lc_lic_pubkey_b64url() -> str = "cFIEM5w0FpSq66Hh1fATAqARcu4KsXBFsRmV8ZFsmrY"
+fn lc_lic_pubkey_kid() -> str = "f57539c84dc7ab0f"
+
+fn lc_lic_release_pubkey_b64url() -> str = "aYPAwAL2pEcPMF_UfdeUV-Za4Ec_wJANjhHN9bopijM"
+fn lc_lic_release_pubkey_kid() -> str = "1494178398f756ce"
+
+fn lc_lic_legacy_release_pubkey_b64url() -> str = "5jNVksS3OkEGY7H0sVTCHTxkDZs8dSa3BMTbCwZXHpA"
+fn lc_lic_legacy_release_pubkey_kid() -> str = "d736ad6bd931802b"
+
+type EnforcementMode = enum EnforceOff | EnforceWarn | EnforceRequired
+
+fn lc_lic_enforcement_rank(m: EnforcementMode) -> int = match m
+    EnforceOff      => 0
+    EnforceWarn     => 1
+    EnforceRequired => 2
+
+fn lc_lic_default_mode() -> EnforcementMode = EnforceWarn
+
+fn lc_lic_allows_start(rank: int, valid: int) -> int
+  requires rank >= 0 and rank <= 2 and (valid == 0 or valid == 1)
+  ensures result == 0 or result == 1
+=
+  if valid == 1 then 1
+  else if rank == 2 then 0
+  else 1
+
+law lc_lic_required_blocks_invalid() = lc_lic_allows_start(2, 0) == 0
+
+law lc_lic_valid_always_starts(r: int) =
+  if r >= 0 and r <= 2 then lc_lic_allows_start(r, 1) == 1 else 1 == 1
+
+fn lc_lic_verify_b64url(pubkey_b64url: str, payload: str, sig_b64url: str) =
+  let pk_r = base64url_decode(pubkey_b64url) in
+  let sig_r = base64url_decode(sig_b64url) in
+  if not pk_r.ok or count(pk_r.bytes) != 32 then {ok: 0, err: "invalid public key"}
+  else if not sig_r.ok or count(sig_r.bytes) != 64 then {ok: 0, err: "invalid signature encoding or length"}
+  else if lcs_ed25519_verify(pk_r.bytes, payload, sig_r.bytes) == 1 then {ok: 1, err: ""}
+  else {ok: 0, err: "ed25519 signature verification failed"}
+
+fn lc_lic_verify_license(payload: str, sig_b64url: str) = lc_lic_verify_b64url(lc_lic_pubkey_b64url(), payload, sig_b64url)
+
+fn lc_lic_verify_release_dual(payload: str, sig_b64url: str) =
+    let primary = lc_lic_verify_b64url(lc_lic_release_pubkey_b64url(), payload, sig_b64url) in
+    if primary.ok == 1 then
+        {ok: 1, kid: lc_lic_release_pubkey_kid(), err: ""}
+    else
+        let legacy = lc_lic_verify_b64url(lc_lic_legacy_release_pubkey_b64url(), payload, sig_b64url) in
+        if legacy.ok == 1 then
+            {ok: 1, kid: lc_lic_legacy_release_pubkey_kid(), err: ""}
+        else
+            {ok: 0, kid: "", err: "release signature rejected by primary and legacy keys"}
+
+## --- Tests ---
+
+fn test_lc_lic_pinned_pubkeys_decode_32_bytes() =
+    let k_lic = base64url_decode(lc_lic_pubkey_b64url()) in
+    let k_rel = base64url_decode(lc_lic_release_pubkey_b64url()) in
+    let k_leg = base64url_decode(lc_lic_legacy_release_pubkey_b64url()) in
+    k_lic.ok and count(k_lic.bytes) == 32 and k_rel.ok and count(k_rel.bytes) == 32 and k_leg.ok and count(k_leg.bytes) == 32
+
+fn test_lc_lic_ed25519_verify_and_reject() =
+    let seed = lcs_sha256("lumeclaw-license-test-seed") in
+    let pk_b64 = base64url_encode(lcs_ed25519_public(seed)) in
+    let payload = "{\"plan\":\"sovereign\",\"kid\":\"test\"}" in
+    let sig_b64 = base64url_encode(lcs_ed25519_sign(seed, payload)) in
+    let r_ok = lc_lic_verify_b64url(pk_b64, payload, sig_b64) in
+    let r_tamper = lc_lic_verify_b64url(pk_b64, payload + " ", sig_b64) in
+    let r_dual_reject = lc_lic_verify_release_dual(payload, sig_b64) in
+    let r_lic_reject = lc_lic_verify_license(payload, sig_b64) in
+    r_ok.ok == 1 and r_tamper.ok == 0 and r_dual_reject.ok == 0 and r_lic_reject.ok == 0
+
+fn test_lc_lic_enforcement_modes() = lc_lic_enforcement_rank(EnforceOff) == 0 and lc_lic_enforcement_rank(lc_lic_default_mode()) == 1 and lc_lic_enforcement_rank(EnforceRequired) == 2 and lc_lic_allows_start(0, 0) == 1 and lc_lic_allows_start(1, 0) == 1 and lc_lic_allows_start(2, 0) == 0 and lc_lic_allows_start(2, 1) == 1

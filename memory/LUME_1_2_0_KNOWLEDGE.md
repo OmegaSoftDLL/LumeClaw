@@ -50,6 +50,8 @@
 9. **Owner-only secret files:** prefer `fs_write_private` / `fs_create_private` / `fs_mkdir_private` (protected owner-only DACL on Windows, `0600`/`0700` on Linux).
 10. **Built-in `crypto_*` & `fs_write_hex_file`:** native RFC 7748 X25519, RFC 8032 Ed25519, RFC 8439 ChaCha20-Poly1305, FIPS 197 AES-CTR, FIPS 180-4 SHA-256, RFC 9106 Argon2id.
 11. **`lume fmt` is in-place by default (no `-w` flag):** `lume fmt file.src` edits the file directly with empty stdout; use `lume fmt --stdout file.src` to inspect stdout, or `lume fmt --check file.src` to check. **Never** overwrite a file with captured stdout from bare `lume fmt`.
+12. **Cross-directory `use` syntax:** use bare module paths without quotes (`use core/security/sandbox_policy` passes `lume check`, exit `0`); quoted `use "..."` fails with `module not found` (exit `3`).
+13. **Avoid `[W0001]` in redaction tests:** construct synthetic secret-shaped test strings dynamically (`"sk" + "_live_" + "..."`) so the compiler secret lint stays clean.
 
 ---
 

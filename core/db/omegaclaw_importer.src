@@ -1,0 +1,106 @@
+## core/db/omegaclaw_importer.src -- Strict read-only OmegaClaw DB inspector.
+## Opens SQLite databases with SQLITE_OPEN_READONLY (1) + PRAGMA query_only=ON
+## via the OS SQLite library (zero bundled DLL). Never mutates ~/.omegaclaw/.
+use std/sqlite
+use lchameleon
+
+priv fn lc_imp_lib_path(door) -> str =
+    if door.os == "windows" then
+        os_getenv("SystemRoot") + chr(92) + "System32" + chr(92) + "winsqlite3.dll"
+    else
+        "libsqlite3.so.0"
+
+priv fn lc_imp_fail(err: str) = {ok: 0, db: {ok: 0, h: 0, door: {ok: 0}, lib: {ok: 0, h: 0, err: ""}}, err: err}
+
+## Strictly read-only open (SQLITE_OPEN_READONLY = 1). Refuses missing files.
+fn lc_imp_open_ro(path: str) =
+  if count(path) == 0 or fs_path_exists(path) != 1 then
+    lc_imp_fail("source database not found")
+  else
+    let door = chameleon_door() in
+    if door.ok != 1 then lc_imp_fail("no chameleon door")
+    else
+      let lib = (door.open)(lc_imp_lib_path(door)) in
+      if lib.ok != 1 then lc_imp_fail(lib.err)
+      else
+        let fn_open = (door.sym)(lib, "sqlite3_open_v2") in
+        if fn_open == 0 then lc_imp_fail("sqlite3_open_v2 missing")
+        else
+          let pp = buf_new(8) in
+          let cname = (door.cstr)(path) in
+          let rc = (door.call)(fn_open, "wiiwi", [buf_addr(cname), buf_addr(pp), 1, 0]) in
+          let h = buf_get_u64le(pp, 0) in
+          let db = {ok: 1, h: h, door: door, lib: lib} in
+          if buf_len(cname) == 0 or h == 0 then lc_imp_fail("sqlite3_open_v2 failed")
+          else if rc != 0 then
+            let c = sqlite_close(db) in
+            lc_imp_fail("cannot open read-only (" + str(rc) + ")")
+          else
+            let qo = sqlite_exec(db, "PRAGMA query_only = ON;") in
+            if qo.ok != 1 then
+              let c = sqlite_close(db) in
+              lc_imp_fail("failed to enforce query_only")
+            else {ok: 1, db: db, err: ""}
+
+priv fn lc_imp_first_int(q) -> int = if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+priv fn lc_imp_extract_names(rows, acc) = match rows
+    Nil             => acc
+    Cons(row, rest) => match row
+        Nil              => lc_imp_extract_names(rest, acc)
+        Cons(cell, more) => lc_imp_extract_names(rest, Cons(cell, acc))
+
+fn lc_imp_inspect(source_path: str) =
+    let o = lc_imp_open_ro(source_path) in
+    if o.ok != 1 then
+        {ok: 0, schema_version: 0, table_count: 0, err: o.err}
+    else
+        let tc = lc_imp_first_int(sqlite_query(o.db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';", Nil)) in
+        let has_sv = lc_imp_first_int(sqlite_query(o.db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version';", Nil)) in
+        let sv = if has_sv > 0 then lc_imp_first_int(sqlite_query(o.db, "SELECT COALESCE(MAX(version), 0) FROM schema_version;", Nil)) else 0 in
+        let closed = sqlite_close(o.db) in
+        if closed != 1 then
+            {ok: 0, schema_version: sv, table_count: tc, err: "close failed"}
+        else
+            {ok: 1, schema_version: sv, table_count: tc, err: ""}
+
+fn lc_imp_list_tables(source_path: str) =
+    let o = lc_imp_open_ro(source_path) in
+    if o.ok != 1 then
+        {ok: 0, tables: Nil, err: o.err}
+    else
+        let q = sqlite_query(o.db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name DESC;", Nil) in
+        let closed = sqlite_close(o.db) in
+        if q.ok != 1 then
+            {ok: 0, tables: Nil, err: q.err}
+        else
+            {ok: 1, tables: lc_imp_extract_names(q.rows, Nil), err: ""}
+
+priv fn lc_imp_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_imp_missing_file_fails_closed() =
+    let missing = lc_imp_tmp_dir() + "/definitely_missing_lumeclaw_" + str(os_getpid()) + ".db" in
+    let r = lc_imp_inspect(missing) in
+    r.ok == 0
+
+fn test_lc_imp_strict_readonly_and_inspect() =
+    let p = lc_imp_tmp_dir() + "/lumeclaw_imp_test_" + str(os_getpid()) + ".db" in
+    let w = sqlite_open(chameleon_door(), p) in
+    if w.ok != 1 then
+        false
+    else
+        let e1 = sqlite_exec(w.db, "CREATE TABLE schema_version (version INTEGER PRIMARY KEY); INSERT INTO schema_version VALUES (178); CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE agents (id TEXT PRIMARY KEY);") in
+        let c1 = sqlite_close(w.db) in
+        let ro = lc_imp_open_ro(p) in
+        let denied = sqlite_exec(ro.db, "INSERT INTO settings (k, v) VALUES ('hack', 'nope');") in
+        let c2 = sqlite_close(ro.db) in
+        let info = lc_imp_inspect(p) in
+        let list_r = lc_imp_list_tables(p) in
+        let z = fs_remove(p) in
+        e1.ok == 1 and c1 == 1 and ro.ok == 1 and denied.ok == 0 and c2 == 1 and info.ok == 1 and info.schema_version == 178 and info.table_count == 3 and list_r.ok == 1

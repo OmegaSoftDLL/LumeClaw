@@ -1,0 +1,111 @@
+## core/db/schema_v178.src -- Canonical LUMECLAW SQLite v178 schema & backup.
+## Uses OS-provided SQLite via std/sqlite + lchameleon (System32\winsqlite3.dll
+## on Windows, libsqlite3.so.0 on Linux -- zero bundled DLL).
+use std/sqlite
+use lchameleon
+use std/lcrypto_tls
+
+fn lc_db_schema_target() -> int = 178
+
+fn lc_db_can_migrate(current: int, target: int) -> int
+  requires current >= 0 and target >= 0
+  ensures result == 0 or result == 1
+= if target >= current then 1 else 0
+
+law lc_db_migrate_reflexive(v: int) =
+  if v >= 0 then lc_db_can_migrate(v, v) == 1 else 1 == 1
+
+law lc_db_no_downgrade() = lc_db_can_migrate(178, 177) == 0
+
+fn lc_db_open(path: str) =
+    let r = sqlite_open(chameleon_door(), path) in
+    if r.ok != 1 then
+        r
+    else
+        let p1 = sqlite_exec(r.db, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;") in
+        if p1.ok != 1 then
+            let c = sqlite_close(r.db) in
+            {ok: 0, db: r.db, err: p1.err}
+        else
+            r
+
+fn lc_db_backup(db_path: str, cur_ver: int) =
+    if count(db_path) == 0 or fs_path_exists(db_path) != 1 then
+        {ok: 0, backup_path: "", sha256: "", err: "database file not found"}
+    else
+        let raw = fs_read_file(db_path) in
+        let digest = lcs_hex(lcs_sha256(raw)) in
+        let bpath = db_path + ".bak-v" + str(cur_ver) in
+        if fs_write_sync(bpath, raw) != 1 then
+            {ok: 0, backup_path: "", sha256: "", err: "backup write failed"}
+        else
+            {ok: 1, backup_path: bpath, sha256: digest, err: ""}
+
+priv fn lc_db_ddl_domains_1_to_4() -> str = "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS auth (id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_id TEXT, model TEXT, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS chat_checkpoints (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, label TEXT NOT NULL, git_ref TEXT NOT NULL, is_pre_rewind INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, root_path TEXT NOT NULL UNIQUE, sandbox_profile TEXT NOT NULL DEFAULT 'isolated-worktree', created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS session_worktrees (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, workspace_id TEXT NOT NULL, branch TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS workspace_sandbox_policies (workspace_id TEXT PRIMARY KEY, profile TEXT NOT NULL, allow_network INTEGER NOT NULL DEFAULT 1, allow_shell INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, model TEXT, enabled INTEGER NOT NULL DEFAULT 1, config_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);"
+
+priv fn lc_db_ddl_domains_5_to_8() -> str = "CREATE TABLE IF NOT EXISTS mcp_servers (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, command TEXT NOT NULL, args_json TEXT NOT NULL DEFAULT '[]', description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS mcp_tool_registry (id TEXT PRIMARY KEY, server_id TEXT NOT NULL, tool_name TEXT NOT NULL, schema_json TEXT NOT NULL DEFAULT '{}', allowed_agents_json TEXT NOT NULL DEFAULT '[]');" + "CREATE TABLE IF NOT EXISTS harness_projects (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, design_locked INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS harness_rounds (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, round_num INTEGER NOT NULL, status TEXT NOT NULL, cost_cents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS dynamic_workflow_definitions (id TEXT PRIMARY KEY, name TEXT NOT NULL, spec_json TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS dynamic_workflow_runs (id TEXT PRIMARY KEY, definition_id TEXT NOT NULL, state TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT);" + "CREATE TABLE IF NOT EXISTS swarm_runs (id TEXT PRIMARY KEY, goal TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, finished_at TEXT);" + "CREATE TABLE IF NOT EXISTS kanban_boards (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS kanban_cards (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, title TEXT NOT NULL, col_name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, receipt_hash TEXT, updated_at TEXT NOT NULL);"
+
+priv fn lc_db_ddl_domains_9_to_12() -> str = "CREATE TABLE IF NOT EXISTS semantic_memories (id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, tier TEXT NOT NULL DEFAULT 'L2', content TEXT NOT NULL, valid_until TEXT, superseded_by TEXT, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS knowledge_sources (id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, name TEXT NOT NULL, path_or_url TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS knowledge_chunks (id TEXT PRIMARY KEY, source_id TEXT NOT NULL, scope TEXT NOT NULL, scope_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, text TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS ai_spend_ledger (id TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, session_id TEXT, cost_micro_usd INTEGER NOT NULL CHECK (cost_micro_usd >= 0), tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS router_events (id TEXT PRIMARY KEY, session_id TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, reason TEXT NOT NULL, latency_ms INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS scheduled_tasks (id TEXT PRIMARY KEY, name TEXT NOT NULL, cron_expr TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS sync_peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, endpoint TEXT NOT NULL, pubkey_b64url TEXT NOT NULL, last_sync_at TEXT);" + "CREATE TABLE IF NOT EXISTS omnichannel_messages (id TEXT PRIMARY KEY, channel TEXT NOT NULL, external_id TEXT NOT NULL, sender TEXT NOT NULL, body TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS a2a_peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, card_url TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS archmap_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, summary_json TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS flight_runs (id TEXT PRIMARY KEY, label TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT);" + "CREATE TABLE IF NOT EXISTS flight_spans (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, parent_id TEXT, name TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS flight_receipts (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, prev_hash TEXT NOT NULL, payload_hash TEXT NOT NULL, ed25519_sig TEXT NOT NULL, signer_kid TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS desktop_automation_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, target TEXT NOT NULL, outcome TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS eval_suites (id TEXT PRIMARY KEY, name TEXT NOT NULL, spec_json TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS eval_runs (id TEXT PRIMARY KEY, suite_id TEXT NOT NULL, passed INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);"
+
+priv fn lc_db_ddl_indexes() -> str = "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);" + "CREATE INDEX IF NOT EXISTS idx_spend_created ON ai_spend_ledger(created_at);" + "CREATE INDEX IF NOT EXISTS idx_chunks_scope ON knowledge_chunks(scope, scope_id);" + "CREATE INDEX IF NOT EXISTS idx_memories_scope ON semantic_memories(scope, scope_id);" + "CREATE INDEX IF NOT EXISTS idx_flight_spans_run ON flight_spans(run_id);" + "INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (178, datetime('now'));"
+
+fn lc_db_apply_schema(db) =
+    let r1 = sqlite_exec(db, lc_db_ddl_domains_1_to_4()) in
+    if r1.ok != 1 then
+        r1
+    else
+        let r2 = sqlite_exec(db, lc_db_ddl_domains_5_to_8()) in
+        if r2.ok != 1 then
+            r2
+        else
+            let r3 = sqlite_exec(db, lc_db_ddl_domains_9_to_12()) in
+            if r3.ok != 1 then
+                r3
+            else
+                sqlite_exec(db, lc_db_ddl_indexes())
+
+fn lc_db_current_version(db) -> int = let q = sqlite_query(db, "SELECT COALESCE(MAX(version), 0) FROM schema_version;", Nil) in if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+fn lc_db_table_count(db) -> int = let q = sqlite_query(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';", Nil) in if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+priv fn lc_db_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_db_memory_schema_v178() =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then false
+  else
+    let ver = sqlite_version(o.db) in
+    let applied = lc_db_apply_schema(o.db) in
+    let sv = lc_db_current_version(o.db) in
+    let tc = lc_db_table_count(o.db) in
+    let ins_mcp = sqlite_query(o.db, "INSERT INTO mcp_servers (id, name, command, description, updated_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", ["m1", "lumeclaw-git", "lumeclaw", "v178 description test"]) in
+    let sel_mcp = sqlite_query(o.db, "SELECT description FROM mcp_servers WHERE id = ?1;", ["m1"]) in
+    let ins_spend = sqlite_query(o.db, "INSERT INTO ai_spend_ledger (id, provider, model, cost_micro_usd, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", ["s1", "local", "lume-core", "2500"]) in
+    let closed = sqlite_close(o.db) in
+    count(ver) > 0 and applied.ok == 1 and sv == 178 and tc >= 36 and
+    ins_mcp.ok == 1 and sel_mcp.ok == 1 and ins_spend.ok == 1 and closed == 1
+
+fn test_lc_db_file_backup_sha256() =
+    let p = lc_db_tmp_dir() + "/lumeclaw_schema_test_" + str(os_getpid()) + ".db" in
+    let o = lc_db_open(p) in
+    if o.ok != 1 then
+        false
+    else
+        let applied = lc_db_apply_schema(o.db) in
+        let closed = sqlite_close(o.db) in
+        let bak = lc_db_backup(p, 178) in
+        let z1 = fs_remove(p) in
+        let z2 = fs_remove(bak.backup_path) in
+        let z3 = fs_remove(p + "-wal") in
+        let z4 = fs_remove(p + "-shm") in
+        applied.ok == 1 and closed == 1 and bak.ok == 1 and count(bak.sha256) == 64

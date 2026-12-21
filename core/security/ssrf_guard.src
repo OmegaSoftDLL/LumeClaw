@@ -1,0 +1,351 @@
+## core/security/ssrf_guard.src -- LUMECLAW SSRF guard.
+## Functional parity with OmegaClaw v7.1.0 electron/main/ssrf-guard.ts:
+##   - Two explicit modes: PublicOnly and AllowLanNoMetadata
+##   - Cloud metadata host/IP blocking in BOTH modes
+##   - IPv4-mapped IPv6 (::ffff:a.b.c.d and ::ffff:xxxx:yyyy) unwrapping
+##   - Unparseable ::ffff: fail-closed rejection
+##   - URL scheme, embedded userinfo@host, and port bounds validation
+
+type SsrfMode = enum PublicOnly | AllowLanNoMetadata
+
+fn lc_ssrf_is_public_only(mode: SsrfMode) -> int = match mode
+    PublicOnly         => 1
+    AllowLanNoMetadata => 0
+
+fn lc_ssrf_port_valid(port: int) -> int
+  requires port >= 0 and port <= 100000
+  ensures result == 0 or (port >= 1 and port <= 65535)
+= if port >= 1 and port <= 65535 then 1 else 0
+
+fn lc_ssrf_ipv4_blocked(a: int, b: int, c: int, d: int, public_only: int) -> int
+  requires a >= 0 and a <= 255 and b >= 0 and b <= 255 and c >= 0 and c <= 255 and d >= 0 and d <= 255
+  requires public_only == 0 or public_only == 1
+  ensures result == 0 or result == 1
+=
+  if a == 0 then 1
+  else if a == 169 and b == 254 then 1
+  else if a == 100 and b == 100 and c == 100 and d == 200 then 1
+  else if public_only == 1 then
+    if a == 127 then 1
+    else if a == 10 then 1
+    else if a == 172 and b >= 16 and b <= 31 then 1
+    else if a == 192 and b == 168 then 1
+    else if a == 100 and b >= 64 and b <= 127 then 1
+    else if a == 198 and (b == 18 or b == 19) then 1
+    else if a >= 224 then 1
+    else 0
+  else 0
+
+law lc_ssrf_metadata_always_blocked(pub_flag: int) =
+  if pub_flag == 0 or pub_flag == 1 then
+    lc_ssrf_ipv4_blocked(169, 254, 169, 254, pub_flag) == 1
+  else 1 == 1
+
+law lc_ssrf_alibaba_metadata_always_blocked(pub_flag: int) =
+  if pub_flag == 0 or pub_flag == 1 then
+    lc_ssrf_ipv4_blocked(100, 100, 100, 200, pub_flag) == 1
+  else 1 == 1
+
+law lc_ssrf_zero_net_always_blocked(pub_flag: int) =
+  if pub_flag == 0 or pub_flag == 1 then
+    lc_ssrf_ipv4_blocked(0, 0, 0, 0, pub_flag) == 1
+  else 1 == 1
+
+law lc_ssrf_port_zero_invalid() = lc_ssrf_port_valid(0) == 0
+
+priv fn lc_ssrf_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_ssrf_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+priv fn lc_ssrf_trim_l(s: str, i: int) -> int =
+    if i >= count(s) then
+        i
+    else
+        let c = ord_at(s, i) in
+        if c == 32 or c == 9 or c == 10 or c == 13 then
+            lc_ssrf_trim_l(s, i + 1)
+        else
+            i
+
+priv fn lc_ssrf_trim_r(s: str, i: int) -> int =
+    if i <= 0 then
+        0
+    else
+        let c = ord_at(s, i - 1) in
+        if c == 32 or c == 9 or c == 10 or c == 13 then
+            lc_ssrf_trim_r(s, i - 1)
+        else
+            i
+
+priv fn lc_ssrf_trim(s: str) -> str =
+    let lo = lc_ssrf_trim_l(s, 0) in
+    let hi = lc_ssrf_trim_r(s, count(s)) in
+    if hi <= lo then
+        ""
+    else
+        slice(s, lo, hi)
+
+priv fn lc_ssrf_strip_trailing_dots(s: str) -> str =
+    if count(s) > 0 and ord_at(s, count(s) - 1) == 46 then
+        lc_ssrf_strip_trailing_dots(slice(s, 0, count(s) - 1))
+    else
+        s
+
+priv fn lc_ssrf_has_bad_char(s: str, i: int) -> int =
+    if i >= count(s) then
+        0
+    else
+        let c = ord_at(s, i) in
+        if c <= 32 or c == 127 or c == 92 then
+            1
+        else
+            lc_ssrf_has_bad_char(s, i + 1)
+
+priv fn lc_ssrf_starts(s: str, pfx: str) -> int = if count(s) >= count(pfx) and slice(s, 0, count(pfx)) == pfx then 1 else 0
+
+priv fn lc_ssrf_ends(s: str, sfx: str) -> int =
+    if count(s) >= count(sfx) and slice(s, count(s) - count(sfx), count(s)) == sfx then
+        1
+    else
+        0
+
+priv fn lc_ssrf_find_byte(s: str, b: int, i: int) -> int =
+    if i >= count(s) then
+        0 - 1
+    else if ord_at(s, i) == b then
+        i
+    else
+        lc_ssrf_find_byte(s, b, i + 1)
+
+priv fn lc_ssrf_parse_dec_go(s: str, i: int, acc: int) -> int =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if c < 48 or c > 57 or acc > 10000000 then
+            0 - 1
+        else
+            lc_ssrf_parse_dec_go(s, i + 1, acc * 10 + (c - 48))
+
+priv fn lc_ssrf_parse_dec(s: str) -> int = if count(s) == 0 then 0 - 1 else lc_ssrf_parse_dec_go(s, 0, 0)
+
+priv fn lc_ssrf_hex_val(c: int) -> int =
+    if c >= 48 and c <= 57 then
+        c - 48
+    else if c >= 97 and c <= 102 then
+        c - 87
+    else
+        0 - 1
+
+priv fn lc_ssrf_parse_hex16_go(s: str, i: int, acc: int) -> int =
+    if i >= count(s) then
+        acc
+    else
+        let v = lc_ssrf_hex_val(ord_at(s, i)) in
+        if v < 0 then
+            0 - 1
+        else
+            lc_ssrf_parse_hex16_go(s, i + 1, acc * 16 + v)
+
+priv fn lc_ssrf_parse_hex16(s: str) -> int = if count(s) == 0 or count(s) > 4 then 0 - 1 else lc_ssrf_parse_hex16_go(s, 0, 0)
+
+## Parse strict decimal IPv4 "a.b.c.d" -> {ok, a, b, c, d}.
+priv fn lc_ssrf_parse_ipv4(s: str) =
+    let d1 = lc_ssrf_find_byte(s, 46, 0) in
+    if d1 < 0 then
+        {ok: 0, a: 0, b: 0, c: 0, d: 0}
+    else
+        let d2 = lc_ssrf_find_byte(s, 46, d1 + 1) in
+        if d2 < 0 then
+            {ok: 0, a: 0, b: 0, c: 0, d: 0}
+        else
+            let d3 = lc_ssrf_find_byte(s, 46, d2 + 1) in
+            if d3 < 0 then
+                {ok: 0, a: 0, b: 0, c: 0, d: 0}
+            else if lc_ssrf_find_byte(s, 46, d3 + 1) >= 0 then
+                {ok: 0, a: 0, b: 0, c: 0, d: 0}
+            else
+                let a = lc_ssrf_parse_dec(slice(s, 0, d1)) in
+                let b = lc_ssrf_parse_dec(slice(s, d1 + 1, d2)) in
+                let c = lc_ssrf_parse_dec(slice(s, d2 + 1, d3)) in
+                let d = lc_ssrf_parse_dec(slice(s, d3 + 1, count(s))) in
+                if a >= 0 and a <= 255 and b >= 0 and b <= 255 and c >= 0 and c <= 255 and d >= 0 and d <= 255 then
+                    {ok: 1, a: a, b: b, c: c, d: d}
+                else
+                    {ok: 0, a: 0, b: 0, c: 0, d: 0}
+
+## Parse IPv4-mapped IPv6 tail after "::ffff:" (either "a.b.c.d" or "hhhh:hhhh").
+priv fn lc_ssrf_parse_mapped(tail: str) =
+    let dotted = lc_ssrf_parse_ipv4(tail) in
+    if dotted.ok == 1 then
+        dotted
+    else
+        let col = lc_ssrf_find_byte(tail, 58, 0) in
+        if col < 0 or lc_ssrf_find_byte(tail, 58, col + 1) >= 0 then
+            {ok: 0, a: 0, b: 0, c: 0, d: 0}
+        else
+            let hi = lc_ssrf_parse_hex16(slice(tail, 0, col)) in
+            let lo = lc_ssrf_parse_hex16(slice(tail, col + 1, count(tail))) in
+            if hi >= 0 and hi <= 65535 and lo >= 0 and lo <= 65535 then
+                {ok: 1, a: hi / 256, b: hi % 256, c: lo / 256, d: lo % 256}
+            else
+                {ok: 0, a: 0, b: 0, c: 0, d: 0}
+
+priv fn lc_ssrf_is_meta_host(h: str) -> int =
+    if h == "metadata.google.internal" or h == "metadata.goog" or h == "metadata" or h == "fd00:ec2::254" then
+        1
+    else
+        0
+
+priv fn lc_ssrf_is_local_name(h: str) -> int =
+    if h == "localhost" or lc_ssrf_ends(h, ".localhost") == 1 or lc_ssrf_ends(h, ".local") == 1 or lc_ssrf_ends(h, ".internal") == 1 then
+        1
+    else
+        0
+
+priv fn lc_ssrf_is_ipv6_link_local(h: str) -> int =
+    if count(h) >= 3 and slice(h, 0, 2) == "fe" then
+        let c2 = ord_at(h, 2) in
+        if (c2 == 56 or c2 == 57 or c2 == 97 or c2 == 98) and lc_ssrf_find_byte(h, 58, 0) >= 0 then
+            1
+        else
+            0
+    else
+        0
+
+priv fn lc_ssrf_is_ipv6_ula(h: str) -> int =
+    if count(h) >= 3 and (slice(h, 0, 2) == "fc" or slice(h, 0, 2) == "fd") and lc_ssrf_find_byte(h, 58, 0) >= 0 then
+        1
+    else
+        0
+
+priv fn lc_ssrf_normalize_host(raw: str) -> str =
+    let t = lc_ssrf_lower(lc_ssrf_trim(raw), 0, "") in
+    let unbr = if count(t) >= 2 and ord_at(t, 0) == 91 and ord_at(t, count(t) - 1) == 93 then slice(t, 1, count(t) - 1) else t in
+    lc_ssrf_strip_trailing_dots(unbr)
+
+fn lc_ssrf_check_host(raw_host: str, mode: SsrfMode) =
+    let pub_flag = lc_ssrf_is_public_only(mode) in
+    let h = lc_ssrf_normalize_host(raw_host) in
+    if count(h) == 0 then
+        {ok: 0, reason: "empty host"}
+    else if lc_ssrf_has_bad_char(h, 0) == 1 then
+        {ok: 0, reason: "invalid characters in host"}
+    else if lc_ssrf_is_meta_host(h) == 1 then
+        {ok: 0, reason: "metadata host blocked"}
+    else if h == "::" or h == "0:0:0:0:0:0:0:0" then
+        {ok: 0, reason: "unspecified ipv6 blocked"}
+    else if lc_ssrf_is_ipv6_link_local(h) == 1 then
+        {ok: 0, reason: "link-local ipv6 blocked"}
+    else if lc_ssrf_starts(h, "::ffff:") == 1 then
+        let mapped = lc_ssrf_parse_mapped(slice(h, 7, count(h))) in
+        if mapped.ok == 0 then
+            {ok: 0, reason: "unparseable ipv4-mapped ipv6 blocked"}
+        else if lc_ssrf_ipv4_blocked(mapped.a, mapped.b, mapped.c, mapped.d, pub_flag) == 1 then
+            {ok: 0, reason: "mapped ipv4 address blocked"}
+        else
+            {ok: 1, reason: ""}
+    else
+        let ip4 = lc_ssrf_parse_ipv4(h) in
+        if ip4.ok == 1 then
+            (if lc_ssrf_ipv4_blocked(ip4.a, ip4.b, ip4.c, ip4.d, pub_flag) == 1 then {ok: 0, reason: "ipv4 address blocked"} else {ok: 1, reason: ""})
+        else if pub_flag == 1 and lc_ssrf_is_local_name(h) == 1 then
+            {ok: 0, reason: "local hostname blocked"}
+        else if pub_flag == 1 and (h == "::1" or h == "0:0:0:0:0:0:0:1") then
+            {ok: 0, reason: "loopback ipv6 blocked"}
+        else if pub_flag == 1 and lc_ssrf_is_ipv6_ula(h) == 1 then
+            {ok: 0, reason: "unique-local ipv6 blocked"}
+        else
+            {ok: 1, reason: ""}
+
+priv fn lc_ssrf_find_auth_end(s: str, i: int) -> int =
+    if i >= count(s) then
+        i
+    else
+        let c = ord_at(s, i) in
+        if c == 47 or c == 63 or c == 35 then
+            i
+        else
+            lc_ssrf_find_auth_end(s, i + 1)
+
+priv fn lc_ssrf_last_colon(s: str, i: int, last: int) -> int =
+    if i >= count(s) then
+        last
+    else
+        lc_ssrf_last_colon(s, i + 1, if ord_at(s, i) == 58 then i else last)
+
+priv fn lc_ssrf_parse_authority(auth: str, default_port: int) =
+    if count(auth) == 0 then
+        {ok: 0, host: "", port: 0, reason: "empty authority"}
+    else if lc_ssrf_find_byte(auth, 64, 0) >= 0 then
+        {ok: 0, host: "", port: 0, reason: "embedded credentials blocked"}
+    else if ord_at(auth, 0) == 91 then
+        let rb = lc_ssrf_find_byte(auth, 93, 1) in
+        if rb < 0 then
+            {ok: 0, host: "", port: 0, reason: "unclosed ipv6 bracket"}
+        else
+            let host = slice(auth, 1, rb) in
+            if rb + 1 == count(auth) then
+                {ok: 1, host: host, port: default_port, reason: ""}
+            else if ord_at(auth, rb + 1) != 58 then
+                {ok: 0, host: "", port: 0, reason: "invalid ipv6 port separator"}
+            else
+                let p = lc_ssrf_parse_dec(slice(auth, rb + 2, count(auth))) in
+                if p < 1 or p > 65535 then
+                    {ok: 0, host: "", port: 0, reason: "invalid port"}
+                else
+                    {ok: 1, host: host, port: p, reason: ""}
+    else
+        let col = lc_ssrf_last_colon(auth, 0, 0 - 1) in
+        if col < 0 then
+            {ok: 1, host: auth, port: default_port, reason: ""}
+        else
+            let p = lc_ssrf_parse_dec(slice(auth, col + 1, count(auth))) in
+            if p < 1 or p > 65535 then
+                {ok: 0, host: "", port: 0, reason: "invalid port"}
+            else
+                {ok: 1, host: slice(auth, 0, col), port: p, reason: ""}
+
+fn lc_ssrf_check_url(raw_url: str, mode: SsrfMode) =
+    let u = lc_ssrf_trim(raw_url) in
+    let low = lc_ssrf_lower(u, 0, "") in
+    let is_http = lc_ssrf_starts(low, "http://") in
+    let is_https = lc_ssrf_starts(low, "https://") in
+    if is_http == 0 and is_https == 0 then
+        {ok: 0, host: "", port: 0, reason: "only http and https schemes allowed"}
+    else
+        let off = if is_https == 1 then 8 else 7 in
+        let def_port = if is_https == 1 then 443 else 80 in
+        let rest = slice(u, off, count(u)) in
+        let auth_end = lc_ssrf_find_auth_end(rest, 0) in
+        let auth = slice(rest, 0, auth_end) in
+        let ap = lc_ssrf_parse_authority(auth, def_port) in
+        if ap.ok == 0 then
+            ap
+        else
+            let hr = lc_ssrf_check_host(ap.host, mode) in
+            if hr.ok == 0 then
+                {ok: 0, host: ap.host, port: ap.port, reason: hr.reason}
+            else
+                {ok: 1, host: ap.host, port: ap.port, reason: ""}
+
+## --- Tests ---
+
+fn test_lc_ssrf_public_only_blocks() = (lc_ssrf_check_host("localhost", PublicOnly)).ok == 0 and (lc_ssrf_check_host("app.local", PublicOnly)).ok == 0 and (lc_ssrf_check_host("db.internal", PublicOnly)).ok == 0 and (lc_ssrf_check_host("127.0.0.1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("10.0.0.1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("172.16.5.4", PublicOnly)).ok == 0 and (lc_ssrf_check_host("192.168.1.10", PublicOnly)).ok == 0 and (lc_ssrf_check_host("100.74.196.89", PublicOnly)).ok == 0 and (lc_ssrf_check_host("198.18.0.1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("224.0.0.1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("::1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("fd12::1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("api.openai.com", PublicOnly)).ok == 1 and (lc_ssrf_check_host("8.8.8.8", PublicOnly)).ok == 1
+
+fn test_lc_ssrf_allow_lan_blocks_metadata() = (lc_ssrf_check_host("127.0.0.1", AllowLanNoMetadata)).ok == 1 and (lc_ssrf_check_host("192.168.1.50", AllowLanNoMetadata)).ok == 1 and (lc_ssrf_check_host("100.74.196.89", AllowLanNoMetadata)).ok == 1 and (lc_ssrf_check_host("169.254.169.254", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("100.100.100.200", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("0.0.0.0", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("metadata.google.internal", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("metadata.goog", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("fd00:ec2::254", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("fe80::1", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("::", AllowLanNoMetadata)).ok == 0
+
+fn test_lc_ssrf_ipv4_mapped_ipv6() = (lc_ssrf_check_host("::ffff:169.254.169.254", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("::ffff:a9fe:a9fe", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("::ffff:127.0.0.1", PublicOnly)).ok == 0 and (lc_ssrf_check_host("::ffff:7f00:0001", PublicOnly)).ok == 0 and (lc_ssrf_check_host("::ffff:192.168.1.1", AllowLanNoMetadata)).ok == 1 and (lc_ssrf_check_host("::ffff:notanip", AllowLanNoMetadata)).ok == 0 and (lc_ssrf_check_host("::ffff:0808:0808", PublicOnly)).ok == 1
+
+fn test_lc_ssrf_url_validation() =
+    let ok_pub = lc_ssrf_check_url("https://licencas.omegacli.com.br/v1/check", PublicOnly) in
+    let ok_lan = lc_ssrf_check_url("http://127.0.0.1:11434/api/tags", AllowLanNoMetadata) in
+    let ok_v6 = lc_ssrf_check_url("https://[2001:4860:4860::8888]:443/dns", PublicOnly) in
+    let bad_scheme = lc_ssrf_check_url("file:///etc/passwd", AllowLanNoMetadata) in
+    let bad_creds = lc_ssrf_check_url("https://user:pass@api.openai.com/v1", PublicOnly) in
+    let bad_port = lc_ssrf_check_url("https://api.openai.com:99999/v1", PublicOnly) in
+    let bad_meta = lc_ssrf_check_url("http://169.254.169.254/latest/meta-data/", AllowLanNoMetadata) in
+    ok_pub.ok == 1 and ok_pub.port == 443 and ok_lan.ok == 1 and ok_lan.port == 11434 and ok_v6.ok == 1 and ok_v6.port == 443 and bad_scheme.ok == 0 and bad_creds.ok == 0 and bad_port.ok == 0 and bad_meta.ok == 0

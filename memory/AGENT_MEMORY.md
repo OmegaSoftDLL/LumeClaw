@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_0_COMPLETE_HOLDING_FOR_LUME_DEV_CHECK`
+> **Phase Marker:** `PHASE_1_COMPLETE_VERIFIED`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -42,9 +42,24 @@
 
 ---
 
-## 4. Current Hold & Next Step
+## 4. Verified Phase 1 Baseline (2026-12-21)
 
-- **Holding Phase 1:** Do NOT start writing Phase 1 `.src` modules until Ricardo Bueno confirms that the Lume dev finished checking the `C:\Lume` installation on `Dell-G3`.
-- **Phase 1 Entry Point (when cleared):**
-  1. Re-verify `lume --version`, `C:\Lume\DELIVERY.txt`, and `lume verify core/lumeclaw_boot.src`.
-  2. Implement `core/crypto/` (`lcrypto_tls`, `lx509`, entropy health), `core/security/` (`ssrf_guard`, `path_guard`, `webhook_guard` via `std/webhook`, `redactor` via `std/redact`, `sandbox_policy` via `std/confine`), `core/auth/` (`std/password` Argon2id, `std/keychain`, `win_hello_*`/`std/webauthn`, ODSI Ed25519 licensing), and `core/db/` (`std/sqlite`, `std/persist`, `std/kv`, `std/data`, atomic JSON, read-only `omegaclaw.db` importer).
+- `lume verify --jobs=2` across `15` `.src` files (`core/lumeclaw_boot.src`, 13 Phase 1 core modules, `verification/phase1_gate.src`): **`15 passed, 0 failed`** (`2m25s`).
+  - `core/crypto/ct_primitives.src` (`check 6.694 s, test 3.809 s, prove 0.319 s, fmt 0.201 s, certify 2.071 s`)
+  - `core/security/ssrf_guard.src` (`check 1.066 s, test 2.315 s, prove 0.118 s, fmt 1.338 s, certify 4.781 s`)
+  - `core/security/path_guard.src` (`check 0.167 s, test 0.996 s, prove 0.093 s, fmt 0.289 s, certify 0.186 s`)
+  - `core/security/webhook_guard.src` (`check 1.725 s, test 3.993 s, prove 0.344 s, fmt 0.238 s, certify 2.205 s`)
+  - `core/security/redactor.src` (`check 0.277 s, test 1.283 s, prove 0.099 s, fmt 0.147 s, certify 0.294 s`)
+  - `core/security/sandbox_policy.src` (`check 0.745 s, test 1.909 s, prove 0.283 s, fmt 0.186 s, certify 1.027 s`)
+  - `core/auth/auth_service.src` (`check 1.594 s, test 7.337 s, prove 0.235 s, fmt 0.163 s, certify 2.075 s`)
+  - `core/auth/secrets_vault.src` (`check 0.289 s, test 1.079 s, prove 0.113 s, fmt 0.161 s, certify 0.280 s`)
+  - `core/auth/licensing.src` (`check 1.603 s, test 4.352 s, prove 0.391 s, fmt 0.193 s, certify 2.637 s`)
+  - `core/db/atomic_json.src` (`check 0.233 s, test 1.278 s, prove 0.122 s, fmt 0.149 s, certify 0.221 s`)
+  - `core/db/kv_store.src` (`check 0.261 s, test 1.169 s, prove 0.118 s, fmt 0.169 s, certify 0.245 s`)
+  - `core/db/schema_v178.src` (`check 14.373 s, test 11.432 s, prove 0.693 s, fmt 0.259 s, certify 13.396 s`)
+  - `core/db/omegaclaw_importer.src` (`check 7.144 s, test 8.691 s, prove 0.450 s, fmt 0.181 s, certify 10.808 s`)
+  - `verification/phase1_gate.src` (`check 0.185 s, test 0.975 s, prove 0.094 s, fmt 0.147 s, certify 0.218 s`)
+- `lume run verification/phase1_gate.src` → exit `0` (`"module_count":13,"schema_target":178,"status":"ready"`).
+- `lume audit unsafe`: `11/13` modules have `0` unsafe lines outside stdlib; `schema_v178.src` has `1` (`chameleon_door()`), `omegaclaw_importer.src` has `3` (`chameleon_door()` + `buf_addr` for read-only `sqlite3_open_v2`).
+- `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
+- **Next Step:** Awaiting Ricardo Bueno's approval to commit Phase 1 locally and begin **Phase 2** (`protocols/ipc/`, `runtime/providers/`).

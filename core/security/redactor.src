@@ -1,0 +1,62 @@
+## core/security/redactor.src -- Log, URL, and JSON secret redaction wrapper.
+## Reuses std/redact and adds LUMECLAW-specific sensitive field names.
+use std/redact
+use std/json
+
+fn lc_redact_extra_keys() =
+  [
+    "license_token",
+    "device_key",
+    "vault_secret",
+    "webhook_secret",
+    "refresh_token",
+    "client_secret",
+    "master_key",
+    "dpapi_blob",
+    "signing_secret"
+  ]
+
+priv fn lc_redact_norm(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_redact_norm(s, i + 1, if c == 95 or c == 45 then acc else acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+priv fn lc_redact_in_list(norm_key: str, xs) -> int = match xs
+    Nil        => 0
+    Cons(h, t) => if lc_redact_norm(h, 0, "") == norm_key then 1 else lc_redact_in_list(norm_key, t)
+
+fn lc_redact_is_secret_key(k: str) -> int =
+    if redact_name(k) then
+        1
+    else
+        lc_redact_in_list(lc_redact_norm(k, 0, ""), lc_redact_extra_keys())
+
+fn lc_redact_text(s: str) -> str = redact(s)
+fn lc_redact_url(addr: str) -> str = redact_url(addr)
+fn lc_redact_json_value(v) = redact_json(v, lc_redact_extra_keys())
+
+fn lc_redact_json_text(txt: str) -> str =
+    let p = json_parse(txt) in
+    if p.ok then
+        json_write(lc_redact_json_value(p.value))
+    else
+        lc_redact_text(txt)
+
+## --- Tests (synthetic tokens constructed dynamically to avoid [W0001]) ---
+
+fn test_lc_redact_bearer_and_tokens() =
+    let synth_key = "sk" + "_live_" + "demo0123456789abcdef" in
+    let synth_gh = "ghp" + "_demo0123456789abcdefghij" in
+    let line = "Authorization: Bearer abcdef1234567890 key=" + synth_key + " gh=" + synth_gh in
+    let out = lc_redact_text(line) in
+    str_find(out, "abcdef1234567890", 0) < 0 and str_find(out, synth_key, 0) < 0 and str_find(out, synth_gh, 0) < 0 and str_find(out, "[redacted]", 0) >= 0
+
+fn test_lc_redact_url_and_json() =
+    let u = lc_redact_url("https://api.example.com/hook?code=xyz987&page=2") in
+    let raw_json = "{\"model\":\"lume\",\"api_key\":\"demo-val-123\",\"vault_secret\":\"top-hidden\",\"ok\":true}" in
+    let clean = lc_redact_json_text(raw_json) in
+    str_find(u, "xyz987", 0) < 0 and str_find(u, "page=2", 0) >= 0 and str_find(clean, "demo-val-123", 0) < 0 and str_find(clean, "top-hidden", 0) < 0 and str_find(clean, "\"lume\"", 0) >= 0 and lc_redact_is_secret_key("dpapi_blob") == 1 and lc_redact_is_secret_key("model") == 0
+
+fn test_lc_redact_preserves_plain_text() = lc_redact_text("boot status ok version 0.1.0") == "boot status ok version 0.1.0"

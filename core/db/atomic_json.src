@@ -1,0 +1,56 @@
+## core/db/atomic_json.src -- Crash-safe atomic JSON persistence.
+## Writes serialized JSON to a PID-scoped temp file with fs_write_sync, then
+## atomically renames it over the target path.
+use std/json
+
+fn lc_ajson_write(path: str, jval) =
+    if count(path) == 0 then
+        {ok: 0, err: "empty path"}
+    else
+        let tmp = path + ".tmp." + str(os_getpid()) in
+        let body = json_write(jval) in
+        if fs_write_sync(tmp, body) != 1 then
+            let z = fs_remove(tmp) in
+            {ok: 0, err: "temp write failed"}
+        else if fs_rename(tmp, path) != 1 then
+            let z = fs_remove(tmp) in
+            {ok: 0, err: "atomic rename failed"}
+        else
+            {ok: 1, err: ""}
+
+fn lc_ajson_read(path: str) =
+    if count(path) == 0 then
+        {ok: 0, value: jv_null(), err: "empty path"}
+    else if fs_path_exists(path) != 1 then
+        {ok: 0, value: jv_null(), err: "not_found"}
+    else
+        let txt = fs_read_file(path) in
+        let p = json_parse(txt) in
+        if p.ok then
+            {ok: 1, value: p.value, err: ""}
+        else
+            {ok: 0, value: jv_null(), err: p.err}
+
+priv fn lc_ajson_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_ajson_roundtrip_and_overwrite() =
+  let p = lc_ajson_tmp_dir() + "/lumeclaw_ajson_test_" + str(os_getpid()) + ".json" in
+  let v1 = jv_obj([jv_field("schema", jv_int(178)), jv_field("app", jv_str("LUMECLAW"))]) in
+  let v2 = jv_obj([jv_field("schema", jv_int(179)), jv_field("app", jv_str("LUMECLAW"))]) in
+  let w1 = lc_ajson_write(p, v1) in
+  let r1 = lc_ajson_read(p) in
+  let w2 = lc_ajson_write(p, v2) in
+  let r2 = lc_ajson_read(p) in
+  let z = fs_remove(p) in
+  w1.ok == 1 and r1.ok == 1 and json_int(json_get(r1.value, "schema")) == 178 and
+  w2.ok == 1 and r2.ok == 1 and json_int(json_get(r2.value, "schema")) == 179 and
+  json_str(json_get(r2.value, "app")) == "LUMECLAW"
+
+fn test_lc_ajson_rejects_corrupt_json() =
+    let p = lc_ajson_tmp_dir() + "/lumeclaw_ajson_bad_" + str(os_getpid()) + ".json" in
+    let w = fs_write_sync(p, "{not valid json") in
+    let r = lc_ajson_read(p) in
+    let z = fs_remove(p) in
+    w == 1 and r.ok == 0

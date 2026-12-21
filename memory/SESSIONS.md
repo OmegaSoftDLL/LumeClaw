@@ -13,4 +13,10 @@
    - Studied complete `lume help --all`, `lume manual ref`, `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through `2026.51.25`).
    - Fixed remaining stale `1.1.0` / `--target x86_64-windows-gui` / `Awaiting Latest Lume` references across docs and subsystem READMEs.
    - Created `memory/` (5 docs) and `agents/` (6 docs including `roster/` and `memories/` templates).
-   - **Status:** Holding **Phase 1** until Ricardo Bueno confirms the Lume dev finished checking `C:\Lume`.
+6. **Phase 1 Implemented & Verified (13 Core Modules + Gate):**
+   - Ricardo Bueno cleared Phase 1 (`"ele ja liberou a lume inicie"`).
+   - Built `core/crypto/ct_primitives.src`, `core/security/{ssrf_guard,path_guard,webhook_guard,redactor,sandbox_policy}.src`, `core/auth/{auth_service,secrets_vault,licensing}.src`, `core/db/{atomic_json,kv_store,schema_v178,omegaclaw_importer}.src`, and `verification/phase1_gate.src`.
+   - Verified with `lume verify --jobs=2`: **`15 passed, 0 failed`** (`check`, `test`, `prove`, `fmt`, `certify` in `2m25s`).
+   - `lume run verification/phase1_gate.src` exit `0`, `lume audit unsafe` (`11/13` zero unsafe lines), `CRLF_COUNT=0`.
+   - Confirmed bare cross-directory imports (`use core/security/sandbox_policy`) pass `lume check` (`exit 0`).
+   - **Status:** Phase 1 complete and uncommitted (awaiting Ricardo's confirmation to commit locally and advance to **Phase 2**).

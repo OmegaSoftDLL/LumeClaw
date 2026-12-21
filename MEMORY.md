@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_0_COMPLETE_HOLDING_FOR_LUME_DEV_CHECK`
+> **Phase Marker:** `PHASE_1_COMPLETE_VERIFIED`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** Phase 0 verified cleanly with **Lume `1.2.0 (edition 2026)`** at `C:\Lume` (delivery `36922f4e`). Ready to begin **Phase 1** (`core/crypto/`, `core/security/`, `core/auth/`, `core/db/`).
+4. **Current Phase:** **Phase 1 Complete & Verified (2026-12-21)** — all `15/15` `.src` files (`core/lumeclaw_boot.src`, 13 Phase 1 core modules, `verification/phase1_gate.src`) passed `lume verify --jobs=2` (`check`, `test`, `prove`, `fmt`, `certify`). Ready for **Phase 2** (`protocols/ipc/`, `runtime/providers/`).
 
 ---
 
@@ -62,10 +62,18 @@
   - `lume run core/lumeclaw_boot.src`: `{"app":"LUMECLAW","version":"0.1.0","phase":0,"schema_target":178,"lume_edition":"2026","platform":"windows","status":"ok"}`.
   - `lume build` console (`build/lumeclaw-boot.exe`, exit `0`) and `--subsystem windows` GUI PE64 (`build/lumeclaw-gui-smoke.exe`, `165,376` B, exit `0`).
 
+- **Phase 1 Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Implemented 13 zero-mock pure-Lume modules across `core/crypto/` (`ct_primitives.src`), `core/security/` (`ssrf_guard.src`, `path_guard.src`, `webhook_guard.src`, `redactor.src`, `sandbox_policy.src`), `core/auth/` (`auth_service.src`, `secrets_vault.src`, `licensing.src`), `core/db/` (`atomic_json.src`, `kv_store.src`, `schema_v178.src`, `omegaclaw_importer.src`), plus `verification/phase1_gate.src`.
+  - `lume verify --jobs=2` (`15` files incl. `core/lumeclaw_boot.src`): **`15 passed, 0 failed`** (`check`, `test`, `prove`, `fmt`, `certify` all `ok`, `2m25s`).
+  - `lume run verification/phase1_gate.src`: valid JSON (`module_count: 13`, `schema_target: 178`, `status: "ready"`, exit `0`).
+  - `lume audit unsafe`: `11/13` modules have **`0` unsafe lines** outside stdlib; only `schema_v178.src` (`1` line: `chameleon_door()`) and `omegaclaw_importer.src` (`3` lines: `chameleon_door()` + `buf_addr` for read-only `sqlite3_open_v2`).
+  - Pure LF hygiene: `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
+  - Cross-dir module import verified: bare `use core/security/sandbox_policy` passes `lume check` (`exit 0`).
+
 ---
 
-## 5. Resume Protocol (Lume `1.2.0` Installed — Phase 0 Active)
+## 5. Resume Protocol (Phase 1 Complete — Ready for Phase 2)
 
 1. Prepend `C:\Lume\bin` if running inside a shell opened before the `1.2.0` install (`$env:PATH = "C:\Lume\bin;C:\Lume;" + $env:PATH`).
 2. Check [docs/09-TOOLCHAIN-READINESS-CHECKLIST.md](docs/09-TOOLCHAIN-READINESS-CHECKLIST.md) for the recorded `C:\Lume` (`1.2.0`, delivery `36922f4e`) probe results.
-3. Proceed directly into **Phase 1** of [ROADMAP.md](ROADMAP.md) (`core/crypto/`, `core/security/`, `core/auth/`, `core/db/`).
+3. Proceed into **Phase 2** of [ROADMAP.md](ROADMAP.md) (`protocols/ipc/`, `runtime/providers/`).

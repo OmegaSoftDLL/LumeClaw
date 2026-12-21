@@ -1,0 +1,80 @@
+## core/security/sandbox_policy.src -- Workspace sandbox profiles & OS confine bridge.
+## Profiles: FullLocal, ReadOnly, IsolatedWorktree, RestrictedNetwork.
+## Unknown profile strings fail closed to ReadOnly.
+use std/confine
+
+type SandboxProfile = enum FullLocal | ReadOnly | IsolatedWorktree | RestrictedNetwork
+
+fn lc_sbox_parse(name: str) -> SandboxProfile =
+    if name == "full-local" then
+        FullLocal
+    else if name == "isolated-worktree" then
+        IsolatedWorktree
+    else if name == "restricted-network" then
+        RestrictedNetwork
+    else
+        ReadOnly
+
+fn lc_sbox_name(p: SandboxProfile) -> str = match p
+    FullLocal         => "full-local"
+    ReadOnly          => "read-only"
+    IsolatedWorktree  => "isolated-worktree"
+    RestrictedNetwork => "restricted-network"
+
+fn lc_sbox_allows_write(p: SandboxProfile) -> int = match p
+    FullLocal         => 1
+    ReadOnly          => 0
+    IsolatedWorktree  => 1
+    RestrictedNetwork => 1
+
+fn lc_sbox_allows_network(p: SandboxProfile) -> int = match p
+    FullLocal         => 1
+    ReadOnly          => 0
+    IsolatedWorktree  => 1
+    RestrictedNetwork => 0
+
+fn lc_sbox_allows_shell(p: SandboxProfile) -> int = match p
+    FullLocal         => 1
+    ReadOnly          => 0
+    IsolatedWorktree  => 1
+    RestrictedNetwork => 1
+
+fn lc_sbox_requires_worktree(p: SandboxProfile) -> int = match p
+    FullLocal         => 0
+    ReadOnly          => 0
+    IsolatedWorktree  => 1
+    RestrictedNetwork => 0
+
+fn lc_sbox_clamp_timeout(ms: int) -> int
+  requires ms >= 0 and ms <= 10000000
+  ensures result >= 1000 and result <= 3600000
+=
+  if ms < 1000 then 1000
+  else if ms > 3600000 then 3600000
+  else ms
+
+law lc_sbox_timeout_floor() = lc_sbox_clamp_timeout(0) == 1000
+law lc_sbox_timeout_ceiling() = lc_sbox_clamp_timeout(9999999) == 3600000
+
+fn lc_sbox_confine_limits(p: SandboxProfile, timeout_ms: int, memory_mb: int) =
+  let safe_ms = if timeout_ms < 0 then 1000 else if timeout_ms > 10000000 then 3600000 else lc_sbox_clamp_timeout(timeout_ms) in
+  let safe_mem = if memory_mb < 0 then 0 else memory_mb in
+  let base = confine_limits(safe_ms) in
+  {base with memory_mb: safe_mem, network: lc_sbox_allows_network(p)}
+
+fn lc_sbox_os_status() =
+    let reason = confine_supported() in
+    if count(reason) == 0 then
+        {supported: 1, reason: ""}
+    else
+        {supported: 0, reason: reason}
+
+## --- Tests ---
+
+fn test_lc_sbox_profiles_and_fail_closed() = lc_sbox_name(lc_sbox_parse("full-local")) == "full-local" and lc_sbox_name(lc_sbox_parse("isolated-worktree")) == "isolated-worktree" and lc_sbox_name(lc_sbox_parse("restricted-network")) == "restricted-network" and lc_sbox_name(lc_sbox_parse("unknown-mode")) == "read-only" and lc_sbox_allows_write(ReadOnly) == 0 and lc_sbox_allows_shell(ReadOnly) == 0 and lc_sbox_allows_network(RestrictedNetwork) == 0 and lc_sbox_requires_worktree(IsolatedWorktree) == 1 and lc_sbox_allows_network(FullLocal) == 1
+
+fn test_lc_sbox_confine_limits_and_probe() =
+    let lim_rn = lc_sbox_confine_limits(RestrictedNetwork, 50, 512) in
+    let lim_fl = lc_sbox_confine_limits(FullLocal, 99999999, 1024) in
+    let st = lc_sbox_os_status() in
+    lim_rn.timeout_ms == 1000 and lim_rn.memory_mb == 512 and lim_rn.network == 0 and lim_fl.timeout_ms == 3600000 and lim_fl.memory_mb == 1024 and lim_fl.network == 1 and (st.supported == 0 or st.supported == 1)

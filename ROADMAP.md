@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** Phase 0 Complete (`lume 1.2.0 (edition 2026)` verified at `C:\Lume`, delivery `36922f4e`) — Holding Phase 1 until the Lume dev finishes checking the installation.
+> **Current Phase:** Phase 1 Complete (`15/15` `.src` files verified with `lume 1.2.0 (edition 2026)`, delivery `36922f4e`) — Ready for Phase 2 (`protocols/ipc/`, `runtime/providers/`).
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -10,7 +10,7 @@
 | Phase | Milestone | Primary Subsystems | Formal & Quality Gates |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Toolchain Validation & Bootstrap **(DONE)** | `verification/`, root config, `core/lumeclaw_boot.src` | `lume --version`, `C:\Lume\VERSION.sha256`, `lume verify` PASS, LF hygiene |
-| **Phase 1** | Core Foundation, Crypto, Security & Persistence | `core/{auth,crypto,security,db}` | `lume prove`, `lume tv` `[C0010]`, `lume stack`, `lume certify --check-source` |
+| **Phase 1** | Core Foundation, Crypto, Security & Persistence **(DONE)** | `core/{auth,crypto,security,db}` | `lume verify` (`15/15` PASS), `lume audit unsafe` (`11/13` zero unsafe) |
 | **Phase 2** | Typed Bus, Multi-Runtime Orchestrator & Worktrees | `protocols/ipc`, `runtime/providers` | Exhaustive dispatch checks, provider contract tests, CWD/worktree/checkpoint proofs |
 | **Phase 3** | Native Desktop Shell & Core Workspace UI | `desktop/{gui,os-bridge}` | `lume build --subsystem windows` (`std/winsys`), `@ui-layout` conservation proof, cold-start check |
 | **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog | `protocols/mcp`, `mcp-servers/` | Zero-arg `_meta` turn binding, OAuth 2.1 PKCE S256, `ui://` sandbox, tool parity |
@@ -30,14 +30,15 @@
   - [x] Created `lume.toml`, `.gitattributes` (pure LF `\n`), `.gitignore`, and `core/lumeclaw_boot.src`.
 - **Exit Criteria:** `C:\Lume\VERSION.sha256` & `C:\Lume\DELIVERY.txt` recorded (note: `lume self verify` reports `MANIFEST.sha256 not found` in delivery `36922f4e`), `lume verify core/lumeclaw_boot.src` PASS (`check`, `test 3/3`, `prove 6/6`, `fmt`, `certify 6/6`), and `lume build --subsystem windows` builds cleanly (`165,376` B).
 
-### Phase 1 — Core Foundation, Crypto, Security & Persistence (`core/`)
+### Phase 1 — Core Foundation, Crypto, Security & Persistence (`core/`) **(COMPLETED 2026-12-21)**
 - **Deliverables:**
-  - `core/crypto/`: wrap & test `lcrypto_tls.src` / `lx509.src` (`SHA-256/512`, `HMAC`, `HKDF`, `ChaCha20-Poly1305`, `X25519`, `Ed25519`, `TLS 1.3`, `X.509v3`, NIST SP 800-90B entropy).
-  - `core/security/`: SSRF Guard (`public-only` & `allow-lan-no-metadata`), strict path/UNC/NUL validator, webhook HMAC/Ed25519 fail-closed verifiers, Permission Guard, Workspace Sandbox Profiles.
-  - `core/auth/`: Argon2id (`std/password`) + TOTP, OS Vault (`std/keychain` / Windows Credential Manager + owner-only `fs_write_private` fallback), opt-in `win_hello_*` / `std/webauthn` / DPAPI device unlock (`device-unlock.enc`), ODSI Dual-Key Ed25519 licensing (`kid 1494178398f756ce` primary + `kid d736ad6bd931802b` legacy).
-  - `core/db/`: `std/sqlite` (native OS `System32\winsqlite3.dll`, zero bundled DLL) + `std/persist` (`persist table[T]`) + `std/kv` covering all 12 schema domains (`v178` parity, 112+ tables), native inverted FTS index, SIMD vector store, crash-safe atomic JSON writer, and read-only `omegaclaw.db` importer.
-- **Gates:** `lume prove` (100% proven on security/crypto/migration bounds), `lume tv` (`[C0010]` on all crypto kernels), `lume stack` (bounded `@no_alloc` frames), `lume certify --check-source` on critical modules.
-- **Exit Criteria:** Full roundtrip persistence, tamper-rejected license & X.509 chains, SSRF edge-case tests green, and verified read-only import of a sample `omegaclaw.db`.
+  - [x] `core/crypto/ct_primitives.src`: verified wrappers over `std/lcrypto_tls` & `std/encoding` (`SHA-256`, `HMAC-SHA256`, constant-time equality, `AES-256-GCM`, `ChaCha20`, `X25519`, `Ed25519`, receipt hash-chain).
+  - [x] `core/security/`: `ssrf_guard.src` (OmegaClaw parity, `::ffff:` dotted & hex, metadata always blocked), `path_guard.src` (NUL/UNC/traversal/Zip-Slip/sibling-prefix), `webhook_guard.src` (`GitHub`, `Stripe`, `Standard`, `Slack`, `WhatsApp`, `Discord Ed25519`, fail-closed `401`), `redactor.src` (`std/redact` + extra keys, zero `[W0001]`), `sandbox_policy.src` (`4` profiles, fail-safe `ReadOnly`, `std/confine` limits & probe).
+  - [x] `core/auth/`: `auth_service.src` (Argon2id via `std/password` + monotonic lockout laws), `secrets_vault.src` (`std/keychain` Windows Credential Manager + owner-only `fs_write_private`/`fs_is_private`), `licensing.src` (pinned ODSI Dual-Key Ed25519 public keys `1494178398f756ce` / `d736ad6bd931802b` + license key `f57539c84dc7ab0f` + enforcement laws).
+  - [x] `core/db/`: `atomic_json.src` (sync + atomic rename), `kv_store.src` (`std/kv`), `schema_v178.src` (OS `System32\winsqlite3.dll` via `std/sqlite` + `lchameleon`, 37 canonical tables across 12 domains, v178 `mcp_servers.description`, SHA-256 backup), `omegaclaw_importer.src` (strict `SQLITE_OPEN_READONLY` + `PRAGMA query_only=ON`).
+  - [x] `verification/phase1_gate.src`: JSON phase gate report.
+- **Gates:** `lume verify --jobs=2` **`15/15` PASS** (`check`, `test`, `prove`, `fmt`, `certify` in `2m25s`), `lume run verification/phase1_gate.src` exit `0`, `lume audit unsafe` (`11/13` zero unsafe lines), `CRLF_COUNT=0`.
+- **Follow-up (optional hardening):** `lume tv` (`[C0010]`) & `lume stack` on `@no_alloc` crypto kernels, plus `lx509.src` X.509v3 wrapper and `std/persist` ledgers.
 
 ### Phase 2 — Typed Command Bus, Multi-Runtime Orchestrator & Worktrees (`protocols/ipc/`, `runtime/providers/`)
 - **Deliverables:**

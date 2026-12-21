@@ -1,0 +1,70 @@
+## core/auth/auth_service.src -- Local Argon2id authentication & lockout state machine.
+## Uses std/password (RFC 9106 OWASP PHC, 19 MiB / 2 passes, constant-time verify).
+use std/password
+
+type LockState = enum Unlocked | Locked | LockoutWait
+
+fn lc_auth_min_password_len() -> int = 8
+
+fn lc_auth_lockout_secs(attempts: int) -> int
+  requires attempts >= 0 and attempts <= 100
+  ensures result >= 0 and result <= 3600
+=
+  if attempts < 5 then 0
+  else if attempts == 5 then 30
+  else if attempts == 6 then 60
+  else if attempts == 7 then 300
+  else if attempts == 8 then 900
+  else 3600
+
+law lc_auth_under_threshold_zero(a: int) =
+  if a >= 0 and a < 5 then lc_auth_lockout_secs(a) == 0 else 1 == 1
+
+law lc_auth_lockout_monotonic(a: int, b: int) =
+  if a >= 0 and b >= a and b <= 100 then
+    lc_auth_lockout_secs(b) >= lc_auth_lockout_secs(a)
+  else 1 == 1
+
+fn lc_auth_state_after_fail(attempts: int) -> LockState = if attempts >= 5 then LockoutWait else Locked
+
+fn lc_auth_lock_state_name(st: LockState) -> str = match st
+    Unlocked    => "unlocked"
+    Locked      => "locked"
+    LockoutWait => "lockout-wait"
+
+fn lc_auth_hash_password(pw: str) =
+    if count(pw) < lc_auth_min_password_len() then
+        {ok: 0, hash: "", err: "password must be at least 8 characters"}
+    else
+        let h = password_hash(pw) in
+        if count(h) == 0 then
+            {ok: 0, hash: "", err: "os entropy unavailable"}
+        else
+            {ok: 1, hash: h, err: ""}
+
+fn lc_auth_verify_password(stored_hash: str, pw: str) -> int =
+    if count(stored_hash) == 0 or count(pw) == 0 then
+        0
+    else if password_verify(stored_hash, pw) then
+        1
+    else
+        0
+
+## Equal-cost verification path when the user account does not exist.
+fn lc_auth_verify_missing_user(pw: str) -> int =
+    let ignored = password_verify(password_dummy(), pw) in
+    if ignored then
+        0
+    else
+        0
+
+fn lc_auth_needs_rehash(stored_hash: str) -> int = if password_needs_rehash(stored_hash) then 1 else 0
+
+## --- Tests ---
+
+fn test_lc_auth_lockout_curve() = lc_auth_lockout_secs(0) == 0 and lc_auth_lockout_secs(4) == 0 and lc_auth_lockout_secs(5) == 30 and lc_auth_lockout_secs(6) == 60 and lc_auth_lockout_secs(7) == 300 and lc_auth_lockout_secs(8) == 900 and lc_auth_lockout_secs(12) == 3600 and lc_auth_lock_state_name(lc_auth_state_after_fail(4)) == "locked" and lc_auth_lock_state_name(lc_auth_state_after_fail(5)) == "lockout-wait"
+
+fn test_lc_auth_argon2id_roundtrip() =
+    let short_r = lc_auth_hash_password("1234567") in
+    let ok_r = lc_auth_hash_password("sovereign-lumeclaw-2026") in
+    short_r.ok == 0 and ok_r.ok == 1 and lc_auth_verify_password(ok_r.hash, "sovereign-lumeclaw-2026") == 1 and lc_auth_verify_password(ok_r.hash, "wrong-password-2026") == 0 and lc_auth_verify_missing_user("sovereign-lumeclaw-2026") == 0 and lc_auth_needs_rehash(ok_r.hash) == 0

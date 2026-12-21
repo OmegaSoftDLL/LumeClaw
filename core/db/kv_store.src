@@ -1,0 +1,30 @@
+## core/db/kv_store.src -- Verified wrapper over std/kv (stable).
+## Lightweight immutable key/value persistence with atomic save.
+use std/kv
+
+fn lc_kv_open(path: str) = kv_open(path)
+fn lc_kv_empty() = kv_empty()
+
+fn lc_kv_get_or(store, key: str, default_val: str) -> str =
+    if kv_has(store, key) == 1 then
+        kv_get(store, key)
+    else
+        default_val
+
+fn lc_kv_set(store, key: str, val: str) = kv_set(store, key, val)
+fn lc_kv_del(store, key: str) = kv_del(store, key)
+fn lc_kv_count(store) -> int = kv_count(store)
+fn lc_kv_save(store, path: str) -> int = kv_save(store, path)
+
+priv fn lc_kv_tmp_dir() -> str = let t = os_getenv("TEMP") in if count(t) > 0 then t else "."
+
+## --- Tests ---
+
+fn test_lc_kv_roundtrip() =
+    let p = lc_kv_tmp_dir() + "/lumeclaw_kv_test_" + str(os_getpid()) + ".kv" in
+    let s1 = lc_kv_set(lc_kv_set(lc_kv_empty(), "theme", "dark"), "lang", "pt-BR") in
+    let s2 = lc_kv_del(lc_kv_set(s1, "theme", "obsidian"), "lang") in
+    let saved = lc_kv_save(s2, p) in
+    let loaded = lc_kv_open(p) in
+    let z = fs_remove(p) in
+    saved == 1 and lc_kv_count(loaded) == 1 and lc_kv_get_or(loaded, "theme", "light") == "obsidian" and lc_kv_get_or(loaded, "lang", "en") == "en"
