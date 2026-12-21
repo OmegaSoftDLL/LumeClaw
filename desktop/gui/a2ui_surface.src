@@ -1,0 +1,52 @@
+## desktop/gui/a2ui_surface.src -- Safe declarative ui:// A2UI widget
+## allowlist, depth/node budget proofs, and dangerous-tag rejection.
+use std/json
+
+fn lc_a2ui_tag_allowed(tag: str) -> int =
+    if tag == "card" or tag == "text" or tag == "badge" or tag == "table" or tag == "button" or tag == "code" or tag == "tabs" or tag == "progress" or tag == "alert" or tag == "kv" then
+        1
+    else
+        0
+
+fn lc_a2ui_tag_count() -> int = 10
+
+fn lc_a2ui_tree_within_budget(depth: int, nodes: int) -> int
+  requires depth >= 0 and depth <= 64
+  requires nodes >= 0 and nodes <= 10000
+  ensures result == 0 or (depth <= 8 and nodes <= 256)
+=
+  if depth <= 8 and nodes <= 256 then 1 else 0
+
+law lc_a2ui_deep_tree_rejected() = lc_a2ui_tree_within_budget(9, 10) == 0
+law lc_a2ui_node_bomb_rejected() = lc_a2ui_tree_within_budget(2, 300) == 0
+law lc_a2ui_normal_tree_ok() = lc_a2ui_tree_within_budget(4, 32) == 1
+
+fn lc_a2ui_surface_json(surface_id: str, root_tag: str, depth: int, nodes: int) -> str =
+  let safe_tag = if lc_a2ui_tag_allowed(root_tag) == 1 then root_tag else "card" in
+  let sd = if depth < 0 then 0 else if depth > 64 then 64 else depth in
+  let sn = if nodes < 0 then 0 else if nodes > 10000 then 10000 else nodes in
+  let ok = lc_a2ui_tag_allowed(root_tag) == 1 and lc_a2ui_tree_within_budget(sd, sn) == 1 in
+  json_write(jv_obj([
+    jv_field("schema", jv_str("lumeclaw-a2ui-v1")),
+    jv_field("uri", jv_str("ui://" + surface_id)),
+    jv_field("root_tag", jv_str(safe_tag)),
+    jv_field("allowed", jv_bool(ok)),
+    jv_field("depth", jv_int(sd)),
+    jv_field("nodes", jv_int(sn))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_a2ui_allowlist_and_budget() =
+  let good = lc_a2ui_surface_json("panel-1", "card", 3, 12) in
+  let bad = lc_a2ui_surface_json("panel-x", "script", 1, 1) in
+  let pg = json_parse(good) in
+  let pb = json_parse(bad) in
+  lc_a2ui_tag_allowed("card") == 1 and
+  lc_a2ui_tag_allowed("table") == 1 and
+  lc_a2ui_tag_allowed("script") == 0 and
+  lc_a2ui_tag_allowed("iframe") == 0 and
+  lc_a2ui_tag_allowed("object") == 0 and
+  lc_a2ui_tag_allowed("embed") == 0 and
+  pg.ok and json_bool(json_get(pg.value, "allowed")) and
+  pb.ok and not json_bool(json_get(pb.value, "allowed"))
