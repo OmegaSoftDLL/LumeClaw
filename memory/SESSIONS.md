@@ -100,7 +100,7 @@
     - **Block 2 (`a9628da`):** `verification/crypto_rt_hardening.src` (`lume verify` `1/1`, `lume stack` `4/4` bounded `40 B` max, `lume tv` constant-time branch-free validated!).
     - **Block 3 (`58aecdc`):** `core/db/state_repo.src` + `core/lumeclaw_cli.src` (`19` cmds, **`build/lumeclaw-cli.exe` `1,061,376` B**, disk persistence verified across processes).
     - **Block 4:** `mcp-servers/lumeclaw_mcp_server.src` -> **`build/lumeclaw-mcp.exe` (`827,392` B)**, `1/1` PASS, `0` new unsafe, live-tested raw & `Content-Length`-framed JSON-RPC 2.0 on disk SQLite `v178`.
-    - **Block 5:** `protocols/channels/companion_httpd.src` -> **`build/lumeclaw-companion.exe` (`2,226,688` B)**, `1/1` PASS, `0` new unsafe, `--check-routes` verified (`7` routes); logged Rule #21 (`std/httpd` `cannot listen on 127.0.0.1:<port>` on Windows `2026.51.25`).
+    - **Block 5:** `protocols/channels/companion_httpd.src` -> **`build/lumeclaw-companion.exe` (`2,226,688` B)**, `1/1` PASS, `0` new unsafe, live-verified on Windows port `18130` (`200`/`401`/`12,252` B Prometheus; `48061..48160` was Hyper-V/WSL2 excluded range, Rule #21 corrected).
     - **Status:** **`136/136` project `.src` files verified** and committed locally on `main` (`0` remotes, through `afea481`).
 20. **GUI Components, 6-Server MCP, Release Signer CLI & Archmap CLI (`143/143` `.src`, `5` PE64 `.exe`, 2026-12-21):**
     - **Block A (`97f7297`):** `desktop/gui/{theme_tokens,markdown_blocks,diff_and_terminal_grid,a2ui_surface}.src` + `verification/phase3_gui_components_gate.src` (`5/5` PASS, `0` unsafe even transitively).
