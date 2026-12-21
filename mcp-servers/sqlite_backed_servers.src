@@ -26,6 +26,21 @@ priv fn lc_mcpsq_tools_for(server_name: str) =
       lc_mcps_tool_def("memory_save", "Save scoped memory"),
       lc_mcps_tool_def("memory_count", "Count scoped memories")
     ])
+  else if server_name == "knowledge-base" then
+    jv_arr([
+      lc_mcps_tool_def("kb_save", "Save scoped knowledge chunk"),
+      lc_mcps_tool_def("kb_count", "Count scoped knowledge chunks")
+    ])
+  else if server_name == "lumeclaw-skills" then
+    jv_arr([
+      lc_mcps_tool_def("skills_summary", "Summarize built-in skills"),
+      lc_mcps_tool_def("skill_has", "Check built-in skill slug")
+    ])
+  else if server_name == "lumeclaw-pipeline-control" then
+    jv_arr([
+      lc_mcps_tool_def("pipeline_create", "Create harness project"),
+      lc_mcps_tool_def("pipeline_count", "Count harness projects")
+    ])
   else jv_arr(Nil)
 
 priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
@@ -69,6 +84,44 @@ priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
     else
       let cnt = lc_repo_memory_count_scoped(db, sc, sid) in
       lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "knowledge-base" and tool == "kb_save" then
+    let sc = json_str(json_get(args, "scope")) in
+    let sid = json_str(json_get(args, "scope_id")) in
+    if (sc != "global" and sc != "workspace" and sc != "agent") then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result("invalid scope", 1))
+    else
+      let r = sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunks (id, source_id, scope, scope_id, chunk_index, text) VALUES (?1, ?2, ?3, ?4, 0, ?5);", [json_str(json_get(args, "id")), json_str(json_get(args, "source_id")), sc, sid, json_str(json_get(args, "text"))]) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "knowledge-base" and tool == "kb_count" then
+    let sc = json_str(json_get(args, "scope")) in
+    let sid = json_str(json_get(args, "scope_id")) in
+    if (sc != "global" and sc != "workspace" and sc != "agent") then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result("invalid scope", 1))
+    else
+      let q = sqlite_query(db, "SELECT COUNT(*) FROM knowledge_chunks WHERE scope = ?1 AND scope_id = ?2;", [sc, sid]) in
+      let cnt = if q.ok != 1 then 0 else match q.rows
+        Nil => 0
+        Cons(row, rest) => match row
+          Nil => 0
+          Cons(cell, more) => toint(cell) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-skills" and tool == "skills_summary" then
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("builtin_skills", jv_int(18)), jv_field("format", jv_str("lumeskill-lf"))])), 0))
+  else if server_name == "lumeclaw-skills" and tool == "skill_has" then
+    let sl = json_str(json_get(args, "slug")) in
+    let found = if sl == "code-review" or sl == "security-audit" or sl == "debugging" or sl == "testing" or sl == "refactoring" or sl == "git-workflow" then 1 else 0 in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("slug", jv_str(sl)), jv_field("found", jv_bool(found == 1))])), 0))
+  else if server_name == "lumeclaw-pipeline-control" and tool == "pipeline_create" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO harness_projects (id, workspace_id, name, status, design_locked, created_at) VALUES (?1, ?2, ?3, 'active', 0, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "workspace_id")), json_str(json_get(args, "name"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-pipeline-control" and tool == "pipeline_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM harness_projects;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
   else lc_mcps_err_envelope(prep.id_val, 0 - 32602, "unknown tool: " + tool)
 
 fn lc_mcpsq_handle_raw(db, server_name: str, req_json: str) -> str =
@@ -123,8 +176,18 @@ fn test_lc_mcpsq_live_framed_roundtrip() =
     let r_ms = lc_mcpsq_handle_raw(db, "memory-search", lc_mcpsq_make_req(6, "memory_save", jv_obj([jv_field("id", jv_str("m1")), jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1")), jv_field("content", jv_str("fact"))]), 1)) in
     let r_mc1 = lc_mcpsq_handle_raw(db, "memory-search", lc_mcpsq_make_req(7, "memory_count", jv_obj([jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1"))]), 1)) in
     let r_mc2 = lc_mcpsq_handle_raw(db, "memory-search", lc_mcpsq_make_req(8, "memory_count", jv_obj([jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w2"))]), 1)) in
+    let r_kb = lc_mcpsq_handle_raw(db, "knowledge-base", lc_mcpsq_make_req(9, "kb_save", jv_obj([jv_field("id", jv_str("k1")), jv_field("source_id", jv_str("src1")), jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1")), jv_field("text", jv_str("chunk"))]), 1)) in
+    let r_kbc = lc_mcpsq_handle_raw(db, "knowledge-base", lc_mcpsq_make_req(10, "kb_count", jv_obj([jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1"))]), 1)) in
+    let r_sk = lc_mcpsq_handle_raw(db, "lumeclaw-skills", lc_mcpsq_make_req(11, "skills_summary", jv_obj(Nil), 1)) in
+    let r_skh = lc_mcpsq_handle_raw(db, "lumeclaw-skills", lc_mcpsq_make_req(12, "skill_has", jv_obj([jv_field("slug", jv_str("code-review"))]), 1)) in
+    let r_pc = lc_mcpsq_handle_raw(db, "lumeclaw-pipeline-control", lc_mcpsq_make_req(13, "pipeline_create", jv_obj([jv_field("id", jv_str("p1")), jv_field("workspace_id", jv_str("w1")), jv_field("name", jv_str("Dev"))]), 1)) in
+    let r_pcc = lc_mcpsq_handle_raw(db, "lumeclaw-pipeline-control", lc_mcpsq_make_req(14, "pipeline_count", jv_obj(Nil), 1)) in
     let cl = sqlite_close(db) in
     s.ok == 1 and lc_mcpsq_is_err(r_bc) == 0 and d_bl_ok.ok == 1 and
     lc_mcpsq_is_err(d_bl_ok.body) == 0 and str_find(d_bl_ok.body, "board_count", 0) >= 0 and
     lc_mcpsq_is_err(r_bl_bad) == 1 and lc_mcpsq_is_err(r_cc) == 0 and lc_mcpsq_is_err(r_cm) == 0 and
-    lc_mcpsq_is_err(r_ms) == 0 and str_find(r_mc1, "1", 0) >= 0 and str_find(r_mc2, "0", 0) >= 0 and cl == 1
+    lc_mcpsq_is_err(r_ms) == 0 and str_find(r_mc1, "1", 0) >= 0 and str_find(r_mc2, "0", 0) >= 0 and
+    lc_mcpsq_is_err(r_kb) == 0 and str_find(r_kbc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_sk) == 0 and str_find(r_sk, "18", 0) >= 0 and
+    lc_mcpsq_is_err(r_skh) == 0 and str_find(r_skh, "true", 0) >= 0 and
+    lc_mcpsq_is_err(r_pc) == 0 and str_find(r_pcc, "1", 0) >= 0 and cl == 1

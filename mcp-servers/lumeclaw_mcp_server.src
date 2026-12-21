@@ -9,10 +9,10 @@ use protocols/mcp/mcp_stdio
 use protocols/mcp/mcp_2026_spec
 use orchestration/agents_catalog
 
-fn lc_mcpsrv_supported_count() -> int = 3
+fn lc_mcpsrv_supported_count() -> int = 6
 
 fn lc_mcpsrv_is_supported(server_name: str) -> int =
-    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" then
+    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" or server_name == "knowledge-base" or server_name == "lumeclaw-skills" or server_name == "lumeclaw-pipeline-control" then
         1
     else
         0
@@ -34,7 +34,10 @@ fn lc_mcpsrv_version_json() -> str =
     jv_field("servers", jv_arr([
       jv_str("lumeclaw-kanban"),
       jv_str("lumeclaw-agents"),
-      jv_str("memory-search")
+      jv_str("memory-search"),
+      jv_str("knowledge-base"),
+      jv_str("lumeclaw-skills"),
+      jv_str("lumeclaw-pipeline-control")
     ])),
     jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
     jv_field("platform", jv_str(os_platform()))
