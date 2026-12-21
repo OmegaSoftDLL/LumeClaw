@@ -1,0 +1,46 @@
+## protocols/mcp/webmcp.src -- WebMCP (navigator.modelContext) adapter validator.
+use std/json
+use core/security/ssrf_guard
+
+type WebMcpAction = enum WmClick | WmFill | WmNavigate | WmExtract | WmWait
+
+fn lc_wm_steps_valid(n: int) -> int
+  requires n >= 0 and n <= 1000
+  ensures result == 0 or (n >= 1 and n <= 50)
+= if n >= 1 and n <= 50 then 1 else 0
+
+law lc_wm_zero_steps_invalid() = lc_wm_steps_valid(0) == 0
+law lc_wm_51_steps_invalid() = lc_wm_steps_valid(51) == 0
+law lc_wm_10_steps_valid() = lc_wm_steps_valid(10) == 1
+
+fn lc_wm_action_parse(name: str) =
+    if name == "click" then
+        {ok: 1, action: WmClick}
+    else if name == "fill" then
+        {ok: 1, action: WmFill}
+    else if name == "navigate" then
+        {ok: 1, action: WmNavigate}
+    else if name == "extract" then
+        {ok: 1, action: WmExtract}
+    else if name == "wait" then
+        {ok: 1, action: WmWait}
+    else
+        {ok: 0, action: WmWait}
+
+fn lc_wm_validate_adapter(name: str, origin_url: str, step_count: int) =
+    if count(name) == 0 then
+        {ok: 0, err: "empty adapter name"}
+    else if step_count < 0 or step_count > 1000 then
+        {ok: 0, err: "step count out of range"}
+    else if lc_wm_steps_valid(step_count) == 0 then
+        {ok: 0, err: "step count must be between 1 and 50"}
+    else
+        let sr = lc_ssrf_check_url(origin_url, PublicOnly) in
+        if sr.ok != 1 then
+            {ok: 0, err: sr.reason}
+        else
+            {ok: 1, err: ""}
+
+## --- Tests ---
+
+fn test_lc_wm_actions_and_adapter_guard() = (lc_wm_action_parse("click")).ok == 1 and (lc_wm_action_parse("fill")).ok == 1 and (lc_wm_action_parse("navigate")).ok == 1 and (lc_wm_action_parse("extract")).ok == 1 and (lc_wm_action_parse("wait")).ok == 1 and (lc_wm_action_parse("eval_js")).ok == 0 and (lc_wm_validate_adapter("docs-search", "https://docs.example.com/app", 5)).ok == 1 and (lc_wm_validate_adapter("bad-meta", "http://169.254.169.254/x", 5)).ok == 0 and (lc_wm_validate_adapter("bad-lan", "http://127.0.0.1:8080/x", 5)).ok == 0 and (lc_wm_validate_adapter("bad-steps", "https://docs.example.com/app", 0)).ok == 0 and (lc_wm_validate_adapter("too-many", "https://docs.example.com/app", 51)).ok == 0

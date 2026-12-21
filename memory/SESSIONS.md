@@ -27,3 +27,10 @@
    - Verified with `lume verify --jobs=2`: **`11 passed, 0 failed`** (`check`, `test`, `prove`, `fmt`, `certify` in `1m02s`).
    - `lume run verification/phase2_gate.src` exit `0`, `lume audit unsafe` (`10/10` zero unsafe lines in project code), `CRLF_COUNT=0`.
    - **Status:** Phase 2 complete and uncommitted (awaiting Ricardo's decision to commit locally and choose Phase 4 MCP core vs Phase 3 minimal GUI).
+8. **Phase 2 Committed (`422e4e1`) & Phase 4 Core MCP Implemented & Verified (9 Modules + Gate):**
+   - Ricardo Bueno authorized Phase 2 commit and instructed continuing on layers unaffected by upcoming Lume language/UI upgrades.
+   - Committed Phase 2 on `main` (`422e4e1`, `15 files changed, 1149 insertions(+), 15 deletions(-)`).
+   - Built `protocols/mcp/{turn_binding,mcp_stdio,mcp_http,oauth_pkce,mcp_apps,webmcp,catalog}.src`, `mcp-servers/shared/server_core.src`, `mcp-servers/core_registry.src`, and `verification/phase4_mcp_gate.src`.
+   - Caught & fixed `[W0006]` brace-escaping bug in `core_registry.src` test helper by switching to `json_write(jv_obj(...))`; logged rule #14 in `memory/LUME_1_2_0_KNOWLEDGE.md`.
+   - Verified with `lume verify --jobs=2`: **`10 passed (8 from cache), 0 failed`**, `lume run verification/phase4_mcp_gate.src` exit `0`, `lume audit unsafe` (`9/9` zero unsafe lines in project code), `CRLF_COUNT=0`.
+   - **Status:** Phase 4 Core complete and uncommitted (ready to commit and proceed to `runtime/router/` + `intelligence/`).

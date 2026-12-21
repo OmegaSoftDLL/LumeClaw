@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_2_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_4_CORE_COMPLETE_VERIFIED`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **Phase 2 Complete & Verified (2026-12-21)** — Phase 1 committed locally (`d541302`), and all `11/11` Phase 2 `.src` files (`protocols/ipc/`, `runtime/providers/`, `verification/phase2_gate.src`) passed `lume verify --jobs=2` (`check`, `test`, `prove`, `fmt`, `certify`). Ready for next phase (Phase 4 MCP core per co-evolution strategy, or Phase 3 minimal GUI shell).
+4. **Current Phase:** **Phase 4 Core MCP Complete & Verified (2026-12-21)** — Phase 1 (`d541302`) and Phase 2 (`422e4e1`) committed locally, and all `10/10` Phase 4 Core `.src` files (`protocols/mcp/`, `mcp-servers/shared/`, `mcp-servers/core_registry.src`, `verification/phase4_mcp_gate.src`) passed `lume verify --jobs=2`. Continuing on Lume-upgrade-independent pure-Lume layers (next: **Phase 5 `intelligence/`** or **Phase 7 `runtime/router/`**).
 
 ---
 
@@ -78,10 +78,18 @@
   - `lume audit unsafe`: **`10/10` modules have `0` unsafe lines** in project code (only `workspace_git.src` imports `std/sh` -> `pln.src` / `process.src`).
   - Pure LF hygiene: `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
 
+  - Committed locally on `main` as **`422e4e1`** (`15 files changed, 1149 insertions(+), 15 deletions(-)`, `0` remotes).
+- **Phase 4 Core MCP Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Implemented 9 zero-mock pure-Lume modules across `protocols/mcp/` (`turn_binding.src`, `mcp_stdio.src`, `mcp_http.src`, `oauth_pkce.src` [RFC 7636 S256 vector], `mcp_apps.src` [safe A2UI `ui://` projection], `webmcp.src`, `catalog.src` [29 servers / 30 dirs w/ v178 `description`]) and `mcp-servers/` (`shared/server_core.src`, `core_registry.src` [all 4 `v6.0.1` zero-arg `_meta` tools + scope-isolated `kb_search`]), plus `verification/phase4_mcp_gate.src`.
+  - Fixed one `[W0006]` brace-escaping issue in `core_registry.src` test helper by using `json_write(jv_obj(...))` (recorded in `memory/LUME_1_2_0_KNOWLEDGE.md`).
+  - `lume verify --jobs=2` (`10` files): **`10 passed (8 from cache), 0 failed`**, exit `0`.
+  - `lume run verification/phase4_mcp_gate.src`: valid JSON (`phase: "4-core"`, `module_count: 9`, `mcp_servers_catalog: 29`, `mcp_dirs: 30`, exit `0`).
+  - `lume audit unsafe`: **`9/9` modules have `0` unsafe lines** in project code.
+  - Pure LF hygiene: `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
+
 ---
 
-## 5. Resume Protocol (Phase 2 Complete — Uncommitted)
+## 5. Resume Protocol (Phase 4 Core Complete — Uncommitted)
 
 1. Prepend `C:\Lume\bin` if running inside a shell opened before the `1.2.0` install (`$env:PATH = "C:\Lume\bin;C:\Lume;" + $env:PATH`).
-2. Check [docs/09-TOOLCHAIN-READINESS-CHECKLIST.md](docs/09-TOOLCHAIN-READINESS-CHECKLIST.md) for the recorded `C:\Lume` (`1.2.0`, delivery `36922f4e`) probe results.
-3. Commit Phase 2 locally when authorized, then proceed to **Phase 4 core (`protocols/mcp/` + core `mcp-servers/`)** or **Phase 3 (`desktop/`)** per [ROADMAP.md](ROADMAP.md).
+2. Commit Phase 4 Core locally when authorized, then continue on language/UI-independent pure-Lume layers: **Phase 5 (`intelligence/{memory,knowledge,code-intel}`)** or **Phase 7 (`runtime/router/` exact `decimal` Budget Guard + Auto-Router)** per [ROADMAP.md](ROADMAP.md).

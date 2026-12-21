@@ -1,0 +1,71 @@
+## protocols/mcp/mcp_apps.src -- Safe ui:// MCP Apps validator & A2UI projection.
+## Pure declarative allowlist (zero HTML/JS execution).
+use std/json
+
+priv fn lc_uiapp_has_bad_byte(s: str, i: int) -> int =
+    if i >= count(s) then
+        0
+    else
+        let c = ord_at(s, i) in
+        if c <= 32 or c == 127 or c == 60 or c == 62 or c == 92 then
+            1
+        else
+            lc_uiapp_has_bad_byte(s, i + 1)
+
+fn lc_uiapp_uri_valid(uri: str) -> int =
+    if count(uri) < 7 or slice(uri, 0, 5) != "ui://" then
+        0
+    else if lc_uiapp_has_bad_byte(uri, 0) == 1 then
+        0
+    else if str_find(uri, "..", 0) >= 0 then
+        0
+    else
+        let rest = slice(uri, 5, count(uri)) in
+        let slash = str_find(rest, "/", 0) in
+        if slash <= 0 or slash + 1 >= count(rest) then
+            0
+        else
+            1
+
+fn lc_uiapp_component_allowed(kind: str) -> int =
+    if kind == "Card" or kind == "Stack" or kind == "Row" or kind == "Text" or kind == "Badge" or kind == "Metric" or kind == "Table" or kind == "Button" or kind == "Input" or kind == "Toggle" or kind == "Progress" or kind == "DiffView" or kind == "Chart" or kind == "ActionBar" then
+        1
+    else
+        0
+
+fn lc_uiapp_project(uri: str, descriptor_json: str) =
+  if lc_uiapp_uri_valid(uri) == 0 then
+    {ok: 0, a2ui_json: "", err: "invalid ui:// resource uri"}
+  else
+    let p = json_parse(descriptor_json) in
+    if not p.ok then
+      {ok: 0, a2ui_json: "", err: "invalid ui app descriptor json"}
+    else
+      let allow_js = json_bool(json_get(p.value, "allow_script")) in
+      let comp = json_str(json_get(p.value, "component")) in
+      if allow_js then
+        {ok: 0, a2ui_json: "", err: "script execution is forbidden in pure-lume ui:// sandbox"}
+      else if lc_uiapp_component_allowed(comp) == 0 then
+        {ok: 0, a2ui_json: "", err: "component not in a2ui allowlist"}
+      else
+        let title = json_str(json_get(p.value, "title")) in
+        {
+          ok: 1,
+          a2ui_json: json_write(jv_obj([
+            jv_field("sandbox", jv_str("a2ui-declarative")),
+            jv_field("uri", jv_str(uri)),
+            jv_field("component", jv_str(comp)),
+            jv_field("title", jv_str(title))
+          ])),
+          err: ""
+        }
+
+## --- Tests ---
+
+fn test_lc_uiapp_projection_and_sandbox() =
+    let ok_r = lc_uiapp_project("ui://lumeclaw-preview/summary", "{\"component\":\"Card\",\"title\":\"Build Status\"}") in
+    let bad_uri = lc_uiapp_project("ui://lumeclaw-preview/../secret", "{\"component\":\"Card\"}") in
+    let bad_scheme = lc_uiapp_project("javascript:alert(1)", "{\"component\":\"Card\"}") in
+    let bad_comp = lc_uiapp_project("ui://lumeclaw-preview/x", "{\"component\":\"Iframe\"}") in
+    let bad_js = lc_uiapp_project("ui://lumeclaw-preview/x", "{\"component\":\"Card\",\"allow_script\":true}") in
+    ok_r.ok == 1 and json_valid(ok_r.a2ui_json) and bad_uri.ok == 0 and bad_scheme.ok == 0 and bad_comp.ok == 0 and bad_js.ok == 0

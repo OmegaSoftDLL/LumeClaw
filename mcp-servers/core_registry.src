@@ -1,0 +1,121 @@
+## mcp-servers/core_registry.src -- Built-in pure-Lume MCP server dispatchers.
+## Covers the 4 OmegaClaw v6.0.1 zero-arg _meta turn-binding regression tools
+## (board_list, pipeline_list, repo_graph_status, swarm_write_findings),
+## scope-isolated knowledge-base search, and core lumeclaw-* server routing.
+use std/json
+use protocols/mcp/turn_binding
+use mcp-servers/shared/server_core
+
+priv fn lc_mcore_tools_for(server_name: str) =
+  if server_name == "lumeclaw-kanban" then
+    jv_arr([lc_mcps_tool_def("board_list", "List Kanban boards (turn-bound)")])
+  else if server_name == "lumeclaw-pipeline-control" then
+    jv_arr([lc_mcps_tool_def("pipeline_list", "List pipelines (turn-bound)")])
+  else if server_name == "repo-graph" then
+    jv_arr([lc_mcps_tool_def("repo_graph_status", "Inspect repo-graph index status (turn-bound)")])
+  else if server_name == "lumeclaw-swarm" then
+    jv_arr([lc_mcps_tool_def("swarm_write_findings", "Write swarm findings (turn-bound)")])
+  else if server_name == "knowledge-base" then
+    jv_arr([lc_mcps_tool_def("kb_search", "Search scope-isolated local knowledge base")])
+  else
+    jv_arr([lc_mcps_tool_def("server_status", "Report pure-Lume MCP server status")])
+
+priv fn lc_mcore_scope_valid(scope_name: str) -> int =
+    if scope_name == "global" or scope_name == "workspace" or scope_name == "agent" then
+        1
+    else
+        0
+
+priv fn lc_mcore_run_tool(server_name: str, prep) -> str =
+  let tool = prep.tool_name in
+  if tool == "board_list" or tool == "pipeline_list" or tool == "repo_graph_status" or tool == "swarm_write_findings" then
+    let tb = lc_tb_require_meta(prep.meta) in
+    if tb.ok != 1 then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(tb.err, 1))
+    else
+      let out = json_write(jv_obj([
+        jv_field("server", jv_str(server_name)),
+        jv_field("tool", jv_str(tool)),
+        jv_field("session_id", jv_str(prep.meta.session_id)),
+        jv_field("workspace_id", jv_str(prep.meta.workspace_id)),
+        jv_field("turn_id", jv_str(prep.meta.turn_id)),
+        jv_field("status", jv_str("ok"))
+      ])) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(out, 0))
+  else if server_name == "knowledge-base" and tool == "kb_search" then
+    let ap = json_parse(prep.args_json) in
+    let sc = if ap.ok then json_str(json_get(ap.value, "scope")) else "" in
+    if lc_mcore_scope_valid(sc) == 0 then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result("explicit valid scope required (global|workspace|agent)", 1))
+    else
+      let out = json_write(jv_obj([
+        jv_field("scope", jv_str(sc)),
+        jv_field("status", jv_str("ok"))
+      ])) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(out, 0))
+  else if tool == "server_status" then
+    let out = json_write(jv_obj([
+      jv_field("server", jv_str(server_name)),
+      jv_field("runtime", jv_str("pure-lume")),
+      jv_field("status", jv_str("ready"))
+    ])) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(out, 0))
+  else
+    lc_mcps_err_envelope(prep.id_val, 0 - 32602, "unknown tool: " + tool)
+
+fn lc_mcore_dispatch_rpc(server_name: str, req_json: str) -> str =
+    let prep = lc_mcps_prepare(server_name, "0.1.0", lc_mcore_tools_for(server_name), req_json) in
+    if prep.done == 1 then
+        prep.response
+    else
+        lc_mcore_run_tool(server_name, prep)
+
+## --- Tests ---
+
+priv fn lc_mcore_is_tool_err(resp_json: str) -> int =
+  let p = json_parse(resp_json) in
+  if not p.ok then 1
+  else if json_bool(json_get(json_get(p.value, "result"), "isError")) then 1
+  else 0
+
+priv fn lc_mcore_zero_arg_req(tool: str, with_meta: int) -> str =
+  let base_params = [
+    jv_field("name", jv_str(tool)),
+    jv_field("arguments", jv_obj(Nil))
+  ] in
+  let params = if with_meta == 1 then
+    jv_obj([
+      jv_field("name", jv_str(tool)),
+      jv_field("arguments", jv_obj(Nil)),
+      jv_field("_meta", jv_obj([
+        jv_field("lumeclaw", jv_obj([
+          jv_field("session_id", jv_str("s1")),
+          jv_field("workspace_id", jv_str("w1")),
+          jv_field("turn_id", jv_str("t1"))
+        ]))
+      ]))
+    ])
+  else jv_obj(base_params) in
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", jv_int(1)),
+    jv_field("method", jv_str("tools/call")),
+    jv_field("params", params)
+  ]))
+
+fn test_lc_mcore_zero_arg_meta_regression() =
+    let ok1 = lc_mcore_dispatch_rpc("lumeclaw-kanban", lc_mcore_zero_arg_req("board_list", 1)) in
+    let ok2 = lc_mcore_dispatch_rpc("lumeclaw-pipeline-control", lc_mcore_zero_arg_req("pipeline_list", 1)) in
+    let ok3 = lc_mcore_dispatch_rpc("repo-graph", lc_mcore_zero_arg_req("repo_graph_status", 1)) in
+    let ok4 = lc_mcore_dispatch_rpc("lumeclaw-swarm", lc_mcore_zero_arg_req("swarm_write_findings", 1)) in
+    let bad1 = lc_mcore_dispatch_rpc("lumeclaw-kanban", lc_mcore_zero_arg_req("board_list", 0)) in
+    let bad2 = lc_mcore_dispatch_rpc("lumeclaw-pipeline-control", lc_mcore_zero_arg_req("pipeline_list", 0)) in
+    let bad3 = lc_mcore_dispatch_rpc("repo-graph", lc_mcore_zero_arg_req("repo_graph_status", 0)) in
+    let bad4 = lc_mcore_dispatch_rpc("lumeclaw-swarm", lc_mcore_zero_arg_req("swarm_write_findings", 0)) in
+    lc_mcore_is_tool_err(ok1) == 0 and lc_mcore_is_tool_err(ok2) == 0 and lc_mcore_is_tool_err(ok3) == 0 and lc_mcore_is_tool_err(ok4) == 0 and lc_mcore_is_tool_err(bad1) == 1 and lc_mcore_is_tool_err(bad2) == 1 and lc_mcore_is_tool_err(bad3) == 1 and lc_mcore_is_tool_err(bad4) == 1
+
+fn test_lc_mcore_kb_scope_isolation() =
+    let req_ok = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"kb_search\",\"arguments\":{\"scope\":\"workspace\",\"query\":\"lume\"}}}" in
+    let req_missing = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"kb_search\",\"arguments\":{\"query\":\"lume\"}}}" in
+    let req_bad = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"kb_search\",\"arguments\":{\"scope\":\"all\"}}}" in
+    lc_mcore_is_tool_err(lc_mcore_dispatch_rpc("knowledge-base", req_ok)) == 0 and lc_mcore_is_tool_err(lc_mcore_dispatch_rpc("knowledge-base", req_missing)) == 1 and lc_mcore_is_tool_err(lc_mcore_dispatch_rpc("knowledge-base", req_bad)) == 1

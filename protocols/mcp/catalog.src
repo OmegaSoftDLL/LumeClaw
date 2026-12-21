@@ -1,0 +1,93 @@
+## protocols/mcp/catalog.src -- Built-in catalog of all 29 LUMECLAW MCP servers
+## (30 directories including shared/). Includes v178 description metadata.
+use std/json
+
+fn lc_cat_core_count() -> int = 10
+fn lc_cat_memory_count() -> int = 8
+fn lc_cat_integration_count() -> int = 11
+fn lc_cat_server_count() -> int = 29
+fn lc_cat_dir_count() -> int = 30
+
+priv fn lc_cat_entry(name: str, cat: str, desc: str, vault_key: str, tb: int) = {ok: 1, name: name, category: cat, description: desc, vault_key: vault_key, requires_turn_binding: tb}
+
+priv fn lc_cat_miss() = {ok: 0, name: "", category: "", description: "", vault_key: "", requires_turn_binding: 0}
+
+fn lc_cat_lookup(name: str) =
+    if name == "lumeclaw-agents" then
+        lc_cat_entry(name, "core", "Agent roster and configuration tools", "", 1)
+    else if name == "lumeclaw-dynamic-workflows" then
+        lc_cat_entry(name, "core", "Dynamic workflow authoring and execution", "", 1)
+    else if name == "lumeclaw-kanban" then
+        lc_cat_entry(name, "core", "Per-repository Kanban boards and cards", "", 1)
+    else if name == "lumeclaw-pipeline-control" then
+        lc_cat_entry(name, "core", "Structured pipeline control and round status", "", 1)
+    else if name == "lumeclaw-preview" then
+        lc_cat_entry(name, "core", "Sandboxed A2UI preview resources", "", 1)
+    else if name == "lumeclaw-skills" then
+        lc_cat_entry(name, "core", "Skill installation and inspection", "", 1)
+    else if name == "lumeclaw-swarm" then
+        lc_cat_entry(name, "core", "Parallel swarm findings and receipts", "", 1)
+    else if name == "lumeclaw-telegram" then
+        lc_cat_entry(name, "core", "Proactive Telegram notifications", "TELEGRAM_BOT_TOKEN", 1)
+    else if name == "lumeclaw-toolscript" then
+        lc_cat_entry(name, "core", "Sandboxed tool scripting bridge", "", 1)
+    else if name == "lumeclaw-user-question" then
+        lc_cat_entry(name, "core", "Interactive user confirmation prompts", "", 1)
+    else if name == "memory-search" then
+        lc_cat_entry(name, "memory", "Semantic and keyword memory search", "", 1)
+    else if name == "knowledge-base" then
+        lc_cat_entry(name, "memory", "Scope-isolated local RAG retrieval", "", 1)
+    else if name == "graph-search" then
+        lc_cat_entry(name, "memory", "Memory graph traversal", "", 1)
+    else if name == "repo-graph" then
+        lc_cat_entry(name, "memory", "Repository code graph status and queries", "", 1)
+    else if name == "local-agents" then
+        lc_cat_entry(name, "memory", "Local sub-agent dispatch", "", 1)
+    else if name == "local-llm" then
+        lc_cat_entry(name, "memory", "Local Ollama and LM Studio inference", "", 0)
+    else if name == "jev-files" then
+        lc_cat_entry(name, "memory", "Guarded workspace file operations", "", 1)
+    else if name == "skills" then
+        lc_cat_entry(name, "memory", "Workspace skill discovery", "", 0)
+    else if name == "google-calendar" then
+        lc_cat_entry(name, "integration", "Google Calendar events", "GOOGLE_OAUTH_TOKEN", 0)
+    else if name == "google-drive" then
+        lc_cat_entry(name, "integration", "Google Drive files", "GOOGLE_OAUTH_TOKEN", 0)
+    else if name == "google-gmail" then
+        lc_cat_entry(name, "integration", "Gmail messages and drafts", "GOOGLE_OAUTH_TOKEN", 0)
+    else if name == "google-sheets" then
+        lc_cat_entry(name, "integration", "Google Sheets ranges", "GOOGLE_OAUTH_TOKEN", 0)
+    else if name == "youtube" then
+        lc_cat_entry(name, "integration", "YouTube metadata and transcripts", "YOUTUBE_API_KEY", 0)
+    else if name == "shopify" then
+        lc_cat_entry(name, "integration", "Shopify store management", "SHOPIFY_ACCESS_TOKEN", 0)
+    else if name == "elevenlabs" then
+        lc_cat_entry(name, "integration", "ElevenLabs voice synthesis", "ELEVENLABS_API_KEY", 0)
+    else if name == "nano-banana" then
+        lc_cat_entry(name, "integration", "Image generation integration", "NANO_BANANA_API_KEY", 0)
+    else if name == "excalidraw" then
+        lc_cat_entry(name, "integration", "Diagram schema generation", "", 0)
+    else if name == "gateway" then
+        lc_cat_entry(name, "integration", "Omnichannel gateway bridge", "GATEWAY_TOKEN", 0)
+    else if name == "remote-bridge" then
+        lc_cat_entry(name, "integration", "Trusted peer remote bridge", "REMOTE_BRIDGE_TOKEN", 0)
+    else
+        lc_cat_miss()
+
+fn lc_cat_summary_json() -> str =
+  json_write(jv_obj([
+    jv_field("core", jv_int(lc_cat_core_count())),
+    jv_field("memory", jv_int(lc_cat_memory_count())),
+    jv_field("integration", jv_int(lc_cat_integration_count())),
+    jv_field("servers", jv_int(lc_cat_server_count())),
+    jv_field("directories", jv_int(lc_cat_dir_count()))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_cat_counts_and_lookups() =
+    let c1 = lc_cat_lookup("lumeclaw-kanban") in
+    let c2 = lc_cat_lookup("knowledge-base") in
+    let c3 = lc_cat_lookup("shopify") in
+    let miss = lc_cat_lookup("unknown-mcp") in
+    lc_cat_core_count() + lc_cat_memory_count() + lc_cat_integration_count() == lc_cat_server_count() and lc_cat_server_count() == 29 and lc_cat_dir_count() == 30 and c1.ok == 1 and c1.requires_turn_binding == 1 and count(c1.description) > 0 and c2.ok == 1 and c2.category == "memory" and c3.ok == 1 and c3.vault_key == "SHOPIFY_ACCESS_TOKEN" and miss.ok == 0 and json_valid(lc_cat_summary_json())

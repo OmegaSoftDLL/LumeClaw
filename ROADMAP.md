@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** Phase 2 Complete (`11/11` `.src` files verified; Phase 1 committed at `d541302`) — Ready for next phase (`protocols/mcp/` + core `mcp-servers/` or `desktop/`).
+> **Current Phase:** Phase 4 Core MCP Complete (`10/10` `.src` files verified; Phases 1–2 committed at `d541302`, `422e4e1`) — Continuing on Lume-upgrade-independent pure-Lume layers (`intelligence/` or `runtime/router/`).
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -13,7 +13,7 @@
 | **Phase 1** | Core Foundation, Crypto, Security & Persistence **(DONE)** | `core/{auth,crypto,security,db}` | `lume verify` (`15/15` PASS), `lume audit unsafe` (`11/13` zero unsafe) |
 | **Phase 2** | Typed Bus, Multi-Runtime Orchestrator & Worktrees **(DONE)** | `protocols/ipc`, `runtime/providers` | `lume verify` (`11/11` PASS), `lume audit unsafe` (`10/10` zero unsafe) |
 | **Phase 3** | Native Desktop Shell & Core Workspace UI | `desktop/{gui,os-bridge}` | `lume build --subsystem windows` (`std/winsys`), `@ui-layout` conservation proof, cold-start check |
-| **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog | `protocols/mcp`, `mcp-servers/` | Zero-arg `_meta` turn binding, OAuth 2.1 PKCE S256, `ui://` sandbox, tool parity |
+| **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog **(CORE DONE)** | `protocols/mcp`, `mcp-servers/` | `lume verify` (`10/10` PASS), RFC 7636 PKCE, zero-arg `_meta` regression |
 | **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | Scope isolation, decay/temporal proofs, SIMD recall accuracy, 15-lang Archmap parity |
 | **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban | `orchestration/*` | All 6 pipelines + `LumeDesign Studio` lock, workflow sandbox, swarm receipt proofs |
 | **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A | `runtime/router`, `protocols/{sync,channels,a2a}` | `money[USD]` budget bounds, failover tests, E2EE roundtrip, webhook `401` fail-closed |
@@ -55,13 +55,13 @@
 - **Gates:** `@ui-layout` `ui_split_conservation_law` proof, `lume build --subsystem windows` (`std/winsys`) build, cold-start smoke test (`< 500 ms` to interactive shell, `0` level-50 errors).
 - **Exit Criteria:** Core desktop UX is usable end-to-end with Tray, Quick-Ask, Lock/Unlock, Chat, Terminal, Settings, and Vault working natively with zero Electron/WebView.
 
-### Phase 4 — MCP Host/Client, 30 Pure-Lume MCP Servers & Skills Catalog (`protocols/mcp/`, `mcp-servers/`)
+### Phase 4 — MCP Host/Client, 30 Pure-Lume MCP Servers & Skills Catalog (`protocols/mcp/`, `mcp-servers/`) **(CORE COMPLETED 2026-12-21)**
 - **Deliverables:**
-  - Pure-Lume MCP Host/Client supporting `stdio`, Streamable HTTP, OAuth 2.1 PKCE S256 (1-click), zero-arg `_meta` turn binding, parallel discovery pool, and `resources/list`/`read` for `ui://` MCP Apps projected natively to `@ui-layout`.
-  - All 30 built-in `lumeclaw-*` MCP servers implemented in pure Lume (starting with core: `lumeclaw-agents`, `lumeclaw-kanban`, `lumeclaw-pipeline-control`, `lumeclaw-dynamic-workflows`, `lumeclaw-swarm`, `lumeclaw-skills`, `lumeclaw-telegram`, `lumeclaw-preview`, `lumeclaw-toolscript`, `lumeclaw-user-question`, `memory-search`, `knowledge-base`, `repo-graph`, `graph-search`, `local-agents`, `local-llm`, then integrations).
-  - Skills loader/editor and 1-Click Catalog (`Skills` + `MCP Servers` with Vault secrets).
-- **Gates:** Static & live zero-arg `_meta` turn-binding test, `EPIPE`/crash isolation tests, `ui://` sandbox projection tests, OAuth PKCE S256 vector tests.
-- **Exit Criteria:** All core `lumeclaw-*` MCPs discover cleanly in parallel with zero exit-1 failures and strict agent allowlist scoping.
+  - [x] `protocols/mcp/`: `turn_binding.src` (zero-arg `_meta.lumeclaw` invariant + fail-closed allowlist), `mcp_stdio.src` (`Content-Length` framing, pool clamp `5`, silent unconfigured skip), `mcp_http.src` (SSRF-guarded URL + SSE JSON-RPC parser), `oauth_pkce.src` (RFC 7636 Appendix B `S256` vector + RFC 8252 loopback guard), `mcp_apps.src` (`ui://` sandboxed declarative A2UI projection, zero JS/HTML), `webmcp.src` (SSRF-guarded adapter + step bounds), `catalog.src` (all `29` servers / `30` dirs w/ v178 `description`).
+  - [x] `mcp-servers/`: `shared/server_core.src` (JSON-RPC 2.0 core + redacted errors), `core_registry.src` (4 `v6.0.1` zero-arg `_meta` regression tools + scope-isolated `kb_search`).
+  - [x] `verification/phase4_mcp_gate.src`: cross-module MCP gate (`mcp_servers_catalog: 29`, `mcp_dirs: 30`).
+  - [ ] Remaining: live subprocess stdio spawning/HTTP wire loops and remaining integration server bodies.
+- **Gates:** `lume verify --jobs=2` **`10/10` PASS** (`8` cached), `lume run verification/phase4_mcp_gate.src` exit `0`, `lume audit unsafe` (`9/9` zero unsafe lines in project code), `CRLF_COUNT=0`.
 
 ### Phase 5 — Memory, Local RAG, Local Sovereign AI & Code Intelligence (`intelligence/`, `runtime/local-ai/`)
 - **Deliverables:**

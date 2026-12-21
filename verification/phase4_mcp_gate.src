@@ -1,0 +1,42 @@
+## verification/phase4_mcp_gate.src -- Phase 4 Core MCP cross-module gate.
+use protocols/mcp/catalog
+use protocols/mcp/oauth_pkce
+use protocols/mcp/turn_binding
+use mcp-servers/core_registry
+use std/json
+
+fn lc_p4_module_count() -> int = 9
+
+fn lc_p4_report() -> str =
+  let modules = [
+    jv_str("protocols/mcp/turn_binding.src"),
+    jv_str("protocols/mcp/mcp_stdio.src"),
+    jv_str("protocols/mcp/mcp_http.src"),
+    jv_str("protocols/mcp/oauth_pkce.src"),
+    jv_str("protocols/mcp/mcp_apps.src"),
+    jv_str("protocols/mcp/webmcp.src"),
+    jv_str("protocols/mcp/catalog.src"),
+    jv_str("mcp-servers/shared/server_core.src"),
+    jv_str("mcp-servers/core_registry.src")
+  ] in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("phase", jv_str("4-core")),
+    jv_field("module_count", jv_int(lc_p4_module_count())),
+    jv_field("mcp_servers_catalog", jv_int(lc_cat_server_count())),
+    jv_field("mcp_dirs", jv_int(lc_cat_dir_count())),
+    jv_field("modules", jv_arr(modules)),
+    jv_field("platform", jv_str(os_platform())),
+    jv_field("status", jv_str("ready"))
+  ]))
+
+fn test_lc_p4_cross_module_gate() =
+  let pkce = lc_pkce_challenge_s256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") in
+  let rpc = lc_mcore_dispatch_rpc("lumeclaw-kanban", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"board_list\",\"arguments\":{},\"_meta\":{\"lumeclaw\":{\"session_id\":\"s1\",\"workspace_id\":\"w1\",\"turn_id\":\"t1\"}}}}") in
+  let parsed = json_parse(rpc) in
+  pkce.ok == 1 and pkce.challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" and
+  lc_cat_server_count() == 29 and
+  parsed.ok and not json_bool(json_get(json_get(parsed.value, "result"), "isError")) and
+  json_valid(lc_p4_report())
+
+print lc_p4_report()

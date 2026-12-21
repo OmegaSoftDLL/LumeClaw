@@ -1,0 +1,58 @@
+## protocols/mcp/mcp_http.src -- Streamable HTTP + SSE MCP transport helpers
+## with SSRF guard enforcement.
+use std/json
+use core/security/ssrf_guard
+
+fn lc_mhttp_validate_url(url: str, allow_local: int) =
+    let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+    lc_ssrf_check_url(url, mode)
+
+fn lc_mhttp_status_kind(status: int) -> str =
+    if status == 200 or status == 202 then
+        "ok"
+    else if status == 401 or status == 403 then
+        "auth_required"
+    else if status == 429 or status >= 500 then
+        "retryable"
+    else
+        "error"
+
+priv fn lc_mhttp_trim_cr(s: str) -> str =
+    let n = count(s) in
+    if n > 0 and ord_at(s, n - 1) == 13 then
+        slice(s, 0, n - 1)
+    else
+        s
+
+fn lc_mhttp_parse_sse_rpc(line: str) =
+    let clean = lc_mhttp_trim_cr(line) in
+    if count(clean) >= 6 and slice(clean, 0, 6) == "data: " then
+        let body = slice(clean, 6, count(clean)) in
+        if json_valid(body) then
+            {ok: 1, is_data: 1, json_body: body, err: ""}
+        else
+            {ok: 0, is_data: 1, json_body: "", err: "invalid sse json-rpc payload"}
+    else if count(clean) >= 5 and slice(clean, 0, 5) == "data:" then
+        let body = slice(clean, 5, count(clean)) in
+        if json_valid(body) then
+            {ok: 1, is_data: 1, json_body: body, err: ""}
+        else
+            {ok: 0, is_data: 1, json_body: "", err: "invalid sse json-rpc payload"}
+    else
+        {ok: 1, is_data: 0, json_body: "", err: ""}
+
+## --- Tests ---
+
+fn test_lc_mhttp_ssrf_and_status() =
+    let ok_pub = lc_mhttp_validate_url("https://mcp.example.com/rpc", 0) in
+    let ok_loc = lc_mhttp_validate_url("http://127.0.0.1:48120/mcp", 1) in
+    let bad_meta = lc_mhttp_validate_url("http://169.254.169.254/latest/meta-data/", 1) in
+    let bad_file = lc_mhttp_validate_url("file:///etc/passwd", 1) in
+    let bad_lan = lc_mhttp_validate_url("http://192.168.1.5/mcp", 0) in
+    ok_pub.ok == 1 and ok_loc.ok == 1 and bad_meta.ok == 0 and bad_file.ok == 0 and bad_lan.ok == 0 and lc_mhttp_status_kind(200) == "ok" and lc_mhttp_status_kind(401) == "auth_required" and lc_mhttp_status_kind(429) == "retryable" and lc_mhttp_status_kind(503) == "retryable" and lc_mhttp_status_kind(400) == "error"
+
+fn test_lc_mhttp_sse_rpc_line() =
+    let d = lc_mhttp_parse_sse_rpc("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}") in
+    let ign = lc_mhttp_parse_sse_rpc("event: message") in
+    let bad = lc_mhttp_parse_sse_rpc("data: {broken") in
+    d.ok == 1 and d.is_data == 1 and json_valid(d.json_body) and ign.ok == 1 and ign.is_data == 0 and bad.ok == 0 and bad.is_data == 1

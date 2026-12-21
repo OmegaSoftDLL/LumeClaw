@@ -1,0 +1,74 @@
+## protocols/mcp/oauth_pkce.src -- OAuth 2.1 PKCE S256 (RFC 7636) & loopback
+## redirect URI validation (RFC 8252).
+use std/lcrypto_tls
+use std/encoding
+
+fn lc_pkce_verifier_len_valid(n: int) -> int
+  requires n >= 0 and n <= 512
+  ensures result == 0 or (n >= 43 and n <= 128)
+= if n >= 43 and n <= 128 then 1 else 0
+
+law lc_pkce_len_42_invalid() = lc_pkce_verifier_len_valid(42) == 0
+law lc_pkce_len_43_valid() = lc_pkce_verifier_len_valid(43) == 1
+law lc_pkce_len_129_invalid() = lc_pkce_verifier_len_valid(129) == 0
+
+priv fn lc_pkce_char_ok(c: int) -> int =
+    if c >= 65 and c <= 90 or c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 45 or c == 46 or c == 95 or c == 126 then
+        1
+    else
+        0
+
+priv fn lc_pkce_chars_ok(s: str, i: int) -> int =
+    if i >= count(s) then
+        1
+    else if lc_pkce_char_ok(ord_at(s, i)) == 1 then
+        lc_pkce_chars_ok(s, i + 1)
+    else
+        0
+
+fn lc_pkce_verifier_valid(verifier: str) -> int =
+    let n = count(verifier) in
+    if n < 43 or n > 128 then
+        0
+    else
+        lc_pkce_chars_ok(verifier, 0)
+
+fn lc_pkce_challenge_s256(verifier: str) =
+    if lc_pkce_verifier_valid(verifier) == 0 then
+        {ok: 0, challenge: "", err: "invalid pkce verifier"}
+    else
+        {ok: 1, challenge: base64url_encode(lcs_sha256(verifier)), err: ""}
+
+fn lc_pkce_verify_s256(verifier: str, expected_challenge: str) -> int =
+    let r = lc_pkce_challenge_s256(verifier) in
+    if r.ok != 1 then
+        0
+    else if count(r.challenge) != count(expected_challenge) then
+        0
+    else if lcs_ct_diff(r.challenge, expected_challenge, 0, 0) == 0 then
+        1
+    else
+        0
+
+priv fn lc_pkce_starts(s: str, pfx: str) -> int = if count(s) >= count(pfx) and slice(s, 0, count(pfx)) == pfx then 1 else 0
+
+## RFC 8252 loopback redirect guard (only http://127.0.0.1: or http://localhost:).
+fn lc_pkce_loopback_uri_ok(uri: str) -> int =
+    if str_find(uri, "@", 0) >= 0 then
+        0
+    else if lc_pkce_starts(uri, "http://127.0.0.1:") == 1 then
+        1
+    else if lc_pkce_starts(uri, "http://localhost:") == 1 then
+        1
+    else
+        0
+
+## --- Tests (RFC 7636 Appendix B official test vector) ---
+
+fn test_lc_pkce_rfc7636_vector() =
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" in
+    let expected = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" in
+    let r = lc_pkce_challenge_s256(verifier) in
+    r.ok == 1 and r.challenge == expected and lc_pkce_verify_s256(verifier, expected) == 1 and lc_pkce_verify_s256(verifier + "x", expected) == 0
+
+fn test_lc_pkce_rejects_bad_verifiers_and_uris() = lc_pkce_verifier_valid("too-short") == 0 and lc_pkce_verifier_valid("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjX!") == 0 and lc_pkce_loopback_uri_ok("http://127.0.0.1:48199/oauth/callback") == 1 and lc_pkce_loopback_uri_ok("http://localhost:48199/cb") == 1 and lc_pkce_loopback_uri_ok("https://evil.example.com/cb") == 0 and lc_pkce_loopback_uri_ok("http://127.0.0.1:80@evil.com/cb") == 0 and lc_pkce_loopback_uri_ok("javascript:alert(1)") == 0

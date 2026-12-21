@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_2_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_4_CORE_COMPLETE_VERIFIED`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -81,4 +81,22 @@
 - `lume run verification/phase2_gate.src` → exit `0` (`"module_count":10,"domains":36,"sdks":8,"subagent_runtimes":10,"status":"ready"`).
 - `lume audit unsafe`: **`10/10` modules have `0` unsafe lines** in project code.
 - `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
-- **Next Step:** Awaiting Ricardo Bueno's approval to commit Phase 2 locally and proceed to **Phase 4 core (`protocols/mcp/` + core `mcp-servers/`)** or **Phase 3 (`desktop/`)**.
+- **Committed locally:** `422e4e1` on `main` (`0` remotes).
+
+## 6. Verified Phase 4 Core MCP Baseline (2026-12-21)
+
+- `lume verify --jobs=2` across `10` `.src` files (`protocols/mcp/`, `mcp-servers/shared/`, `mcp-servers/core_registry.src`, `verification/phase4_mcp_gate.src`): **`10 passed (8 from cache), 0 failed`**, exit `0`.
+  - `protocols/mcp/turn_binding.src` (`check 0.287 s, test 1.227 s, prove 0.115 s, fmt 0.169 s, certify 0.300 s`)
+  - `protocols/mcp/mcp_stdio.src` (`check 0.295 s, test 1.261 s, prove 0.129 s, fmt 0.231 s, certify 0.316 s`)
+  - `protocols/mcp/oauth_pkce.src` (`check 1.680 s, test 3.642 s, prove 0.312 s, fmt 0.161 s, certify 2.168 s`)
+  - `protocols/mcp/mcp_http.src` (`check 0.959 s, test 2.279 s, prove 0.127 s, fmt 0.176 s, certify 5.135 s`)
+  - `protocols/mcp/mcp_apps.src` (`check 0.249 s, test 1.214 s, prove 0.113 s, fmt 0.176 s, certify 0.282 s`)
+  - `protocols/mcp/webmcp.src` (`check 0.934 s, test 2.054 s, prove 0.118 s, fmt 0.173 s, certify 5.110 s`)
+  - `protocols/mcp/catalog.src` (`check 0.223 s, test 1.147 s, prove 0.116 s, fmt 0.208 s, certify 0.317 s`)
+  - `mcp-servers/shared/server_core.src` (`check 0.254 s, test 1.599 s, prove 0.102 s, fmt 0.152 s, certify 0.300 s`)
+  - `mcp-servers/core_registry.src` (`check 0.317 s, test 1.987 s, prove 0.127 s, fmt 0.177 s, certify 0.441 s`)
+  - `verification/phase4_mcp_gate.src` (`check 1.471 s, test 4.885 s, prove 0.306 s, fmt 0.170 s, certify 2.960 s`)
+- `lume run verification/phase4_mcp_gate.src` → exit `0` (`"phase":"4-core","module_count":9,"mcp_servers_catalog":29,"mcp_dirs":30,"status":"ready"`).
+- `lume audit unsafe`: **`9/9` modules have `0` unsafe lines** in project code.
+- `CRLF_COUNT=0`.
+- **Next Step:** Awaiting approval to commit Phase 4 Core locally and continue on Lume-upgrade-independent pure-Lume layers (`runtime/router/` exact `decimal` Budget Guard + Auto-Router, or `intelligence/`).

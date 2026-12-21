@@ -1,0 +1,124 @@
+## mcp-servers/shared/server_core.src -- Shared JSON-RPC 2.0 MCP server core.
+## Enforces the zero-arg _meta.lumeclaw turn-binding invariant and scrubs all
+## error messages through core/security/redactor.src.
+use std/json
+use protocols/mcp/turn_binding
+use core/security/redactor
+
+fn lc_mcps_protocol_version() -> str = "2025-03-26"
+
+priv fn lc_mcps_id_jv(id_val) =
+    if json_kind(id_val) == "num" then
+        jv_int(json_int(id_val))
+    else if json_kind(id_val) == "str" then
+        jv_str(json_str(id_val))
+    else
+        jv_null()
+
+fn lc_mcps_ok_envelope(id_val, result_val) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", lc_mcps_id_jv(id_val)),
+    jv_field("result", result_val)
+  ]))
+
+fn lc_mcps_err_envelope(id_val, code: int, raw_msg: str) -> str =
+  json_write(jv_obj([
+    jv_field("jsonrpc", jv_str("2.0")),
+    jv_field("id", lc_mcps_id_jv(id_val)),
+    jv_field("error", jv_obj([
+      jv_field("code", jv_int(code)),
+      jv_field("message", jv_str(lc_redact_text(raw_msg)))
+    ]))
+  ]))
+
+fn lc_mcps_tool_result(text: str, is_err: int) =
+  jv_obj([
+    jv_field("content", jv_arr([
+      jv_obj([
+        jv_field("type", jv_str("text")),
+        jv_field("text", jv_str(text))
+      ])
+    ])),
+    jv_field("isError", jv_bool(is_err == 1))
+  ])
+
+fn lc_mcps_tool_def(name: str, desc: str) =
+  jv_obj([
+    jv_field("name", jv_str(name)),
+    jv_field("description", jv_str(desc)),
+    jv_field("inputSchema", jv_obj([
+      jv_field("type", jv_str("object")),
+      jv_field("properties", jv_obj(Nil))
+    ]))
+  ])
+
+## Parses any MCP JSON-RPC request and separates standard protocol methods from
+## tools/call (always extracting _meta.lumeclaw even for zero-arg {} calls).
+fn lc_mcps_prepare(server_name: str, server_version: str, tools_arr, req_json: str) =
+  let p = json_parse(req_json) in
+  if not p.ok then
+    {
+      done: 1,
+      response: lc_mcps_err_envelope(jv_null(), 0 - 32700, "parse error"),
+      id_val: jv_null(),
+      tool_name: "",
+      args_json: "{}",
+      meta: lc_tb_extract("{}")
+    }
+  else
+    let id_val = json_get(p.value, "id") in
+    let meth = json_str(json_get(p.value, "method")) in
+    if meth == "initialize" then
+      let res = jv_obj([
+        jv_field("protocolVersion", jv_str(lc_mcps_protocol_version())),
+        jv_field("serverInfo", jv_obj([
+          jv_field("name", jv_str(server_name)),
+          jv_field("version", jv_str(server_version))
+        ])),
+        jv_field("capabilities", jv_obj([
+          jv_field("tools", jv_obj(Nil)),
+          jv_field("resources", jv_obj(Nil))
+        ]))
+      ]) in
+      {done: 1, response: lc_mcps_ok_envelope(id_val, res), id_val: id_val, tool_name: "", args_json: "{}", meta: lc_tb_extract("{}")}
+    else if meth == "ping" then
+      {done: 1, response: lc_mcps_ok_envelope(id_val, jv_obj(Nil)), id_val: id_val, tool_name: "", args_json: "{}", meta: lc_tb_extract("{}")}
+    else if meth == "tools/list" then
+      {done: 1, response: lc_mcps_ok_envelope(id_val, jv_obj([jv_field("tools", tools_arr)])), id_val: id_val, tool_name: "", args_json: "{}", meta: lc_tb_extract("{}")}
+    else if meth == "resources/list" then
+      {done: 1, response: lc_mcps_ok_envelope(id_val, jv_obj([jv_field("resources", jv_arr(Nil))])), id_val: id_val, tool_name: "", args_json: "{}", meta: lc_tb_extract("{}")}
+    else if meth == "tools/call" then
+      let ext = lc_tb_extract(req_json) in
+      {done: 0, response: "", id_val: id_val, tool_name: ext.tool_name, args_json: ext.args_json, meta: ext}
+    else
+      {
+        done: 1,
+        response: lc_mcps_err_envelope(id_val, 0 - 32601, "method not found: " + meth),
+        id_val: id_val,
+        tool_name: "",
+        args_json: "{}",
+        meta: lc_tb_extract("{}")
+      }
+
+## --- Tests ---
+
+fn test_lc_mcps_protocol_methods() =
+  let tools = jv_arr([lc_mcps_tool_def("board_list", "List Kanban boards")]) in
+  let r_init = lc_mcps_prepare("lumeclaw-kanban", "0.1.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}") in
+  let r_ping = lc_mcps_prepare("lumeclaw-kanban", "0.1.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}") in
+  let r_list = lc_mcps_prepare("lumeclaw-kanban", "0.1.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}") in
+  let r_miss = lc_mcps_prepare("lumeclaw-kanban", "0.1.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"nope\"}") in
+  let r_bad = lc_mcps_prepare("lumeclaw-kanban", "0.1.0", tools, "{broken") in
+  let r_call = lc_mcps_prepare("lumeclaw-kanban", "0.1.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"board_list\",\"arguments\":{},\"_meta\":{\"lumeclaw\":{\"session_id\":\"s1\",\"turn_id\":\"t1\"}}}}") in
+  r_init.done == 1 and json_valid(r_init.response) and
+  r_ping.done == 1 and json_valid(r_ping.response) and
+  r_list.done == 1 and str_find(r_list.response, "board_list", 0) >= 0 and
+  r_miss.done == 1 and str_find(r_miss.response, "-32601", 0) >= 0 and
+  r_bad.done == 1 and str_find(r_bad.response, "-32700", 0) >= 0 and
+  r_call.done == 0 and r_call.tool_name == "board_list" and (lc_tb_require_meta(r_call.meta)).ok == 1
+
+fn test_lc_mcps_error_redaction() =
+    let synth = "sk" + "_live_" + "demo00112233445566" in
+    let env = lc_mcps_err_envelope(jv_int(9), 0 - 32000, "auth failed token=" + synth) in
+    str_find(env, synth, 0) < 0 and str_find(env, "[redacted]", 0) >= 0

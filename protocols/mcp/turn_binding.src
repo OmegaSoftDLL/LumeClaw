@@ -1,0 +1,86 @@
+## protocols/mcp/turn_binding.src -- Zero-arg _meta turn-binding invariant.
+## Ensures MCP tool handlers receive (args_json, meta) independently so an
+## empty {} or omitted arguments object never drops _meta.lumeclaw metadata.
+use std/json
+
+fn lc_tb_meta_complete(has_session: int, has_turn: int) -> int
+  requires has_session == 0 or has_session == 1
+  requires has_turn == 0 or has_turn == 1
+  ensures result == 0 or (has_session == 1 and has_turn == 1)
+= if has_session == 1 and has_turn == 1 then 1 else 0
+
+law lc_tb_missing_session_fails(t: int) =
+  if t == 0 or t == 1 then lc_tb_meta_complete(0, t) == 0 else 1 == 1
+
+law lc_tb_missing_turn_fails(s: int) =
+  if s == 0 or s == 1 then lc_tb_meta_complete(s, 0) == 0 else 1 == 1
+
+law lc_tb_both_present_passes() = lc_tb_meta_complete(1, 1) == 1
+
+fn lc_tb_extract(req_json: str) =
+  let p = json_parse(req_json) in
+  if not p.ok then
+    {
+      ok: 0,
+      tool_name: "",
+      args_json: "{}",
+      has_meta: 0,
+      session_id: "",
+      workspace_id: "",
+      agent_id: "",
+      turn_id: "",
+      err: "invalid json-rpc request"
+    }
+  else
+    let params = json_get(p.value, "params") in
+    let tool_name = json_str(json_get(params, "name")) in
+    let args_v = json_get(params, "arguments") in
+    let args_json = if json_kind(args_v) == "obj" then json_write(args_v) else "{}" in
+    let meta_v = json_get(json_get(params, "_meta"), "lumeclaw") in
+    let has_meta = if json_kind(meta_v) == "obj" then 1 else 0 in
+    {
+      ok: 1,
+      tool_name: tool_name,
+      args_json: args_json,
+      has_meta: has_meta,
+      session_id: if has_meta == 1 then json_str(json_get(meta_v, "session_id")) else "",
+      workspace_id: if has_meta == 1 then json_str(json_get(meta_v, "workspace_id")) else "",
+      agent_id: if has_meta == 1 then json_str(json_get(meta_v, "agent_id")) else "",
+      turn_id: if has_meta == 1 then json_str(json_get(meta_v, "turn_id")) else "",
+      err: ""
+    }
+
+fn lc_tb_require_meta(ext) =
+    if ext.ok != 1 then
+        {ok: 0, err: ext.err}
+    else if ext.has_meta != 1 then
+        {ok: 0, err: "missing _meta.lumeclaw turn binding"}
+    else
+        let hs = if count(ext.session_id) > 0 then 1 else 0 in
+        let ht = if count(ext.turn_id) > 0 then 1 else 0 in
+        if lc_tb_meta_complete(hs, ht) == 1 then
+            {ok: 1, err: ""}
+        else
+            {ok: 0, err: "incomplete _meta.lumeclaw (session_id and turn_id required)"}
+
+## Fail-closed tool allowlist check: empty list denies all tools.
+fn lc_tb_allowlist_ok(tool_name: str, allowed_list) -> int = match allowed_list
+    Nil        => 0
+    Cons(h, t) => if h == "*" or h == tool_name then 1 else lc_tb_allowlist_ok(tool_name, t)
+
+## --- Tests ---
+
+fn test_lc_tb_zero_arg_and_omitted_args() =
+    let req_empty = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"board_list\",\"arguments\":{},\"_meta\":{\"lumeclaw\":{\"session_id\":\"s1\",\"workspace_id\":\"w1\",\"agent_id\":\"a1\",\"turn_id\":\"t1\"}}}}" in
+    let req_omitted = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"pipeline_list\",\"_meta\":{\"lumeclaw\":{\"session_id\":\"s2\",\"turn_id\":\"t2\"}}}}" in
+    let req_no_meta = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"board_list\",\"arguments\":{}}}" in
+    let e1 = lc_tb_extract(req_empty) in
+    let e2 = lc_tb_extract(req_omitted) in
+    let e3 = lc_tb_extract(req_no_meta) in
+    (lc_tb_require_meta(e1)).ok == 1 and e1.args_json == "{}" and e1.workspace_id == "w1" and (lc_tb_require_meta(e2)).ok == 1 and e2.args_json == "{}" and e2.turn_id == "t2" and (lc_tb_require_meta(e3)).ok == 0
+
+fn test_lc_tb_allowlist_fail_closed() =
+  lc_tb_allowlist_ok("board_list", Nil) == 0 and
+  lc_tb_allowlist_ok("board_list", ["pipeline_list"]) == 0 and
+  lc_tb_allowlist_ok("board_list", ["pipeline_list", "board_list"]) == 1 and
+  lc_tb_allowlist_ok("any_tool", ["*"]) == 1
