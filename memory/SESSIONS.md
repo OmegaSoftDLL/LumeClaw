@@ -107,4 +107,10 @@
     - **Block B:** Expanded `sqlite_backed_servers.src` + `lumeclaw_mcp_server.src` to **`6` live SQLite MCP servers** (`lumeclaw-mcp.exe` **`836,096` B**).
     - **Block C:** Created `distribution/lumeclaw_release_gate.src` -> **`build/lumeclaw-release.exe` (`571,904` B)**, live SHA-256 manifest of `cli`/`mcp`/`companion` + tri-machine fleet check.
     - **Block D:** Created `intelligence/code-intel/lumeclaw_archmap_cli.src` -> **`build/lumeclaw-archmap.exe` (`174,592` B, `0` unsafe even transitively)**, live-scanned `core/lumeclaw_cli.src` (`353` lines, `17` imports, `21` fns).
-    - **Status:** **`143/143` project `.src` files verified**, **`5` native PE64 executables**; committed locally on `main` (`0` remotes).
+    - **Status:** **`143/143` project `.src` files verified**, **`5` native PE64 executables**; committed locally on `main` (`0` remotes, through `6435367`).
+21. **Companion 14-Route Control Plane, Cross-Binary Daemon, Scoped Local RAG & Master Gate (`147/147`, `7` PE64 `.exe`, 2026-12-21):**
+    - `protocols/channels/companion_html.src` + `companion_httpd.src` (`14` routes, port `18130` default, live-tested `127.0.0.1:18131` w/ SQLite `v178`, `200`/`401`/`26,771` B Prometheus, chained SHA-256 tape).
+    - `orchestration/workflows/lumeclaw_daemon.src` -> **`build/lumeclaw-daemon.exe` (`763,904` B)** — live cross-binary Kill Switch coordination (`HTTP engage` -> `Daemon halt` -> `CLI release` -> `Daemon resume`).
+    - `intelligence/knowledge/lumeclaw_rag_cli.src` -> **`build/lumeclaw-rag.exe` (`734,208` B)** — `README.md` (`26` chunks in `w1`): `w1` `hits: 8`, `w2` `hits: 0`.
+    - `verification/lumeclaw_master_gate.src` — **`8/8` checks PASS**, `"total_verified_files":147,"native_executables":7,"status":"ok"`.
+    - **Status:** **`147/147` project `.src` files verified**, **`7` native PE64 executables** (SHA-256 verified via `lumeclaw-release.exe`); committed locally on `main` (`0` remotes).

@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `GUI_MCP6_RELEASE_ARCHMAP_COMPLETE_143_OF_143`
+> **Phase Marker:** `COMPANION14_DAEMON_RAG_MASTER_GATE_COMPLETE_147_OF_147`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -205,4 +205,13 @@
 - **Block B (MCP `6` live SQLite servers):** expanded `mcp-servers/sqlite_backed_servers.src` + `mcp-servers/lumeclaw_mcp_server.src` (added `knowledge-base`, `lumeclaw-skills`, `lumeclaw-pipeline-control`). Rebuilt **`build/lumeclaw-mcp.exe` (`836,096` B)** — all 6 servers verified on disk SQLite (`kb_count: 1`, `builtin_skills: 18`, `pipeline_count: 1`).
 - **Block C (`142/142`):** `distribution/lumeclaw_release_gate.src` -> **`build/lumeclaw-release.exe` (`571,904` B)** (`0` unsafe in project code, uses hardware-accelerated `std/fs_sha256_file`). Live SHA-256 manifest verified: `cli` `e244fc29...` (`1,061,376` B), `mcp` `dd81f87e...` (`836,096` B), `companion` `512a5789...` (`2,226,688` B); tri-machine fleet check OK.
 - **Block D (`143/143`):** `intelligence/code-intel/lumeclaw_archmap_cli.src` -> **`build/lumeclaw-archmap.exe` (`174,592` B)** (`0` unsafe even transitively). Live-scanned `core/lumeclaw_cli.src` (`core`, `353` lines, `17` imports, `21` fns).
-- **Status:** **`143/143` project `.src` files verified**, **`5` native PE64 executables**, all committed locally on `main` (`0` remotes).
+- **Status:** **`143/143` project `.src` files verified**, **`5` native PE64 executables**, all committed locally on `main` (`0` remotes, through `6435367`).
+
+## 19. 14-Route Companion Web Control Plane, Cross-Binary Daemon, Scoped RAG & Master Gate (`147/147`, `7` PE64 `.exe`, 2026-12-21)
+
+- **Block 1 (`144/144`):** `protocols/channels/companion_html.src` (`0` unsafe even transitively, Sovereign dark violet HTML dashboard, XSS-safe) + upgraded `protocols/channels/companion_httpd.src` (**`14` live routes**, default port `18130`, dynamic A2A Card, `GET`/`POST /api/kill-switch`, `/api/policy/eval`, `/api/taint/check`, `/api/tape/append`, `/api/decisions`, `/metrics`). Live-tested all 14 routes on `127.0.0.1:18131` (`200`/`401`/`26,771` B Prometheus, chained SHA-256 tape!).
+- **Block 2 (`145/145`):** `orchestration/workflows/lumeclaw_daemon.src` -> **`build/lumeclaw-daemon.exe` (`763,904` B)** (`std/cron` + heartbeat + `std/observe` + cross-binary SQLite Kill Switch). Live-proven: halted when HTTP engaged Kill Switch, resumed when CLI released it!
+- **Block 3 (`146/146`):** `intelligence/knowledge/lumeclaw_rag_cli.src` -> **`build/lumeclaw-rag.exe` (`734,208` B)**. Live-ingested `README.md` (`26` chunks into `workspace/w1`): `w1` search `"lumeclaw"` -> `hits: 8`, `w2` -> `scanned: 0, hits: 0`!
+- **Block 4 (`147/147`):** `verification/lumeclaw_master_gate.src` -> **`8/8` checks PASS**, `"status":"ok"`.
+- **SHA-256 Verified Fleet (`7` Native PE64 `.exe`):** `archmap` `174,592` B (`20d33405...`), `release` `571,904` B (`85a64a74...`), `rag` `734,208` B (`e466dc92...`), `daemon` `763,904` B (`0d658235...`), `mcp` `836,096` B (`dd81f87e...`), `cli` `1,061,376` B (`e244fc29...`), `companion` `2,451,968` B (`d1be890b...`).
+- **Status:** **`147/147` project `.src` files verified**, **`7` native PE64 executables**, all committed locally on `main` (`0` remotes).
