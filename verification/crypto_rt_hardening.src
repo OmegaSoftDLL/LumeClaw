@@ -1,0 +1,45 @@
+## verification/crypto_rt_hardening.src -- Machine-code verified @no_alloc and
+## @secret kernels proven via lume stack (exact bytes) and lume tv (SMT + CT).
+
+@secret
+@no_alloc
+@bound(cycles: 32)
+fn ct_pin_diff_mask(a: int, b: int) -> int = bit_xor(bit_and(a, 1048575), bit_and(b, 1048575))
+
+@no_alloc
+@bound(cycles: 32)
+fn rt_lockout_delay_sec(failures: int) -> int
+  requires failures >= 0 and failures <= 100
+  ensures result >= 0 and result <= 3600
+=
+  if failures < 3 then 0
+  else if failures < 4 then 15
+  else if failures < 5 then 60
+  else if failures < 6 then 300
+  else 3600
+
+@no_alloc
+@bound(cycles: 32)
+fn rt_budget_remaining_micro(limit_micro: int, spent_micro: int) -> int
+  requires limit_micro >= 0 and limit_micro <= 1000000000
+  requires spent_micro >= 0 and spent_micro <= 1000000000
+  ensures result >= 0 and result <= limit_micro
+=
+  if spent_micro >= limit_micro then 0
+  else limit_micro - spent_micro
+
+@no_alloc
+@bound(cycles: 32)
+fn rt_rate_window_allow(used: int, cap: int) -> int
+  requires used >= 0 and used <= 100000
+  requires cap >= 1 and cap <= 100000
+  ensures result == 0 or used < cap
+=
+  if used < cap then 1 else 0
+
+law lc_crt_lockout_zero_initial() = rt_lockout_delay_sec(2) == 0
+law lc_crt_lockout_escalates() = rt_lockout_delay_sec(6) == 3600
+law lc_crt_budget_clamped() = rt_budget_remaining_micro(500, 900) == 0
+law lc_crt_rate_boundary_closed() = rt_rate_window_allow(60, 60) == 0
+
+fn test_lc_crt_hardening_kernels() = ct_pin_diff_mask(1234, 1234) == 0 and ct_pin_diff_mask(1234, 5678) != 0 and rt_lockout_delay_sec(0) == 0 and rt_lockout_delay_sec(3) == 15 and rt_lockout_delay_sec(4) == 60 and rt_lockout_delay_sec(5) == 300 and rt_lockout_delay_sec(10) == 3600 and rt_budget_remaining_micro(1000, 400) == 600 and rt_budget_remaining_micro(1000, 1200) == 0 and rt_rate_window_allow(59, 60) == 1 and rt_rate_window_allow(60, 60) == 0
