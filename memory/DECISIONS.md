@@ -54,8 +54,10 @@
   9. **Post-update live integrations:** Signal transport, LAN mDNS (`bonjour`), sanitized `proxy-capture`, `context7`/`OfficeCLI`/`googleworkspace/cli` connectors, live benchmark UI, and live `n8n` / `Omega CLI` wire loops.
 
 ## ADR-009: Post-Quantum Cryptography (PQC) & Quantum Computing Roadmap (Post-`2026.51.26`)
-- **Date:** 2026-12-21 · **Status:** Proposed (sent to Lume dev; ledger IDs pending reply)
-- **Decision:** Keep Lume `2026.51.26` as Priority #1 for LUMECLAW desktop/runtime completion, and propose a 3-phase quantum/PQC track leveraging Lume's existing `[C0011]`, `@secret @no_alloc`, `lume tv`, `lume stack`, `safety-envelope`, and linear `own` ownership:
+- **Date:** 2026-12-21 · **Status:** Accepted — **Lume Ledger `426`–`436`** (post-`2026.51.26`)
+- **Confirmed Lume Dev Delivery Order:** (1) `SHA-3`/`SHAKE` → `ML-KEM`, `ML-DSA`, hybrid TLS 1.3; (2) kernel primitives 1–4 + real-time + full ARM64/RISC-V; (3) `std/quantum`; (4) microkernel & VirtIO last.
+- **Already Shipped in `2026.51.25` (`36922f4e`):** `@freestanding` on `x86_64` (QEMU), `own` pages, `mmio_volatile_*`, `@interrupt`, `@bound(cycles: N)`, `lume stack`, and target `qasm3-quantum`.
+- **Decision:** Keep Lume `2026.51.26` as Priority #1 for LUMECLAW desktop/runtime completion, and adopt the 3-phase quantum/PQC track as ledger items `426`–`436` ship:
   1. **Phase 1 — Certified Post-Quantum Cryptography (`std/pqc`, immediate commercial priority):** Constant-time `@secret @no_alloc` + `lume tv` implementations of **ML-KEM-768/1024 (FIPS 203)**, **ML-DSA-65/87 (FIPS 204)**, and optional **SLH-DSA (FIPS 205)**, plus hybrid TLS 1.3 (`X25519MLKEM768`) and hybrid signatures (`Ed25519 + ML-DSA-65`) for LUMECLAW releases, `omg1` licenses, E2EE Sync, and `"Verified Patch"` certificates.
   2. **Phase 2 — Deterministic Real-Time Control / QEC:** `@realtime(max_us = ...)` profile over `@no_alloc` + `lume stack` + auditable WCET, fixed SIMD & GF(2) bit-ops (`popcnt`, `ctz`, `clmul`) for QEC decoders (Surface Code / Union-Find / qLDPC), and bare-metal `no_std` targets (ARM Cortex-R / RISC-V / FPGA-softcore) via `lume tv` + `safety-envelope`.
   3. **Phase 3 — Verified Quantum Circuits (`std/quantum`):** Strictly linear `qubit` type enforcing the no-cloning theorem over `own` (no implicit copy or silent drop), Silq-inspired reversibility/uncomputation checks, **OpenQASM 3.0** & **QIR** emission backends, and a local statevector/Clifford simulator (`std/tensor` + GPU) for `lume test`.

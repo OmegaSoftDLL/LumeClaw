@@ -59,7 +59,7 @@
 ### Post-`2026.51.26` Strategic Track — Post-Quantum & Quantum Readiness (`ADR-009`)
 - [ ] **Phase 1 (Immediate Priority):** Adopt `std/pqc` (`ML-KEM-768/1024`, `ML-DSA-65/87`, optional `SLH-DSA`, constant-time `lume tv`) for hybrid TLS 1.3 (`X25519MLKEM768`) and hybrid signatures (`Ed25519 + ML-DSA-65`) across LUMECLAW releases, `omg1` licenses, E2EE Sync, and `"Verified Patch"` certificates.
 - [ ] **Phase 2 (QEC / Real-Time):** Leverage `@realtime(max_us = ...)` + `lume stack` + WCET + GF(2) SIMD + `no_std` targets once delivered.
-- [ ] **Phase 3 (`std/quantum`):** Verified linear `qubit` circuits (`own` no-cloning), OpenQASM 3.0/QIR emission, and local statevector/Clifford simulator. *(Ledger IDs pending Lume dev reply.)*
+- [ ] **Phase 3 (`std/quantum`):** Verified linear `qubit` circuits (`own` no-cloning), OpenQASM 3.0/QIR emission (`qasm3-quantum` target already shipped!), and local statevector/Clifford simulator. *(Lume Ledger **`426`–`436`** — post-`2026.51.26`.)*
 
 ---
 
