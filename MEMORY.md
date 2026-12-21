@@ -1,0 +1,71 @@
+# MEMORY — LUMECLAW (Persistent Agent Memory)
+
+> **Last Updated:** 2026-12-21
+> **Phase Marker:** `PHASE_0_COMPLETE_HOLDING_FOR_LUME_DEV_CHECK`
+> **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
+> **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
+> **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
+> **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
+
+---
+
+## 1. Core Mandate
+
+1. **100% Pure Lume (`Lume gera Lume`):** Every layer of LUMECLAW (desktop GUI, storage/B+Tree/WAL/FTS/vector engine, constant-time cryptography, TLS 1.3, HTTP/SSE/JSON-RPC networking, multi-runtime orchestrator, all 30 built-in MCP servers, pipelines, swarm, workflows, Kanban, code intelligence, v6/v7 Cognitive OS, packaging, signing, and verification) is implemented **100% in Lume** (`.src` / `.lume`).
+   - **Forbidden inside LUMECLAW:** Electron, Chromium, WebView2, React, TypeScript, JavaScript, Node.js, Python, SQLite C DLLs, OpenSSL, or any third-party scripting/managed runtime.
+   - **Allowed boundaries only:** minimal fail-closed `[I0003]` OS kernel syscalls (`desktop/os-bridge/`) and user-installed external CLIs (`git`, `codex`, `claude`, `agy`, `kimi`, `grok`, optional `ghidra`) invoked via `std.process`.
+2. **1:1 Functional Parity Target:** **OmegaClaw `v7.1.0`** (`V7_1_0_DEPLOYED_AND_VERIFIED_TRI_MACHINE`), read-only reference at:
+   - `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`
+3. **Installed Lume Toolchain (Authoritative):**
+   - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
+   - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
+   - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
+4. **Current Phase:** Phase 0 verified cleanly with **Lume `1.2.0 (edition 2026)`** at `C:\Lume` (delivery `36922f4e`). Ready to begin **Phase 1** (`core/crypto/`, `core/security/`, `core/auth/`, `core/db/`).
+
+---
+
+## 2. Non-Negotiable Engineering Rules
+
+1. **Language Rule:** Converse with Ricardo Bueno in **Portuguese (`pt-BR`)**; write all code, comments, docs, commits, and PR bodies in **English**.
+2. **Zero Regressions & Zero Mocks:** Every module must be production-complete; no stub returns, fake data, or silent fallbacks in production code.
+3. **Pure LF (`\n`) Line Endings:** Save all `.md`, `.src`, `.lume`, `.expected`, and `.sh` files with pure `LF (\n)` — never `CRLF (\r\n)`.
+4. **Never Invoke External Claude CLI:** `ask_claude.py` / `claude.exe` is out of tokens — **never call it**. Run verification/red-team natively via Lume tools and native subagents.
+5. **Git Policy:** Never run `git commit` or `git push` without Ricardo Bueno's explicit authorization.
+6. **Secrets & Signing Keys:** Never read, log, copy, or commit API keys, tokens, `.npmrc` secrets, or Ed25519 private signing keys (e.g. `release-signing.key`).
+7. **Read-Only & Off-Limits References:** Never modify files inside `55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`. **NEVER touch, read, modify, or treat as authoritative** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\53 - LUME` (outdated project folder — always use the installed Lume toolchain on this PC).
+8. **Brand Namespace:** `LUMECLAW`, `~/.lumeclaw/`, `lumeclaw-asset://`, `lumeclaw-*` MCP servers, `LumeDesign Studio`, `lume-sdk`, `LUMECLAW.md`.
+9. **Ready-to-Run Script Rule:** Whenever Ricardo must run interactive/local terminal steps, deliver a validated pure-ASCII PowerShell 5.1 `.ps1` script outside git repos and one single command to execute it.
+
+---
+
+## 3. Target Machines (Inherited from ODSI Fleet)
+
+| Machine | Connection / Role | Install Scope |
+| :--- | :--- | :--- |
+| **`Dell-G3`** | Local workstation (`ricar`) | Per-User (`%LOCALAPPDATA%\Programs\LumeClaw\`) |
+| **`NOTACER`** | Tailscale `100.74.196.89` / LAN `192.168.1.9` (`yasmi` Admin / `ricar` Standard) | All-Users (`C:\Program Files\LumeClaw\`) |
+| **`950NBK`** | Tailscale `100.67.85.21` (`Administrador`) | Per-User |
+
+---
+
+## 4. What Has Been Completed (2026-12-21)
+
+- Complete directory hierarchy created across `docs/`, `core/`, `runtime/`, `intelligence/`, `orchestration/`, `protocols/`, `desktop/`, `mcp-servers/`, `verification/`, and `distribution/`.
+- 4 root blueprint documents (`README.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `MEMORY.md`).
+- 9 deep technical specifications in `docs/` (`01` through `09`).
+- 31 standardized subsystem `README.md` blueprints covering every architectural layer.
+- Verified: **44 `.md` files total, 0 empty files, 0 CRLF line endings, 0 broken relative links**.
+- **Phase 0 Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Docs synced to `C:\Lume` (`std/winsys`, `std/sqlite` OS DLL, `std/persist`, `std/kv`, `std/pty`, `std/keychain`, `std/http`/`httpd`/`tls`/`websocket`, `std/oidc`, `std/redact`, `std/sysinfo`, `lume verify`, `--subsystem windows`).
+  - Created `.gitattributes`, `.gitignore`, `lume.toml` (`lume pkg manifest .` exit `0`), and `core/lumeclaw_boot.src`.
+  - `lume verify core/lumeclaw_boot.src`: **PASS** (`check 0.114 s`, `test 0.555 s` `3/3`, `prove 0.074 s` `6/6`, `fmt 0.143 s`, `certify 0.113 s` `Lume Verified ✓` `6/6`).
+  - `lume run core/lumeclaw_boot.src`: `{"app":"LUMECLAW","version":"0.1.0","phase":0,"schema_target":178,"lume_edition":"2026","platform":"windows","status":"ok"}`.
+  - `lume build` console (`build/lumeclaw-boot.exe`, exit `0`) and `--subsystem windows` GUI PE64 (`build/lumeclaw-gui-smoke.exe`, `165,376` B, exit `0`).
+
+---
+
+## 5. Resume Protocol (Lume `1.2.0` Installed — Phase 0 Active)
+
+1. Prepend `C:\Lume\bin` if running inside a shell opened before the `1.2.0` install (`$env:PATH = "C:\Lume\bin;C:\Lume;" + $env:PATH`).
+2. Check [docs/09-TOOLCHAIN-READINESS-CHECKLIST.md](docs/09-TOOLCHAIN-READINESS-CHECKLIST.md) for the recorded `C:\Lume` (`1.2.0`, delivery `36922f4e`) probe results.
+3. Proceed directly into **Phase 1** of [ROADMAP.md](ROADMAP.md) (`core/crypto/`, `core/security/`, `core/auth/`, `core/db/`).

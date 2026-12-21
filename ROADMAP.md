@@ -1,0 +1,100 @@
+# LUMECLAW — 9-Phase Execution Roadmap
+
+> **Current Phase:** Phase 0 Complete (`lume 1.2.0 (edition 2026)` verified at `C:\Lume`, delivery `36922f4e`) — Holding Phase 1 until the Lume dev finishes checking the installation.
+> **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
+
+---
+
+## Phase Overview
+
+| Phase | Milestone | Primary Subsystems | Formal & Quality Gates |
+| :--- | :--- | :--- | :--- |
+| **Phase 0** | Toolchain Validation & Bootstrap **(DONE)** | `verification/`, root config, `core/lumeclaw_boot.src` | `lume --version`, `C:\Lume\VERSION.sha256`, `lume verify` PASS, LF hygiene |
+| **Phase 1** | Core Foundation, Crypto, Security & Persistence | `core/{auth,crypto,security,db}` | `lume prove`, `lume tv` `[C0010]`, `lume stack`, `lume certify --check-source` |
+| **Phase 2** | Typed Bus, Multi-Runtime Orchestrator & Worktrees | `protocols/ipc`, `runtime/providers` | Exhaustive dispatch checks, provider contract tests, CWD/worktree/checkpoint proofs |
+| **Phase 3** | Native Desktop Shell & Core Workspace UI | `desktop/{gui,os-bridge}` | `lume build --subsystem windows` (`std/winsys`), `@ui-layout` conservation proof, cold-start check |
+| **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog | `protocols/mcp`, `mcp-servers/` | Zero-arg `_meta` turn binding, OAuth 2.1 PKCE S256, `ui://` sandbox, tool parity |
+| **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | Scope isolation, decay/temporal proofs, SIMD recall accuracy, 15-lang Archmap parity |
+| **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban | `orchestration/*` | All 6 pipelines + `LumeDesign Studio` lock, workflow sandbox, swarm receipt proofs |
+| **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A | `runtime/router`, `protocols/{sync,channels,a2a}` | `money[USD]` budget bounds, failover tests, E2EE roundtrip, webhook `401` fail-closed |
+| **Phase 8** | v6/v7 Cognitive OS, Packaging, Signing & Tri-Machine Deploy | `intelligence/cognitive-os`, `distribution/`, `verification/` | `lume mcdc`, `lume safety-envelope`, `lume qualify --verify`, Ed25519 release & deploy |
+
+---
+
+## Detailed Phase Breakdown
+
+### Phase 0 — Latest Lume Toolchain Validation & Bootstrap **(COMPLETED 2026-12-21)**
+- **Deliverables:**
+  - [x] Executed [docs/09-TOOLCHAIN-READINESS-CHECKLIST.md](docs/09-TOOLCHAIN-READINESS-CHECKLIST.md) against `C:\Lume\bin\lume.exe` (`lume 1.2.0 (edition 2026)`, `C:\Lume\DELIVERY.txt = 36922f4e`, `37` target triples).
+  - [x] Mapped shipped `1.2.0` modules (`std/winsys`, `std/sqlite`, `std/persist`, `std/kv`, `std/pty`, `std/keychain`, `std/password`, `std/webauthn`, `std/redact`, `std/confine`, `std/embed`, `std/http`/`httpd`/`tls`/`websocket`, `std/web` + `--target wasm32-web-dom`, `std/audio`, `std/cron`, `std/tz`, `std/rules`, `std/supervise`, `std/lane`, `std/sysinfo`).
+  - [x] Created `lume.toml`, `.gitattributes` (pure LF `\n`), `.gitignore`, and `core/lumeclaw_boot.src`.
+- **Exit Criteria:** `C:\Lume\VERSION.sha256` & `C:\Lume\DELIVERY.txt` recorded (note: `lume self verify` reports `MANIFEST.sha256 not found` in delivery `36922f4e`), `lume verify core/lumeclaw_boot.src` PASS (`check`, `test 3/3`, `prove 6/6`, `fmt`, `certify 6/6`), and `lume build --subsystem windows` builds cleanly (`165,376` B).
+
+### Phase 1 — Core Foundation, Crypto, Security & Persistence (`core/`)
+- **Deliverables:**
+  - `core/crypto/`: wrap & test `lcrypto_tls.src` / `lx509.src` (`SHA-256/512`, `HMAC`, `HKDF`, `ChaCha20-Poly1305`, `X25519`, `Ed25519`, `TLS 1.3`, `X.509v3`, NIST SP 800-90B entropy).
+  - `core/security/`: SSRF Guard (`public-only` & `allow-lan-no-metadata`), strict path/UNC/NUL validator, webhook HMAC/Ed25519 fail-closed verifiers, Permission Guard, Workspace Sandbox Profiles.
+  - `core/auth/`: Argon2id (`std/password`) + TOTP, OS Vault (`std/keychain` / Windows Credential Manager + owner-only `fs_write_private` fallback), opt-in `win_hello_*` / `std/webauthn` / DPAPI device unlock (`device-unlock.enc`), ODSI Dual-Key Ed25519 licensing (`kid 1494178398f756ce` primary + `kid d736ad6bd931802b` legacy).
+  - `core/db/`: `std/sqlite` (native OS `System32\winsqlite3.dll`, zero bundled DLL) + `std/persist` (`persist table[T]`) + `std/kv` covering all 12 schema domains (`v178` parity, 112+ tables), native inverted FTS index, SIMD vector store, crash-safe atomic JSON writer, and read-only `omegaclaw.db` importer.
+- **Gates:** `lume prove` (100% proven on security/crypto/migration bounds), `lume tv` (`[C0010]` on all crypto kernels), `lume stack` (bounded `@no_alloc` frames), `lume certify --check-source` on critical modules.
+- **Exit Criteria:** Full roundtrip persistence, tamper-rejected license & X.509 chains, SSRF edge-case tests green, and verified read-only import of a sample `omegaclaw.db`.
+
+### Phase 2 — Typed Command Bus, Multi-Runtime Orchestrator & Worktrees (`protocols/ipc/`, `runtime/providers/`)
+- **Deliverables:**
+  - `protocols/ipc/`: Typed ADT request/response/event bus covering all 36 domains (644+ commands, zero untyped fire-and-forget channels).
+  - `runtime/providers/`: Native HTTP/TLS 1.3 streaming clients + `std.process` CLI drivers for all 8 orchestrator SDKs (`claude`, `claude-compat`, `codex`, `lume-sdk`, `kimi`, `grok`, `cursor`, `agy`) and 10 sub-agent runtimes.
+  - Parallel chat lanes, message queues, context compaction, turn safety-net, idle mid-chat provider switch + bounded context handoff, live model discovery/auto-sync, live quota push, 35m–40m subagent timeout budgets.
+  - Unified Workspace CWD precedence (`worktree > repo-graph > active workspace > fallback`), isolated Git worktrees, 3-way merge rollback, and `GIT_INDEX_FILE` chat checkpoints (`both` / `chat-only` / `code-only`).
+- **Gates:** `lume check`, `lume test` on every provider parser/stream state machine, `[E0305]` linear channel & `[E0306]` lock-rank checks.
+- **Exit Criteria:** Two parallel chat lanes stream cleanly against real/configured providers, rewind restores exact workspace state without touching `.git/index` or `.env`, and live model discovery populates `provider-models.json`.
+
+### Phase 3 — Native Desktop Shell & Core Workspace UI (`desktop/`)
+- **Deliverables:**
+  - `desktop/os-bridge/`: Win32 native window, message loop, DPI scaling, clipboard, System Tray, global hotkeys (`Ctrl+Shift+Space`, `Ctrl+L`, `Ctrl+Shift+Esc`), ConPTY, WinRT OCR, SAPI TTS, DPAPI, UI Automation (fail-closed `[I0003]` contracts).
+  - `desktop/gui/`: Conservation-proven `@ui-layout` shell with 4 semantic sidebar groups (`Operação`, `Inteligência`, `Ferramentas`, `Sistema`), `Hoje` Mission Control, `Ctrl+K` Command Palette, native `Ajuda` menu (`F1`, `Ctrl+/`), Quick-Ask window, Auth/Onboarding wizard (5 SDK choices + "Decidir depois"), Chat view (streaming Markdown/code, telemetry strip, voice button `Alt+M`), Settings, Vault, Logs, Usage/Codeburn, Permissions, and native PTY terminal widget.
+  - Top-level GUI recovery boundary (zero blank-screen crashes) and non-blocking cold start.
+- **Gates:** `@ui-layout` `ui_split_conservation_law` proof, `lume build --subsystem windows` (`std/winsys`) build, cold-start smoke test (`< 500 ms` to interactive shell, `0` level-50 errors).
+- **Exit Criteria:** Core desktop UX is usable end-to-end with Tray, Quick-Ask, Lock/Unlock, Chat, Terminal, Settings, and Vault working natively with zero Electron/WebView.
+
+### Phase 4 — MCP Host/Client, 30 Pure-Lume MCP Servers & Skills Catalog (`protocols/mcp/`, `mcp-servers/`)
+- **Deliverables:**
+  - Pure-Lume MCP Host/Client supporting `stdio`, Streamable HTTP, OAuth 2.1 PKCE S256 (1-click), zero-arg `_meta` turn binding, parallel discovery pool, and `resources/list`/`read` for `ui://` MCP Apps projected natively to `@ui-layout`.
+  - All 30 built-in `lumeclaw-*` MCP servers implemented in pure Lume (starting with core: `lumeclaw-agents`, `lumeclaw-kanban`, `lumeclaw-pipeline-control`, `lumeclaw-dynamic-workflows`, `lumeclaw-swarm`, `lumeclaw-skills`, `lumeclaw-telegram`, `lumeclaw-preview`, `lumeclaw-toolscript`, `lumeclaw-user-question`, `memory-search`, `knowledge-base`, `repo-graph`, `graph-search`, `local-agents`, `local-llm`, then integrations).
+  - Skills loader/editor and 1-Click Catalog (`Skills` + `MCP Servers` with Vault secrets).
+- **Gates:** Static & live zero-arg `_meta` turn-binding test, `EPIPE`/crash isolation tests, `ui://` sandbox projection tests, OAuth PKCE S256 vector tests.
+- **Exit Criteria:** All core `lumeclaw-*` MCPs discover cleanly in parallel with zero exit-1 failures and strict agent allowlist scoping.
+
+### Phase 5 — Memory, Local RAG, Local Sovereign AI & Code Intelligence (`intelligence/`, `runtime/local-ai/`)
+- **Deliverables:**
+  - `intelligence/memory/`: `SOUL`/`RULES`/`USER`/`MEMORY`/`BOOTSTRAP`/`LUMECLAW.md`, Letta `L0`/`L1`/`L2`, Graphiti temporal validity, Mem0 atomic dedup, Gate & Turn-Based Dreaming, Obsidian bidirectional sync (`[[wikilinks]]`, CRLF-safe, loop-free watcher), Memory Graph (`mgraph` canvas view).
+  - `intelligence/knowledge/`: Local RAG (AST/Code & Markdown chunking, 4-mode upload, Global/Workspace/Agent scope isolation, Chunk Inspector, `±1` citations, benchmark dashboard).
+  - `runtime/local-ai/`: Local hash/SIMD embeddings, zero-Cohere native local reranker, optional `lume_llm_core.src` inference, SHA-256 verified Local Model Manager, WinRT OCR, Whisper STT, Piper/SAPI TTS, hands-free Voice Companion (VAD + barge-in + screen awareness).
+  - `intelligence/code-intel/`: Pure-Lume Repo-Graph/CodeGraph, 15-language Archmap parser + Louvain communities + tour generator + native graph canvas, and `lume_reversa_engine.src` binary lifter + optional external Ghidra CLI bridge.
+- **Gates:** Cross-scope RAG isolation proofs, Obsidian YAML/CRLF roundtrip tests, local reranker ranking tests, memory decay & temporal validity `QF_LIA` proofs.
+- **Exit Criteria:** All Intelligence pages (`Memory`, `Graph`, `Knowledge`, `Repositories`, `Archmap`) operate natively with full local sovereignty.
+
+### Phase 6 — Pipelines, Dynamic Workflows, Swarm & Kanban (`orchestration/`)
+- **Deliverables:**
+  - `orchestration/pipelines/`: All 6 structured pipelines (`development`, `development-v2` 17-phase + `LumeDesign Studio` vector canvas & Design Lock + W3C DTCG/CSS/Tailwind/WCAG/SVG export, `feature`, `security` 7-auditor parallel + skeptical validators, `architecture-review` 11-phase, `bug` 9-phase 3-agent parallel) + Harness Planner/Coder/Evaluator loop.
+  - `orchestration/workflows/`: Conversational Dynamic Workflows (authored & verified in Lume `std/embed` sandbox with step/memory limits!), gates, narrator, cockpit (`Stream`/`Execution`/`Cost`/`Outputs`/`Timeline`), `pipeline:sprint-round` events, and declarative YAML/JSON Workflow Recipes.
+  - `orchestration/swarm/`: Parallel Swarm runner, generic roles, worker bridge, delivery outbox, aggregation policy, receipts.
+  - `orchestration/kanban/`: Native per-repo Kanban boards, cards, attachments, events, drag/move actions, and agent actor.
+- **Gates:** Design Lock immutability & escape-hatch tests, sandbox escape refusal tests, swarm receipt & outbox recovery tests, Kanban `nosniff`/path guards.
+- **Exit Criteria:** End-to-end execution of at least one full sprint across Pipeline, Dynamic Workflow, Swarm, and Kanban views.
+
+### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`)
+- **Deliverables:**
+  - `runtime/router/`: Auto-Router (5 strategies, classifier, failover), exact `decimal`/`money[USD]` Budget Guard with `QF_LIA` spend-limit proofs, Multi-Model Arena (`2x–4x` parallel streaming + voting + Continue in Chat), Dual-Model Adversarial Guard.
+  - `protocols/sync/`: E2EE Multi-PC Sync (ChaCha20-Poly1305 + X25519 + QR pairing + `.lumesync` export/import + `.conflict-<ts>.md` merge + strict allowlist excluding licensing/auth).
+  - `protocols/channels/`: Omnichannel Gateway (Telegram, Discord, Slack HMAC, WhatsApp — fail-closed `401`) and Web Companion 2.0 (`std/httpd` + `std/websocket` + `std/web` `--target wasm32-web-dom` client, ~34 KB gzipped, 256-bit constant-time Bearer token, IP rate limit, remote approvals/gates/diffs).
+  - Local Meeting Recorder (`std/audio` WASAPI `"mic"` + `"loopback"` -> STT + action items + memory hooks), native projected Visual Browser Agent (strict `http:`/`https:` allowlist, SSRF guard, auto-hide), and A2A Protocol Agent Cards + task dispatch.
+- **Gates:** `lume prove` on `money[USD]` Budget Guard math, fail-closed `401` webhook matrix, E2EE roundtrip & allowlist exclusion proofs, rate-limiter tests.
+- **Exit Criteria:** Sync pairs cleanly between two LUMECLAW nodes without leaking secrets or license data; Budget Guard enforces hard blocks with zero floating-point drift.
+
+### Phase 8 — v6/v7 Sovereign Cognitive OS, Packaging, Signing & Tri-Machine Deploy (`intelligence/cognitive-os/`, `distribution/`, `verification/`)
+- **Deliverables:**
+  - All v6/v7 Cognitive OS features: Unified Autopilot, Event Triggers, Visual Flight Recorder & Time-Travel Fork, Procedural Memory ("Aprenda Meu Jeito"), Eval Lab, Spatial War-Room DAG Canvas, Darwin Gödel Self-Evolution, Sleep-Time Compute / Night Shift, Speculative Worktree Racing (Best-of-N), Live Workspace Context Briefing, opt-in local Ambient Recall DVR, WebMCP adapters, A2UI native renderer, Sovereign Tailscale Compute Mesh (`mesh/tool-exec`) + Ed25519 verifiable flight receipts, Closed-Loop Auto-Calibration (`Frota & Calibração` tab, persisted `lastHealth`, 1-click approve/dismiss).
+  - `distribution/`: Native Windows x64 Per-User & All-Users installers (plus Linux/macOS native packages), modular optional runtime packs, differential Ed25519 block-range Fleet Updater (`HTTP Range 206`), Ed25519 release signing (`kid 1494178398f756ce`), and signed verification manifest.
+  - `verification/`: Full qualification campaign (`lume mcdc`, `lume safety-envelope` for critical kernels, `lume tv-rt`, `lume qualify`, `lume qualify --verify`).
+- **Gates:** Zero mocks/placeholders audit, `lume qualify --verify` PASS, Ed25519 manifest signature verified, ABI-free native binary check.
+- **Exit Criteria:** Tri-machine live verification on **`Dell-G3`** (Per-User), **`NOTACER`** (`100.74.196.89` / LAN, All-Users), and **`950NBK`** (`100.67.85.21`, Per-User) with `0` errors and clean `0`-process shutdown.

@@ -1,0 +1,9 @@
+build/
+*.exe
+*.pdb
+*.lcert
+*.bundled.src
+*.s
+*.err
+.lume_cache/
+lume.lock

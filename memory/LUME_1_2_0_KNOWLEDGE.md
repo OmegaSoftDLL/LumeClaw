@@ -1,0 +1,63 @@
+# LUME `1.2.0` Knowledge Base (Anti-Compaction Reference)
+
+> Distilled from `lume help --all`, `lume manual ref` (all 11 sections + diagnostics table `[A0001]`–`[W0065]`), `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through `2026.51.25`).
+
+---
+
+## 1. Concurrency & Runtime Model (`lume manual ref` §10)
+
+- **1 OS thread per Lume process.**
+- **In-process cooperative concurrency (zero data races):** `scope s`, `s.spawn`, typed `chan[T]` (`tx.send` / `rx.recv` / `tx.close`), `select` (`after(ms)`, `else`), `gen[T]` / `yield`.
+- **Multi-core parallelism:** worker **processes** sharing zero-copy buffers (`std/lane` with linear `own` handoff, `std/par`, `par for`, `xs.par_map`/`par_filter`/`par_reduce`).
+- **Process supervision:** Erlang-style automatic restart via `std/supervise` (`supervise_run`, `supervise_child`, `supervise_alone`).
+- **Value representation:** immutable lists/records, `.rodata` constant literals, 63-bit unboxed ints, 7-byte SSO strings, 43-class segregated Mark & Lazy-Sweep GC, `mem_pack`/`mem_unpack` (`LZ1` cold arenas).
+
+---
+
+## 2. Key `use std/*` Modules for LUMECLAW (With Stability)
+
+| Category | Module | Status | Key APIs / Notes |
+| :--- | :--- | :--- | :--- |
+| **Windows GUI** | `std/winsys` | experimental (win) | 400 fns: `win_window_open`, `win_window_draw_rect`, `win_text_render`, `win_overlay_*`, `win_tray_*`, `win_kbhook_*`, `win_hello_*`, `win_capture_*`, `win_send_*`, `win_menu_popup`, `win_drag_accept`, `win_shortcut_create`, `win_firewall_add`, `reg_*` |
+| **Audio** | `std/audio` | experimental (win) | WASAPI PCM capture (`"mic"` & `"loopback"`) and playback |
+| **PTY / Shell** | `std/pty` | experimental (all) | Native ConPTY (Win) & PTY (Linux/macOS): `pty_open`, `pty_spawn`, `pty_write`, `pty_read_wait`, `pty_resize` |
+| **Telemetry** | `std/sysinfo` | experimental | CPU, RAM, disks, network interfaces, cross-OS `stack_limit` |
+| **Processes** | `std/sh`, `std/pln`, `std/process` | experimental | No-shell process pipelines (`run "..." \| lines`) |
+| **Sandbox** | `std/confine` | experimental | `confine_box()`, isolated Windows window station, timeout limits |
+| **Embedded Sandbox** | `std/embed` | experimental | `lsi_new`/`lsi_load`/`lsi_call` with step & memory caps (Dynamic Workflows!) |
+| **Storage** | `std/sqlite`, `std/persist`, `std/kv`, `std/data`, `std/table`, `std/query` | sqlite/persist/data: exp; **kv: stable** | OS `winsqlite3.dll`/`libsqlite3.so.0` (zero bundled DLL), `persist table[T]`, `query ... join ... group by ...` |
+| **Crypto & TLS** | `lcrypto_tls`, `std/tls`, `std/tlsd`, `std/tlspki`, `std/hash`, `std/bignum` | **stable** (tlsd: exp) | Constant-time primitives, TLS 1.3 client/server, X.509v3, RFC 9106 `crypto_argon2id` |
+| **Auth & Secrets** | `std/password`, `std/keychain`, `std/webauthn`, `std/oidc`, `std/jwt`, `std/session`, `std/vault` | experimental | Argon2id OWASP PHC, Credential Manager + `fs_write_private`, FIDO2/Hello, OIDC/OAuth 2.0 |
+| **Security & Logs** | `std/redact`, `std/webhook`, `std/observe` | experimental | Secret scrubbing (`redact_json`/`redact_url`), signed webhook verification, metrics/traces/JSON logs |
+| **Web & Net** | `std/http`, `std/dns`, `std/netctl`, `std/grpc`, `std/httpd`, `std/websocket`, `std/web`, `std/webserve` | http/dns/netctl/grpc: **stable**; rest: exp | `httpd` (HTTP/1.1, H2, H3, TLS 1.3, SSE, `next` reload), `web` (`--target wasm32-web-dom`, ~34 KB gzipped) |
+| **Data Formats** | `std/json`, `std/yaml`, `std/csv`, `std/regex`, `std/utf8`, `std/encoding`, `std/deflate`, `std/zstd` | yaml/csv/regex/utf8/deflate/zstd: **stable** | `gunzip_max` (zip-bomb guard), linear-time regex `re"(?<g>...)"` |
+| **Time & Money** | `std/datetime`, `std/decimal`, `std/cron`, `std/tz`, `std/date` | datetime: **stable**; rest: exp | Exact base-10 decimals, 5-field cron w/ DST |
+| **Logic & AI** | `std/rules`, `std/llm`, `std/tensor`, `std/nn`, `std/onnx`, `lume_reversa_engine` | exp / research | Datalog rules, typed LLM, autodiff tensors, ONNX, binary lifter |
+| **Auto-imported** | `std/text` | experimental | `str_find`, `str_join`, `str_split` need no `use` in `lume run`/`build`/`check` |
+
+---
+
+## 3. Critical Pitfalls & Rules (Never Forget)
+
+1. **Reserved words (`[P0002]`):** `if then else let in var mut match not own with spawn do defer errdefer comptime quote splice scope shard fn`.
+2. **Forbidden prefixes (`[R0201]`):** never start function names with `__rt_` or `__lume_`.
+3. **Automatic secret taint (`[C0009]`):** functions named `ct_*` treat **all parameters** as secrets; parameters named `secret` / `secret_*` are secrets anywhere.
+4. **Buffer address lifetime (`[R0207]`):** never pass `buf_addr(f(x))` inline — bind `let b = f(x)` first so GC keeps `b` alive across OS/Win32 calls.
+5. **`os_last_timed_out()` scratch slot:** shares a 32-byte scratch buffer with `print` (for `>= 9`-digit ints) and `os_pipe_new()`. Always capture immediately via `let timed_out = os_last_timed_out()`.
+6. **Strict `+` & capitalized patterns (`[T0604]`, `[R0206]`):** `+` never converts `int` to `str`; capitalized names in `match` patterns always mean constructors.
+7. **`os_run` limits:** max `39` arguments and **no `PATH` search** (use full paths or `std/sh`).
+8. **Built-in `print` statements:** top-level `print expr` runs in order; do NOT write `fn main() = print expr` (syntax `[P0003]`).
+9. **Owner-only secret files:** prefer `fs_write_private` / `fs_create_private` / `fs_mkdir_private` (protected owner-only DACL on Windows, `0600`/`0700` on Linux).
+10. **Built-in `crypto_*` & `fs_write_hex_file`:** native RFC 7748 X25519, RFC 8032 Ed25519, RFC 8439 ChaCha20-Poly1305, FIPS 197 AES-CTR, FIPS 180-4 SHA-256, RFC 9106 Argon2id.
+11. **`lume fmt` is in-place by default (no `-w` flag):** `lume fmt file.src` edits the file directly with empty stdout; use `lume fmt --stdout file.src` to inspect stdout, or `lume fmt --check file.src` to check. **Never** overwrite a file with captured stdout from bare `lume fmt`.
+
+---
+
+## 4. Everyday Commands (`C:\Lume\bin\lume.exe`)
+
+- `lume verify --jobs=N <files...>` — runs `check` + `test` + `prove` + `fmt` + `certify`, cached per bundle SHA-256.
+- `lume build --subsystem windows --manifest app.xml --icon app.ico --version-info k=v --cert app.src -o app.exe` — native proof-carrying Win64 GUI executable.
+- `lume verify-binary --rebuild app.exe` — verifies `.lcert` binding and reproducibility.
+- `lume audit unsafe app.src` — lists every FFI/chameleon/raw-memory site.
+- `lume fuzz app.src`, `lume debug --replay`/`--dap`, `lume run --profile --flame=out.svg`, `lume query defs/callers/outline`.
+- `lume explain <name>` / `lume manual ai <module>` / `lume exports <file.src>`.
