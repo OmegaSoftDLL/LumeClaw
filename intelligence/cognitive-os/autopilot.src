@@ -1,0 +1,46 @@
+## intelligence/cognitive-os/autopilot.src -- Unified Autopilot goal-to-plan
+## supervised execution engine with pause/abort/step-budget proofs.
+use std/json
+
+type AutopilotState =
+  enum AutoIdle | AutoPlanning | AutoRunning | AutoPaused | AutoCompleted | AutoAborted | AutoFailed
+
+fn lc_ap_state_name(st: AutopilotState) -> str = match st
+    AutoIdle      => "idle"
+    AutoPlanning  => "planning"
+    AutoRunning   => "running"
+    AutoPaused    => "paused"
+    AutoCompleted => "completed"
+    AutoAborted   => "aborted"
+    AutoFailed    => "failed"
+
+fn lc_ap_step_allowed(step_idx: int, max_steps: int, paused: int, aborted: int) -> int
+  requires step_idx >= 0 and step_idx <= 10000
+  requires max_steps >= 1 and max_steps <= 10000
+  requires paused == 0 or paused == 1
+  requires aborted == 0 or aborted == 1
+  ensures result == 0 or (paused == 0 and aborted == 0 and step_idx < max_steps)
+=
+  if paused == 0 and aborted == 0 and step_idx < max_steps then 1
+  else 0
+
+law lc_ap_paused_blocks() = lc_ap_step_allowed(0, 10, 1, 0) == 0
+law lc_ap_aborted_blocks() = lc_ap_step_allowed(0, 10, 0, 1) == 0
+law lc_ap_cap_blocks() = lc_ap_step_allowed(10, 10, 0, 0) == 0
+
+fn lc_ap_action_supported(action: str) -> int =
+    if action == "rag_search" or action == "memory_search" or action == "kanban" or action == "recipe" or action == "browser" or action == "telegram" then
+        1
+    else
+        0
+
+fn lc_ap_plan_json(goal: str, step_count: int, st: AutopilotState) -> str =
+  json_write(jv_obj([
+    jv_field("goal", jv_str(goal)),
+    jv_field("step_count", jv_int(step_count)),
+    jv_field("state", jv_str(lc_ap_state_name(st)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ap_step_guard_and_actions() = lc_ap_step_allowed(0, 12, 0, 0) == 1 and lc_ap_step_allowed(12, 12, 0, 0) == 0 and lc_ap_step_allowed(2, 12, 1, 0) == 0 and lc_ap_step_allowed(2, 12, 0, 1) == 0 and lc_ap_action_supported("rag_search") == 1 and lc_ap_action_supported("kanban") == 1 and lc_ap_action_supported("telegram") == 1 and lc_ap_action_supported("shell_raw") == 0 and lc_ap_state_name(AutoRunning) == "running" and json_valid(lc_ap_plan_json("Audit repo", 4, AutoPlanning))

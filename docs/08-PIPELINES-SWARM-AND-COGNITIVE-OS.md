@@ -76,3 +76,16 @@
 | **Modular Runtime Packs** | On-demand optional packs (e.g., local Whisper/Piper weights, Ghidra pack, extra fonts) tracked by SHA-256 |
 | **Fleet Auto-Calibration** | Closed-loop health monitor (`healthy` / `degraded` / `recommended`), persisted `lastHealth`, 1-click approve/dismiss proposals |
 | **RLVR Verified Dataset Collector** | Opt-in (default OFF) mathematical oracle powered by `lume verify` (`check` + `test` + `prove` + `certify` + `0` unsafe lines). Redacts prompts/code via `core/security/redactor.src` before emitting SHA-256-stamped `dataset-rlvr.jsonl` records for sovereign local fine-tuning |
+
+---
+
+## 6. Parity-Closure Modules & Built-In Ecosystem (`orchestration/`, `intelligence/`, `distribution/`, `skills/`)
+
+- **Tool-Script Engine (`orchestration/workflows/tool_script.src`):** Constant-time RPC token check, 7-tool allowlist, and hard bounds (`50` calls, `50 KB` stdout, `10 KB` stderr, `5 MiB` buffer cap) ready for `std/embed`.
+- **Enrich Sessions Engine (`orchestration/pipelines/enrich_engine.src`):** Interactive SPEC enrichment phase machine (`discovery -> requirements -> validation -> finalized/aborted`) with proven approval bounds.
+- **Unified Autopilot (`intelligence/cognitive-os/autopilot.src`) & Event Triggers (`event_triggers.src`):** Step-bounded, pause/abort-safe plan execution over 6 actions plus cooldown-suppressed triggers (`git_commit`, `folder_watch`, `meeting_finalized`, `log_pattern`, `omnichannel_keyword`).
+- **Procedural Memory (`intelligence/memory/procedural_memory.src`):** `"Aprenda Meu Jeito"` threshold gating and terminal promotion (`pending -> approved/rejected`) into Skill or Workspace Rule.
+- **Night Shift & Live Workspace Context (`intelligence/cognitive-os/night_shift_live_context.src`):** CPU-gated background execution and bounded briefing assembler (`256..8192` chars, default `2200`, Ambient Recall default OFF).
+- **Modular Runtime Packs (`distribution/modular_packs.src`):** `512 MiB` cap, mandatory signature check, and public-only SSRF validation (`lume-design`, `rea-agents`, `codegraph`, `whisper-pack`, `piper-pack`).
+- **Canonical Seed Agents & Catalog (`orchestration/agents_catalog.src`):** All `107` OmegaClaw `v7.1.0` seed agents across `17` groups (`INSERT-ONLY` reconciliation), lock-aware agent sync (dry-run only when locked), and `16` curated 1-click catalog IDs.
+- **18 Built-In Skills (`skills/`):** All 18 OmegaClaw built-in skills ported read-only into `LUMECLAW` namespace (pure LF, zero Python/JS/TS scripts).

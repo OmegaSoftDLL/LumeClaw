@@ -1,0 +1,56 @@
+## runtime/providers/tool_output_pager.src -- Spill-to-disk pager for tool
+## outputs > 48 KB with UUID safety guard and 16 KB head / 8 KB tail previews.
+use std/json
+
+fn lc_pager_threshold_bytes() -> int = 49152
+fn lc_pager_head_bytes() -> int = 16384
+fn lc_pager_tail_bytes() -> int = 8192
+fn lc_pager_max_age_sec() -> int = 86400
+
+fn lc_pager_should_spill(byte_len: int, threshold_bytes: int) -> int
+  requires byte_len >= 0 and byte_len <= 100000000
+  requires threshold_bytes >= 1 and threshold_bytes <= 100000000
+  ensures result == 0 or byte_len > threshold_bytes
+=
+  if byte_len > threshold_bytes then 1
+  else 0
+
+fn lc_pager_expired(age_sec: int, max_age_sec: int) -> int
+  requires age_sec >= 0 and age_sec <= 100000000
+  requires max_age_sec >= 1 and max_age_sec <= 100000000
+  ensures result == 0 or age_sec >= max_age_sec
+=
+  if age_sec >= max_age_sec then 1
+  else 0
+
+law lc_pager_small_inline() = lc_pager_should_spill(49152, 49152) == 0
+law lc_pager_large_spills() = lc_pager_should_spill(49153, 49152) == 1
+law lc_pager_old_expires() = lc_pager_expired(86400, 86400) == 1
+
+priv fn lc_pager_is_hex(c: int) -> int = if c >= 48 and c <= 57 or c >= 65 and c <= 70 or c >= 97 and c <= 102 then 1 else 0
+
+priv fn lc_pager_check_uuid_at(s: str, i: int) -> int =
+    if i >= 36 then
+        1
+    else
+        let c = ord_at(s, i) in
+        let ok = if i == 8 or i == 13 or i == 18 or i == 23 then (if c == 45 then 1 else 0) else lc_pager_is_hex(c) in
+        if ok == 1 then
+            lc_pager_check_uuid_at(s, i + 1)
+        else
+            0
+
+fn lc_pager_valid_uuid(id: str) -> int = if count(id) != 36 then 0 else lc_pager_check_uuid_at(id, 0)
+
+fn lc_pager_preview(text: str, head_n: int, tail_n: int) -> str =
+    let n = count(text) in
+    if head_n < 0 or tail_n < 0 or n <= head_n + tail_n then
+        text
+    else
+        slice(text, 0, head_n) + "\n...[spilled " + str(n - head_n - tail_n) + " bytes]...\n" + slice(text, n - tail_n, n)
+
+## --- Tests ---
+
+fn test_lc_pager_spill_uuid_and_preview() =
+    let prev = lc_pager_preview("0123456789abcdefghij", 4, 4) in
+    lc_pager_threshold_bytes() == 49152 and lc_pager_head_bytes() == 16384 and lc_pager_tail_bytes() == 8192 and lc_pager_max_age_sec() == 86400 and lc_pager_should_spill(1024, 49152) == 0 and lc_pager_should_spill(60000, 49152) == 1 and lc_pager_expired(3600, 86400) == 0 and lc_pager_expired(90000, 86400) == 1 and lc_pager_valid_uuid("550e8400-e29b-41d4-a716-446655440000") == 1 and lc_pager_valid_uuid("../../etc/passwd") == 0 and lc_pager_valid_uuid("550e8400-e29b-41d4-a716-44665544000z") == 0 and str_find(prev, "spilled 12 bytes", 0) >= 0 and lc_pager_preview("short", 10, 10) == "short"

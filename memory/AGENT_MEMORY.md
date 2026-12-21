@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `FRONTIER_ARCHITECTURE_WAVE_COMPLETE_100_OF_100`
+> **Phase Marker:** `OMEGACLAW_V7_1_0_FULL_BACKEND_PARITY_117_OF_117`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -153,4 +153,11 @@
 - `lume run verification/phase_frontier_gate.src`: exit `0` (`"phase":"frontier-architecture","module_count":9,"total_verified_files":100,"status":"ready"`).
 - `lume audit unsafe`: **`0` unsafe lines in project code** across all `10/10` files (`5/10` clean even transitively; other `5/10` only `lcrypto_tls.src: 4`).
 - `CRLF_COUNT=0`; **`PROJ=100`** project `.src` files (`101` incl. gitignored `build/lumeclaw-cli.exe.bundled.src`).
-- **Next Step:** Awaiting Ricardo's approval to commit the Frontier Architecture Wave locally.
+- **Committed locally:** `35532ab` on `main` (`23 files changed, 967 insertions(+), 11 deletions(-)`, `0` remotes).
+
+## 13. Verified OmegaClaw `v7.1.0` Full Backend Parity Wave (`117/117` `.src` + `18` skills, 2026-12-21)
+
+- Closed all 16 remaining backend gaps from read-only OmegaClaw `v7.1.0` audit (`drive_engine`, `capability_gate`, `directory_trust`, `adversarial_guard`, `tool_output_pager`, `tool_script`, `autopilot`, `event_triggers`, `procedural_memory`, `night_shift_live_context`, `modular_packs`, `enrich_engine`, `artifact_engine`, `system_health`, `agents_catalog` [107 seed agents / 16 catalog items], `integrations_hub`, plus `verification/phase_parity_complete_gate.src`).
+- Transplanted all **18 built-in skills** into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, `10` Python/JS/TS scripts skipped) + `skills/README.md`.
+- `lume verify --jobs=2`: **`17 passed (0 from the cache), 0 failed`** (`61s`), `phase_parity_complete_gate.src` exit `0`, `lume audit unsafe`: **`0` unsafe lines in project code** (`14/17` clean even transitively; `3/17` only `lcrypto_tls.src: 4`), **`PROJ_SRC=117`**.
+- **Next Step:** Awaiting Ricardo's approval to commit the `117/117` parity-closure wave + `skills/` locally.

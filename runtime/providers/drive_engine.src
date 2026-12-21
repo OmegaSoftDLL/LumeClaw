@@ -1,0 +1,56 @@
+## runtime/providers/drive_engine.src -- Drive mode anti-runaway budgets,
+## lane lock ownership, and turn semaphore invariants.
+use std/json
+
+fn lc_drv_can_continue(
+  tokens_spent: int,
+  token_budget: int,
+  turns_drive: int,
+  max_turns_drive: int,
+  turns_phase: int,
+  max_turns_phase: int,
+  paused: int
+) -> int
+  requires tokens_spent >= 0 and tokens_spent <= 100000000
+  requires token_budget >= 0 and token_budget <= 100000000
+  requires turns_drive >= 0 and turns_drive <= 100000000
+  requires max_turns_drive >= 0 and max_turns_drive <= 100000000
+  requires turns_phase >= 0 and turns_phase <= 100000000
+  requires max_turns_phase >= 0 and max_turns_phase <= 100000000
+  requires paused == 0 or paused == 1
+  ensures result == 0 or (paused == 0 and tokens_spent < token_budget and turns_drive < max_turns_drive and turns_phase < max_turns_phase)
+=
+  if paused == 0 and tokens_spent < token_budget and turns_drive < max_turns_drive and turns_phase < max_turns_phase then 1
+  else 0
+
+fn lc_drv_sem_can_acquire(active: int, max_conc: int) -> int
+  requires active >= 0 and active <= 1000
+  requires max_conc >= 1 and max_conc <= 1000
+  ensures result == 0 or active < max_conc
+=
+  if active < max_conc then 1
+  else 0
+
+law lc_drv_paused_blocks() = lc_drv_can_continue(100, 10000, 1, 20, 1, 5, 1) == 0
+law lc_drv_budget_exhausted_blocks() = lc_drv_can_continue(10000, 10000, 1, 20, 1, 5, 0) == 0
+law lc_drv_phase_limit_blocks() = lc_drv_can_continue(100, 10000, 1, 20, 5, 5, 0) == 0
+law lc_drv_sem_full_blocks() = lc_drv_sem_can_acquire(3, 3) == 0
+
+fn lc_drv_lock_owned(holder_lane: str, requester_lane: str) -> int =
+    if count(holder_lane) == 0 or holder_lane == requester_lane then
+        1
+    else
+        0
+
+fn lc_drv_status_json(lane_id: str, tokens_spent: int, token_budget: int, turns_drive: int, paused: int) -> str =
+  json_write(jv_obj([
+    jv_field("lane_id", jv_str(lane_id)),
+    jv_field("tokens_spent", jv_int(tokens_spent)),
+    jv_field("token_budget", jv_int(token_budget)),
+    jv_field("turns_drive", jv_int(turns_drive)),
+    jv_field("paused", jv_bool(paused == 1))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_drv_anti_runaway_and_semaphore() = lc_drv_can_continue(1000, 50000, 2, 30, 1, 10, 0) == 1 and lc_drv_can_continue(50000, 50000, 2, 30, 1, 10, 0) == 0 and lc_drv_can_continue(1000, 50000, 30, 30, 1, 10, 0) == 0 and lc_drv_can_continue(1000, 50000, 2, 30, 10, 10, 0) == 0 and lc_drv_can_continue(1000, 50000, 2, 30, 1, 10, 1) == 0 and lc_drv_sem_can_acquire(0, 3) == 1 and lc_drv_sem_can_acquire(3, 3) == 0 and lc_drv_lock_owned("", "lane-1") == 1 and lc_drv_lock_owned("lane-1", "lane-1") == 1 and lc_drv_lock_owned("lane-2", "lane-1") == 0 and json_valid(lc_drv_status_json("lane-1", 500, 50000, 2, 0))

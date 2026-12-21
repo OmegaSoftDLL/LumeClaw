@@ -1,0 +1,41 @@
+## core/security/directory_trust.src -- Workspace directory trust gate &
+## risk marker detector (mirrors OmegaClaw trusted_workspace_dirs_v1).
+use core/security/path_guard
+use std/json
+
+fn lc_dtrust_auto_allow(risk_markers: int, user_trusted: int) -> int
+  requires risk_markers >= 0 and risk_markers <= 1000
+  requires user_trusted == 0 or user_trusted == 1
+  ensures result == 0 or (risk_markers == 0 or user_trusted == 1)
+=
+  if risk_markers == 0 or user_trusted == 1 then 1
+  else 0
+
+law lc_dtrust_risky_untrusted_blocked() = lc_dtrust_auto_allow(2, 0) == 0
+law lc_dtrust_clean_allowed() = lc_dtrust_auto_allow(0, 0) == 1
+law lc_dtrust_risky_trusted_allowed() = lc_dtrust_auto_allow(2, 1) == 1
+
+fn lc_dtrust_is_risk_marker(rel_path: str) -> int =
+    let r = lc_path_check_relative(rel_path) in
+    if r.ok != 1 then
+        1
+    else
+        let n = r.normalized in
+        if n == ".claude" or n == ".omegaclaw" or n == ".lumeclaw" or n == ".mcp.json" or n == "mcp.json" or n == "AGENTS.md" or n == "CLAUDE.md" or n == "LUMECLAW.md" or n == ".cursorrules" then
+            1
+        else
+            0
+
+fn lc_dtrust_report_json(workspace_path: str, risk_markers: int, user_trusted: int) -> str =
+  let rm = if risk_markers < 0 then 0 else if risk_markers > 1000 then 1000 else risk_markers in
+  let ut = if user_trusted == 1 then 1 else 0 in
+  json_write(jv_obj([
+    jv_field("workspace", jv_str(workspace_path)),
+    jv_field("risk_markers", jv_int(rm)),
+    jv_field("trusted", jv_bool(ut == 1)),
+    jv_field("allowed", jv_bool(lc_dtrust_auto_allow(rm, ut) == 1))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_dtrust_markers_and_gate() = lc_dtrust_is_risk_marker(".claude") == 1 and lc_dtrust_is_risk_marker(".lumeclaw") == 1 and lc_dtrust_is_risk_marker(".omegaclaw") == 1 and lc_dtrust_is_risk_marker("mcp.json") == 1 and lc_dtrust_is_risk_marker(".mcp.json") == 1 and lc_dtrust_is_risk_marker("AGENTS.md") == 1 and lc_dtrust_is_risk_marker("CLAUDE.md") == 1 and lc_dtrust_is_risk_marker("LUMECLAW.md") == 1 and lc_dtrust_is_risk_marker(".cursorrules") == 1 and lc_dtrust_is_risk_marker("../../etc/passwd") == 1 and lc_dtrust_is_risk_marker("src/app.src") == 0 and lc_dtrust_auto_allow(1, 0) == 0 and lc_dtrust_auto_allow(1, 1) == 1 and json_valid(lc_dtrust_report_json("C:/work/demo", 1, 0))

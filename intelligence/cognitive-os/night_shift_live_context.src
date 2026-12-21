@@ -1,0 +1,54 @@
+## intelligence/cognitive-os/night_shift_live_context.src -- Sleep-time Night
+## Shift CPU-gated briefings & bounded Live Workspace Context assembler.
+use std/json
+
+fn lc_ns_can_run(enabled: int, cpu_pct: int, max_cpu_pct: int) -> int
+  requires enabled == 0 or enabled == 1
+  requires cpu_pct >= 0 and cpu_pct <= 100
+  requires max_cpu_pct >= 1 and max_cpu_pct <= 100
+  ensures result == 0 or (enabled == 1 and cpu_pct <= max_cpu_pct)
+=
+  if enabled == 1 and cpu_pct <= max_cpu_pct then 1
+  else 0
+
+fn lc_lctx_clamp_chars(max_chars: int) -> int
+  requires max_chars >= 0 and max_chars <= 100000
+  ensures result >= 256 and result <= 8192
+=
+  if max_chars < 256 then 256
+  else if max_chars > 8192 then 8192
+  else max_chars
+
+law lc_ns_high_cpu_defers() = lc_ns_can_run(1, 80, 40) == 0
+law lc_ns_idle_runs() = lc_ns_can_run(1, 15, 40) == 1
+law lc_lctx_floor() = lc_lctx_clamp_chars(10) == 256
+law lc_lctx_ceiling() = lc_lctx_clamp_chars(50000) == 8192
+
+fn lc_lctx_ambient_default_off() -> int = 0
+
+fn lc_lctx_assemble_briefing_json(
+  workspace_id: str,
+  night_summary: str,
+  git_summary: str,
+  ambient_enabled: int,
+  ambient_summary: str,
+  max_chars: int
+) -> str =
+  let safe_in = if max_chars < 0 then 0 else if max_chars > 100000 then 100000 else max_chars in
+  let lim = lc_lctx_clamp_chars(safe_in) in
+  let base = night_summary + "\n" + git_summary in
+  let combined = if ambient_enabled == 1 and count(ambient_summary) > 0 then base + "\n" + ambient_summary else base in
+  let bounded = if count(combined) > lim then slice(combined, 0, lim) else combined in
+  json_write(jv_obj([
+    jv_field("workspace_id", jv_str(workspace_id)),
+    jv_field("ambient_included", jv_bool(ambient_enabled == 1 and count(ambient_summary) > 0)),
+    jv_field("max_chars", jv_int(lim)),
+    jv_field("briefing", jv_str(bounded))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_ns_and_live_context() =
+    let b_off = lc_lctx_assemble_briefing_json("ws-1", "night ok", "git clean", 0, "SCREEN_SECRET", 2200) in
+    let b_on = lc_lctx_assemble_briefing_json("ws-1", "night ok", "git clean", 1, "SCREEN_OK", 2200) in
+    lc_ns_can_run(1, 20, 40) == 1 and lc_ns_can_run(1, 70, 40) == 0 and lc_ns_can_run(0, 10, 40) == 0 and lc_lctx_ambient_default_off() == 0 and lc_lctx_clamp_chars(2200) == 2200 and json_valid(b_off) and str_find(b_off, "SCREEN_SECRET", 0) < 0 and json_valid(b_on) and str_find(b_on, "SCREEN_OK", 0) >= 0

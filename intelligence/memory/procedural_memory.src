@@ -1,0 +1,49 @@
+## intelligence/memory/procedural_memory.src -- "Aprenda Meu Jeito" procedural
+## candidate extraction & promotion gate into Skill or Workspace Rule.
+use std/json
+
+type ProcStatus =
+  enum ProcPending | ProcApproved | ProcRejected
+
+type ProcTarget =
+  enum ProcSkill | ProcWorkspaceRule
+
+fn lc_proc_status_name(st: ProcStatus) -> str = match st
+    ProcPending  => "pending"
+    ProcApproved => "approved"
+    ProcRejected => "rejected"
+
+fn lc_proc_target_name(tg: ProcTarget) -> str = match tg
+    ProcSkill         => "skill"
+    ProcWorkspaceRule => "workspace-rule"
+
+fn lc_proc_ready_to_propose(occurrences: int, min_occ: int) -> int
+  requires occurrences >= 0 and occurrences <= 10000
+  requires min_occ >= 1 and min_occ <= 10000
+  ensures result == 0 or occurrences >= min_occ
+=
+  if occurrences >= min_occ then 1
+  else 0
+
+law lc_proc_below_threshold_waits() = lc_proc_ready_to_propose(2, 3) == 0
+law lc_proc_at_threshold_proposes() = lc_proc_ready_to_propose(3, 3) == 1
+
+fn lc_proc_can_transition(from_st: ProcStatus, to_st: ProcStatus) -> int = match from_st
+  ProcPending => match to_st
+    ProcApproved => 1
+    ProcRejected => 1
+    ProcPending => 0
+  ProcApproved => 0
+  ProcRejected => 0
+
+fn lc_proc_candidate_json(id: str, target: ProcTarget, occurrences: int, status: ProcStatus) -> str =
+  json_write(jv_obj([
+    jv_field("id", jv_str(id)),
+    jv_field("target", jv_str(lc_proc_target_name(target))),
+    jv_field("occurrences", jv_int(occurrences)),
+    jv_field("status", jv_str(lc_proc_status_name(status)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_proc_promotion_and_threshold() = lc_proc_ready_to_propose(1, 3) == 0 and lc_proc_ready_to_propose(3, 3) == 1 and lc_proc_can_transition(ProcPending, ProcApproved) == 1 and lc_proc_can_transition(ProcPending, ProcRejected) == 1 and lc_proc_can_transition(ProcApproved, ProcRejected) == 0 and lc_proc_can_transition(ProcRejected, ProcApproved) == 0 and lc_proc_target_name(ProcWorkspaceRule) == "workspace-rule" and json_valid(lc_proc_candidate_json("pc-1", ProcSkill, 4, ProcPending))

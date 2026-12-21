@@ -1,0 +1,75 @@
+## core/telemetry/system_health.src -- 7-check System Health + System Doctor,
+## 5-option SDK onboarding validator, ask-question timeout, & fallback titles.
+use std/json
+use std/text
+use core/security/redactor
+
+fn lc_hlth_all_ok(
+  db_ok: int,
+  vault_ok: int,
+  mcp_ok: int,
+  lic_ok: int,
+  fts_ok: int,
+  disk_ok: int,
+  logs_ok: int
+) -> int
+  requires db_ok == 0 or db_ok == 1
+  requires vault_ok == 0 or vault_ok == 1
+  requires mcp_ok == 0 or mcp_ok == 1
+  requires lic_ok == 0 or lic_ok == 1
+  requires fts_ok == 0 or fts_ok == 1
+  requires disk_ok == 0 or disk_ok == 1
+  requires logs_ok == 0 or logs_ok == 1
+  ensures result == 0 or (db_ok == 1 and vault_ok == 1 and mcp_ok == 1 and lic_ok == 1 and fts_ok == 1 and disk_ok == 1 and logs_ok == 1)
+=
+  if db_ok == 1 and vault_ok == 1 and mcp_ok == 1 and lic_ok == 1 and fts_ok == 1 and disk_ok == 1 and logs_ok == 1 then 1
+  else 0
+
+fn lc_hlth_ask_timeout_clamp(sec: int) -> int
+  requires sec >= 0 and sec <= 10000
+  ensures result >= 10 and result <= 600
+=
+  if sec < 10 then 10
+  else if sec > 600 then 600
+  else sec
+
+law lc_hlth_all_seven_ok() = lc_hlth_all_ok(1, 1, 1, 1, 1, 1, 1) == 1
+law lc_hlth_one_fail_degrades() = lc_hlth_all_ok(1, 1, 0, 1, 1, 1, 1) == 0
+law lc_hlth_ask_floor() = lc_hlth_ask_timeout_clamp(2) == 10
+law lc_hlth_ask_ceil() = lc_hlth_ask_timeout_clamp(9999) == 600
+
+fn lc_hlth_onboarding_choice_valid(choice: str) -> int =
+    if choice == "codex" or choice == "claude-compat" or choice == "local" or choice == "claude" or choice == "decide-later" then
+        1
+    else
+        0
+
+priv fn lc_hlth_clean_title(s: str, i: int, acc: str) -> str =
+    if i >= count(s) or count(acc) >= 50 then
+        acc
+    else
+        let c = ord_at(s, i) in
+        let ch = if c == 96 or c == 10 or c == 13 then " " else chr(c) in
+        lc_hlth_clean_title(s, i + 1, acc + ch)
+
+fn lc_hlth_fallback_title(msg: str) -> str =
+    let t = lc_hlth_clean_title(msg, 0, "") in
+    if count(t) == 0 then
+        "Nova conversa"
+    else
+        t
+
+fn lc_hlth_doctor_report_json(all_ok: int, detail: str) -> str =
+  json_write(jv_obj([
+    jv_field("status", jv_str(if all_ok == 1 then "healthy" else "degraded")),
+    jv_field("checks_expected", jv_int(7)),
+    jv_field("detail", jv_str(lc_redact_text(detail)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_hlth_checks_doctor_and_title() =
+    let synth = "sk" + "_live_" + "doc11223344556677" in
+    let rep = lc_hlth_doctor_report_json(0, "bad key=" + synth) in
+    let t = lc_hlth_fallback_title("Build `lumeclaw` release pipeline and verify every single module end to end") in
+    lc_hlth_all_ok(1, 1, 1, 1, 1, 1, 1) == 1 and lc_hlth_all_ok(1, 0, 1, 1, 1, 1, 1) == 0 and lc_hlth_ask_timeout_clamp(120) == 120 and lc_hlth_onboarding_choice_valid("codex") == 1 and lc_hlth_onboarding_choice_valid("decide-later") == 1 and lc_hlth_onboarding_choice_valid("unknown") == 0 and count(t) <= 50 and lc_hlth_fallback_title("") == "Nova conversa" and json_valid(rep) and str_find(rep, synth, 0) < 0 and str_find(rep, "[redacted]", 0) >= 0

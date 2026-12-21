@@ -1,0 +1,59 @@
+## orchestration/workflows/tool_script.src -- Programmatic tool-script execution
+## bounds, allowlist, and constant-time RPC token gate (ready for std/embed).
+use std/json
+use core/crypto/ct_primitives
+
+fn lc_tscr_max_calls() -> int = 50
+fn lc_tscr_max_stdout() -> int = 50000
+fn lc_tscr_max_stderr() -> int = 10000
+fn lc_tscr_hard_cap() -> int = 5242880
+
+fn lc_tscr_within_caps(
+  calls_used: int,
+  max_calls: int,
+  stdout_b: int,
+  max_stdout: int,
+  stderr_b: int,
+  max_stderr: int
+) -> int
+  requires calls_used >= 0 and calls_used <= 100000
+  requires max_calls >= 1 and max_calls <= 100000
+  requires stdout_b >= 0 and stdout_b <= 10000000
+  requires max_stdout >= 1 and max_stdout <= 10000000
+  requires stderr_b >= 0 and stderr_b <= 10000000
+  requires max_stderr >= 1 and max_stderr <= 10000000
+  ensures result == 0 or (calls_used < max_calls and stdout_b <= max_stdout and stderr_b <= max_stderr)
+=
+  if calls_used < max_calls and stdout_b <= max_stdout and stderr_b <= max_stderr then 1
+  else 0
+
+law lc_tscr_call_cap_enforced() = lc_tscr_within_caps(50, 50, 0, 50000, 0, 10000) == 0
+law lc_tscr_stdout_cap_enforced() = lc_tscr_within_caps(1, 50, 50001, 50000, 0, 10000) == 0
+law lc_tscr_within_ok() = lc_tscr_within_caps(10, 50, 4096, 50000, 512, 10000) == 1
+
+fn lc_tscr_tool_allowed(tool: str) -> int =
+    if tool == "read_file" or tool == "write_file" or tool == "edit" or tool == "grep" or tool == "search_files" or tool == "run_command" or tool == "mcp_invoke" then
+        1
+    else
+        0
+
+fn lc_tscr_verify_rpc_token(expected_tok: str, supplied_tok: str) -> int =
+    if count(expected_tok) == 0 then
+        0
+    else
+        lc_crypto_ct_eq(expected_tok, supplied_tok)
+
+fn lc_tscr_rpc_request_json(req_id: int, tool: str, args_json: str) -> str =
+  let p = json_parse(args_json) in
+  let av = if p.ok and json_kind(p.value) == "obj" then p.value else jv_obj(Nil) in
+  json_write(jv_obj([
+    jv_field("id", jv_int(req_id)),
+    jv_field("tool", jv_str(tool)),
+    jv_field("args", av)
+  ]))
+
+## --- Tests ---
+
+fn test_lc_tscr_caps_tools_and_rpc() =
+    let req = lc_tscr_rpc_request_json(7, "read_file", "{\"path\":\"README.md\"}") in
+    lc_tscr_max_calls() == 50 and lc_tscr_hard_cap() == 5242880 and lc_tscr_within_caps(49, 50, 50000, 50000, 10000, 10000) == 1 and lc_tscr_within_caps(50, 50, 0, 50000, 0, 10000) == 0 and lc_tscr_within_caps(1, 50, 0, 50000, 10001, 10000) == 0 and lc_tscr_tool_allowed("mcp_invoke") == 1 and lc_tscr_tool_allowed("arbitrary_exec") == 0 and lc_tscr_verify_rpc_token("tok-123", "tok-123") == 1 and lc_tscr_verify_rpc_token("tok-123", "tok-999") == 0 and lc_tscr_verify_rpc_token("", "") == 0 and json_valid(req)

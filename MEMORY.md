@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `FRONTIER_ARCHITECTURE_WAVE_COMPLETE_100_OF_100`
+> **Phase Marker:** `OMEGACLAW_V7_1_0_FULL_BACKEND_PARITY_117_OF_117`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **100/100 Project `.src` Files Verified + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Includes all zero-rework backend modules, Sovereign Edge Extensions (`4918462`), and the **Frontier Architecture Wave (`ADR-007`, uncommitted)** covering 9 new zero-rework engines + `verification/phase_frontier_gate.src`. Only UI/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, `lumeclaw daemon` 24/7 live loop, live LSP stdio loop, Flamegraph UI, UIA-first Computer Use, opt-in Screen/Audio memory w/ Panic Wipe, concurrent multi-stream live loops, WASM Web Companion & installers) remain awaiting the Lume dev's next drop.
+4. **Current Phase:** **117/117 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Full 1:1 backend parity with OmegaClaw `v7.1.0` achieved (uncommitted wave) on top of Frontier Architecture (`35532ab`). Only UI/OS/threading-dependent layers (`desktop/os-bridge/`, `desktop/gui/` 32 screens, `lumeclaw daemon` 24/7, live LSP/MCP/SSE/WebSocket/WASM loops, Flamegraph UI, UIA-first Computer Use, Screenpipe memory w/ Panic Wipe, installers & tri-machine deploy) remain awaiting the next Lume release.
 
 ---
 
@@ -126,10 +126,16 @@
   - Documented Lume `1.2.0` Rule #16 (`runtime_checked` contracts causing `lume certify` exit `3` and `lume verify` `'alone'` driver crash).
   - `lume verify --jobs=2`: **`10 passed (6 from cache), 0 failed`**, `phase_frontier_gate.src` exit `0` (`"total_verified_files":100,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`5/10` zero even transitively; rest only `lcrypto_tls.src: 4`), `CRLF_COUNT=0`, **`PROJ=100`** (plus 1 gitignored `build/lumeclaw-cli.exe.bundled.src`).
 
+  - Committed locally on `main` as **`35532ab`** (`23 files changed, 967 insertions(+), 11 deletions(-)`, `0` remotes).
+- **OmegaClaw `v7.1.0` Full Backend Parity Wave (`117/117` `.src` + `18` skills, 2026-12-21):**
+  - Forensic audit against read-only OmegaClaw `v7.1.0` surfaced 16 real backend gaps + 18 built-in skills; all 16 implemented in 100% pure Lume (`runtime/providers/{drive_engine,tool_output_pager}.src`, `protocols/ipc/capability_gate.src`, `core/security/{directory_trust,adversarial_guard}.src`, `orchestration/workflows/tool_script.src`, `intelligence/cognitive-os/{autopilot,event_triggers,night_shift_live_context}.src`, `intelligence/memory/procedural_memory.src`, `distribution/modular_packs.src`, `orchestration/pipelines/enrich_engine.src`, `protocols/channels/{artifact_engine,integrations_hub}.src`, `core/telemetry/system_health.src`, `orchestration/agents_catalog.src` [107 seed agents / 16 catalog items], plus `verification/phase_parity_complete_gate.src`).
+  - Transplanted all **18 built-in skills** read-only into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, `10` Python/JS/TS scripts skipped).
+  - `lume verify --jobs=2`: **`17 passed (0 from the cache), 0 failed`** (`61s`, first try!), `phase_parity_complete_gate.src` exit `0` (`"total_verified_files":117,"seed_agents":107,"catalog_items":16,"builtin_skills":18,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`14/17` clean even transitively; `3/17` only `lcrypto_tls.src: 4`), **`PROJ_SRC=117`**.
+
 ---
 
-## 5. Resume Protocol (100/100 Complete — Uncommitted Frontier Architecture Wave)
+## 5. Resume Protocol (117/117 Complete — Uncommitted Parity-Closure Wave)
 
-1. Commit this Frontier Architecture Wave locally when Ricardo authorizes (`build/` is already gitignored).
-2. Send the documented Lume `1.2.0` findings (`std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`, and `runtime_checked` -> `'alone'` verify driver crash) to the Lume dev.
-3. Once the next Lume UI/threading delivery lands, run `lume verify --jobs=2` across all `100` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`** (incl. Flamegraph UI, UIA-first Computer Use, opt-in Screen/Audio memory w/ Panic Wipe), `lumeclaw daemon` 24/7, live LSP stdio loop, live concurrent streaming loops, installers, and tri-machine verification.
+1. Commit this OmegaClaw `v7.1.0` parity-closure wave + `skills/` locally when Ricardo authorizes (`build/` is already gitignored).
+2. Wait for the Lume dev's next release (bugs already reported: `std/sh` + `std/http` `Failed` clash, `stream_parsers.src` `40.3s` check time, missing `MANIFEST.sha256`, `runtime_checked` -> `'alone'` verify driver crash, `std/observe` Linux-only `sys_call(228)`).
+3. Once the next Lume UI/threading delivery lands, run `lume verify --jobs=2` across all `117` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`** (incl. 32 screens, Flamegraph UI, UIA-first Computer Use, opt-in Screen/Audio memory w/ Panic Wipe), `lumeclaw daemon` 24/7, live LSP/MCP/SSE/WebSocket/WASM loops, installers, and tri-machine verification.

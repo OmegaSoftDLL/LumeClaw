@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`100/100` project `.src` files verified + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Zero-Rework Backend + Sovereign Edge Extensions (`4918462`) + Frontier Architecture Wave (10 next-gen modules/specs, uncommitted). Holding `desktop/` UI, `lumeclaw daemon` live loop, live LSP stdio loop, Flamegraph UI, UIA-first Computer Use & Screenpipe memory, and concurrent streaming loops for next Lume release.
+> **Current Phase:** **`117/117` project `.src` files verified + `18` built-in skills + live native `build/lumeclaw-cli.exe` (`700,928` B)** — Full OmegaClaw `v7.1.0` Backend Parity Achieved + Frontier Architecture (`35532ab`). Holding `desktop/` UI, `lumeclaw daemon` live loop, live LSP/MCP stdio loops, Flamegraph UI, UIA-first Computer Use, Screenpipe memory, and installers for next Lume release.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -31,7 +31,7 @@
 - [x] `verification/phase_backend_complete_gate.src` (`14/14` PASS, `86/86` `.src`, `CRLF_COUNT=0`, `0` new unsafe lines; committed `1b932ba`).
 - [x] **Sovereign Edge Extensions (`90/90` `.src`, committed `4918462`):** `runtime/local-ai/gguf_inspector.src` (GGUF v2/v3 header parser + `QF_LIA` RAM estimator), `intelligence/cognitive-os/rlvr_collector.src` (opt-in RLVR oracle + redacted JSONL), `runtime/router/hardware_fit.src` (live `std/sysinfo` probe + `Local -> Mesh -> Cloud` placement), `runtime/local-ai/dlpack_finetune_spec.src` (zero-copy `std/cpython` `python_dlpack` job validator). All `4/4` PASS (`18s`, `0` unsafe lines).
 
-### Frontier Architecture Wave **(COMPLETED 2026-12-21 — `100/100` `.src`, uncommitted)**
+### Frontier Architecture Wave **(COMPLETED 2026-12-21 — `100/100` `.src`, committed `35532ab`)**
 - [x] **ADR-007 & Blueprint Docs:** Documented all 10 next-gen capabilities in `memory/DECISIONS.md` and `docs/03`–`08` + `core/telemetry/README.md`.
 - [x] `core/security/taint_guard.src` (IPI firewall & monotonic `DataTrust` lattice, OWASP Agentic #1).
 - [x] `core/security/policy_engine.src` (stratified Datalog policy-as-code via `use std/rules` + revocable JIT grants, 0 unsafe).
@@ -44,6 +44,11 @@
 - [x] `protocols/a2a/acp_protocol.src` (Zed/JetBrains/Neovim ACP session FSM & JSON-RPC 2.0 codec).
 - [x] `verification/phase_frontier_gate.src` (`10/10` `lume verify` PASS, `0` new unsafe lines, `CRLF_COUNT=0`, `100/100` project `.src`).
 - [ ] Held for post-update Lume release: `lumeclaw daemon` 24/7 live loop, live LSP stdio wire loop, OTel Flamegraph UI, UIA-first Computer Use, and opt-in local Screen/Audio memory w/ `Ctrl+Shift+Esc` Panic Wipe.
+
+### OmegaClaw `v7.1.0` Full Backend Parity Wave **(COMPLETED 2026-12-21 — `117/117` `.src` + `18` skills, uncommitted)**
+- [x] Closed all 16 backend parity gaps from forensic audit (`drive_engine`, `capability_gate`, `directory_trust`, `adversarial_guard`, `tool_output_pager`, `tool_script`, `autopilot`, `event_triggers`, `procedural_memory`, `night_shift_live_context`, `modular_packs`, `enrich_engine`, `artifact_engine`, `system_health`, `agents_catalog` [107 seed agents / 16 catalog items], `integrations_hub`).
+- [x] Transplanted all **18 built-in skills** read-only into `skills/` (`35` text files rebranded to `LUMECLAW`, pure LF, zero Python/JS/TS scripts).
+- [x] `verification/phase_parity_complete_gate.src` — **`17/17` `lume verify` PASS (`61s`, `0` from cache)**, `0` unsafe lines in project code (`14/17` clean even transitively), **`PROJ_SRC=117`**.
 
 ---
 

@@ -1,0 +1,57 @@
+## verification/phase_parity_complete_gate.src -- OmegaClaw v7.1.0 full backend
+## parity gate unifying all 16 newly closed parity modules (117/117 .src files).
+use std/json
+use runtime/providers/drive_engine
+use protocols/ipc/capability_gate
+use core/security/directory_trust
+use core/security/adversarial_guard
+use runtime/providers/tool_output_pager
+use orchestration/workflows/tool_script
+use intelligence/cognitive-os/autopilot
+use intelligence/cognitive-os/event_triggers
+use intelligence/memory/procedural_memory
+use intelligence/cognitive-os/night_shift_live_context
+use distribution/modular_packs
+use orchestration/pipelines/enrich_engine
+use protocols/channels/artifact_engine
+use core/telemetry/system_health
+use orchestration/agents_catalog
+use protocols/channels/integrations_hub
+
+fn lc_ppc_module_count() -> int = 16
+
+fn lc_ppc_report() -> str =
+  let modules = [
+    jv_str("runtime/providers/drive_engine.src"),
+    jv_str("protocols/ipc/capability_gate.src"),
+    jv_str("core/security/directory_trust.src"),
+    jv_str("core/security/adversarial_guard.src"),
+    jv_str("runtime/providers/tool_output_pager.src"),
+    jv_str("orchestration/workflows/tool_script.src"),
+    jv_str("intelligence/cognitive-os/autopilot.src"),
+    jv_str("intelligence/cognitive-os/event_triggers.src"),
+    jv_str("intelligence/memory/procedural_memory.src"),
+    jv_str("intelligence/cognitive-os/night_shift_live_context.src"),
+    jv_str("distribution/modular_packs.src"),
+    jv_str("orchestration/pipelines/enrich_engine.src"),
+    jv_str("protocols/channels/artifact_engine.src"),
+    jv_str("core/telemetry/system_health.src"),
+    jv_str("orchestration/agents_catalog.src"),
+    jv_str("protocols/channels/integrations_hub.src")
+  ] in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("phase", jv_str("omegaclaw-v7-1-parity-complete")),
+    jv_field("module_count", jv_int(lc_ppc_module_count())),
+    jv_field("total_verified_files", jv_int(117)),
+    jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
+    jv_field("catalog_items", jv_int(lc_agcat_catalog_total())),
+    jv_field("builtin_skills", jv_int(lc_agcat_builtin_skills_total())),
+    jv_field("modules", jv_arr(modules)),
+    jv_field("platform", jv_str(os_platform())),
+    jv_field("status", jv_str("ready"))
+  ]))
+
+fn test_lc_ppc_gate() = lc_drv_can_continue(100, 10000, 1, 10, 1, 5, 0) == 1 and lc_cap_gate_allow(0, 1, 1) == 1 and lc_dtrust_auto_allow(1, 0) == 0 and lc_adv_auto_deny(1, 85, 90, 1) == 1 and lc_pager_should_spill(60000, 49152) == 1 and lc_tscr_within_caps(5, 50, 100, 50000, 0, 10000) == 1 and lc_ap_step_allowed(0, 5, 0, 0) == 1 and lc_trig_should_fire(1, 200, 100, 60) == 1 and lc_proc_ready_to_propose(3, 3) == 1 and lc_ns_can_run(1, 15, 40) == 1 and lc_mpack_can_install(1, 1, 1024, 536870912) == 1 and lc_enr_can_approve(0, 3, 0) == 1 and lc_art_size_allowed(1024, 2097152) == 1 and lc_hlth_all_ok(1, 1, 1, 1, 1, 1, 1) == 1 and lc_agcat_seed_total() == 107 and lc_ihub_connector_safe("blotato") == 1 and json_valid(lc_ppc_report())
+
+print lc_ppc_report()

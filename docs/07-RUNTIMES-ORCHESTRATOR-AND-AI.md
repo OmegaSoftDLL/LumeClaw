@@ -92,3 +92,7 @@ Connects four subsystems into a self-improving loop (persisted `lastHealth` + 1-
    - Proves context-window fit (`QF_LIA`), computes exact integer `cache_hit_pct` and micro-USD savings, triggers anchor compaction (`lumeclaw-anchor-v1`) preserving decisions, touched files, and pending tests.
 2. **Local OpenTelemetry GenAI Telemetry (`core/telemetry/otel_genai.src`):**
    - Portable zero-unsafe W3C `traceparent` + OTLP `resourceSpans` JSON exporter following OpenTelemetry GenAI Semantic Conventions (`chat`, `execute_tool`, `rag.search`, `mcp.call`, `build.verify`) with automatic error secret redaction and skew-clamped durations.
+3. **Drive Mode Anti-Runaway, Tool Output Pager & System Doctor:**
+   - **Drive Engine (`runtime/providers/drive_engine.src`):** Enforces lane lock ownership, concurrency semaphore bounds, pause flag, and anti-runaway budgets (`tokenBudget`, `maxTurnsPerDrive`, `maxTurnsPerPhase`).
+   - **Tool Output Pager (`runtime/providers/tool_output_pager.src`):** Spills outputs `> 48 KB` with strict 36-char UUID safety validation, 24h expiry, and `16 KB` head / `8 KB` tail previews.
+   - **System Health & Ops (`core/telemetry/system_health.src`):** 7-check health invariant (`db`, `vault`, `mcp`, `license`, `fts`, `disk`, `logs`), redacted System Doctor report, 5-option SDK onboarding validator (`codex`, `claude-compat`, `local`, `claude`, `decide-later`), ask-question timeout clamp (`10..600 s`), and `<= 50`-char fallback title generator.

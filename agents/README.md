@@ -20,4 +20,4 @@ For the AI engineer's project handoff memory, see [`../memory/`](../memory/).
 2. **Implicit Inheritance:** A `cloud` sub-agent configured with `model = "default"` inherits the active orchestrator model at runtime.
 3. **Sync with Orchestrator (Dry-Run First):** Rewrites runtime/model/config across all or filtered agents while preserving per-agent `tools`, `mcp_servers`, and `skills`.
 4. **Scoped Allowlists:** Each agent explicitly lists allowed MCP servers and knowledge/memory scopes (`Global`, `Workspace`, `Agent`).
-5. **INSERT-ONLY Seeding:** Existing user-modified agents are never overwritten by version upgrades.
+5. **INSERT-ONLY Seeding (`orchestration/agents_catalog.src`):** All **107 canonical seed agents** across 17 groups (plus 16 curated 1-click catalog items and 18 built-in skills in [`../skills/`](../skills/)) are registered with proven `INSERT-ONLY` reconciliation and lock-aware sync (dry-run only when a project is locked). Existing user-modified agents are never overwritten by version upgrades.

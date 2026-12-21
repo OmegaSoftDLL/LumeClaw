@@ -1,0 +1,48 @@
+## protocols/ipc/capability_gate.src -- Chat capability gate, composer toggles,
+## HMAC-signed internal coordinator leases, and legacy server normalization.
+use std/json
+use std/text
+use core/crypto/ct_primitives
+
+fn lc_cap_lease_active(now_sec: int, expires_sec: int, revoked: int) -> int
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires expires_sec >= 0 and expires_sec <= 4102444800
+  requires revoked == 0 or revoked == 1
+  ensures result == 0 or (revoked == 0 and now_sec < expires_sec)
+=
+  if revoked == 0 and now_sec < expires_sec then 1
+  else 0
+
+fn lc_cap_gate_allow(feature_enabled: int, lease_valid: int, is_internal_coord: int) -> int
+  requires feature_enabled == 0 or feature_enabled == 1
+  requires lease_valid == 0 or lease_valid == 1
+  requires is_internal_coord == 0 or is_internal_coord == 1
+  ensures result == 0 or (feature_enabled == 1 or (is_internal_coord == 1 and lease_valid == 1))
+=
+  if feature_enabled == 1 or (is_internal_coord == 1 and lease_valid == 1) then 1
+  else 0
+
+law lc_cap_disabled_without_lease_blocked() = lc_cap_gate_allow(0, 0, 1) == 0
+law lc_cap_revoked_lease_inactive() = lc_cap_lease_active(100, 500, 1) == 0
+law lc_cap_coord_with_lease_allowed() = lc_cap_gate_allow(0, 1, 1) == 1
+
+fn lc_cap_sign_lease(key_bytes: str, coord_id: str, lane_id: str, expires_sec: int) -> str = lc_crypto_hmac_sha256_hex(key_bytes, coord_id + "|" + lane_id + "|" + str(expires_sec))
+
+fn lc_cap_verify_lease(key_bytes: str, coord_id: str, lane_id: str, expires_sec: int, sig_hex: str) -> int =
+    if count(sig_hex) != 64 then
+        0
+    else
+        lc_crypto_ct_eq(lc_cap_sign_lease(key_bytes, coord_id, lane_id, expires_sec), sig_hex)
+
+fn lc_cap_normalize_server(name: str) -> str =
+    if count(name) >= 10 and slice(name, 0, 10) == "omegaclaw-" then
+        "lumeclaw-" + slice(name, 10, count(name))
+    else
+        name
+
+## --- Tests ---
+
+fn test_lc_cap_gate_leases_and_normalize() =
+    let k = "lease-test-key-" + "demo" in
+    let sig = lc_cap_sign_lease(k, "harness", "lane-1", 9999) in
+    lc_cap_verify_lease(k, "harness", "lane-1", 9999, sig) == 1 and lc_cap_verify_lease(k, "harness", "lane-2", 9999, sig) == 0 and lc_cap_lease_active(100, 999, 0) == 1 and lc_cap_lease_active(999, 999, 0) == 0 and lc_cap_gate_allow(1, 0, 0) == 1 and lc_cap_gate_allow(0, 1, 0) == 0 and lc_cap_gate_allow(0, 1, 1) == 1 and lc_cap_normalize_server("omegaclaw-kanban") == "lumeclaw-kanban" and lc_cap_normalize_server("memory-search") == "memory-search"

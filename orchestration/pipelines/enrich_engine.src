@@ -1,0 +1,37 @@
+## orchestration/pipelines/enrich_engine.src -- Interactive SPEC enrichment
+## session state machine & phase-approval gate (mirrors ipc/enrich.ts).
+use std/json
+
+type EnrichPhase =
+  enum EnrichDiscovery | EnrichRequirements | EnrichValidation | EnrichFinalized | EnrichAborted
+
+fn lc_enr_phase_name(p: EnrichPhase) -> str = match p
+    EnrichDiscovery    => "discovery"
+    EnrichRequirements => "requirements"
+    EnrichValidation   => "validation"
+    EnrichFinalized    => "finalized"
+    EnrichAborted      => "aborted"
+
+fn lc_enr_can_approve(phase_idx: int, total_phases: int, aborted: int) -> int
+  requires phase_idx >= 0 and phase_idx <= 100
+  requires total_phases >= 1 and total_phases <= 100
+  requires aborted == 0 or aborted == 1
+  ensures result == 0 or (aborted == 0 and phase_idx < total_phases)
+=
+  if aborted == 0 and phase_idx < total_phases then 1
+  else 0
+
+law lc_enr_aborted_blocks() = lc_enr_can_approve(0, 3, 1) == 0
+law lc_enr_done_blocks() = lc_enr_can_approve(3, 3, 0) == 0
+law lc_enr_mid_allows() = lc_enr_can_approve(1, 3, 0) == 1
+
+fn lc_enr_session_json(session_id: str, p: EnrichPhase, approved_count: int) -> str =
+  json_write(jv_obj([
+    jv_field("session_id", jv_str(session_id)),
+    jv_field("phase", jv_str(lc_enr_phase_name(p))),
+    jv_field("approved_count", jv_int(approved_count))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_enr_phases_and_approve() = lc_enr_can_approve(0, 3, 0) == 1 and lc_enr_can_approve(2, 3, 0) == 1 and lc_enr_can_approve(3, 3, 0) == 0 and lc_enr_can_approve(1, 3, 1) == 0 and lc_enr_phase_name(EnrichFinalized) == "finalized" and json_valid(lc_enr_session_json("enr-1", EnrichRequirements, 1))

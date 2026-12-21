@@ -1,0 +1,90 @@
+## orchestration/agents_catalog.src -- Canonical registry for OmegaClaw v7.1.0
+## 107 seed agents (17 groups), 16 curated 1-click catalog items, 18 built-in
+## skills, INSERT-ONLY reconciliation, and lock-aware agent sync.
+use std/json
+
+fn lc_agcat_seed_total() -> int = 107
+fn lc_agcat_catalog_total() -> int = 16
+fn lc_agcat_builtin_skills_total() -> int = 18
+
+law lc_agcat_seed_sum_exact() =
+  15 + 1 + 3 + 2 + 2 + 19 + 4 + 4 + 13 + 8 + 6 + 7 + 6 + 12 + 2 + 2 + 1 == 107
+
+law lc_agcat_catalog_sum_exact() = 8 + 8 == 16
+
+## INSERT-ONLY reconciliation invariant: never overwrite existing user-edited agents.
+fn lc_agcat_should_insert(exists_in_db: int) -> int
+  requires exists_in_db == 0 or exists_in_db == 1
+  ensures result == 0 or exists_in_db == 0
+=
+  if exists_in_db == 0 then 1
+  else 0
+
+## Lock-aware sync guard: locked projects permit dry-run preview only.
+fn lc_agcat_sync_allowed(project_locked: int, dry_run: int) -> int
+  requires project_locked == 0 or project_locked == 1
+  requires dry_run == 0 or dry_run == 1
+  ensures result == 0 or (project_locked == 0 or dry_run == 1)
+=
+  if project_locked == 0 or dry_run == 1 then 1
+  else 0
+
+law lc_agcat_insert_only_preserves_existing() = lc_agcat_should_insert(1) == 0
+law lc_agcat_locked_blocks_mutating_sync() = lc_agcat_sync_allowed(1, 0) == 0
+law lc_agcat_locked_allows_dry_run() = lc_agcat_sync_allowed(1, 1) == 1
+
+fn lc_agcat_group_count(group: str) -> int =
+    if group == "swarm" then
+        15
+    else if group == "skill-creator" then
+        1
+    else if group == "harness" then
+        3
+    else if group == "pipeline-spec" then
+        2
+    else if group == "enrich" then
+        2
+    else if group == "library" then
+        19
+    else if group == "pipeline" then
+        4
+    else if group == "tech" then
+        4
+    else if group == "security" then
+        13
+    else if group == "feature" then
+        8
+    else if group == "architecture-review" then
+        6
+    else if group == "pipe2" then
+        7
+    else if group == "bug" then
+        6
+    else if group == "dynamic-workflow" then
+        12
+    else if group == "dynamic-workflow-aux" then
+        2
+    else if group == "dynamic-workflow-coder-variant" then
+        2
+    else if group == "dynamic-workflow-authored" then
+        1
+    else
+        0
+
+fn lc_agcat_is_catalog_id(id: str) -> int =
+    if id == "code-review-rigorous" or id == "security-audit-owasp" or id == "tdd-test-architect" or id == "refactor-clean-architecture" or id == "performance-profiler" or id == "sql-schema-reviewer" or id == "release-changelog-writer" or id == "incident-root-cause" or id == "catalog-filesystem" or id == "catalog-github" or id == "catalog-fetch" or id == "catalog-memory" or id == "catalog-sequential-thinking" or id == "catalog-puppeteer" or id == "catalog-postgres" or id == "catalog-sqlite" then
+        1
+    else
+        0
+
+fn lc_agcat_summary_json() -> str =
+  json_write(jv_obj([
+    jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
+    jv_field("catalog_items", jv_int(lc_agcat_catalog_total())),
+    jv_field("builtin_skills", jv_int(lc_agcat_builtin_skills_total())),
+    jv_field("reconciliation", jv_str("insert-only"))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_agcat_registry_insert_only_and_sync() = lc_agcat_group_count("swarm") == 15 and lc_agcat_group_count("library") == 19 and lc_agcat_group_count("security") == 13 and lc_agcat_group_count("dynamic-workflow") == 12 and lc_agcat_group_count("unknown") == 0 and lc_agcat_is_catalog_id("code-review-rigorous") == 1 and lc_agcat_is_catalog_id("catalog-sqlite") == 1 and lc_agcat_is_catalog_id("catalog-unknown") == 0 and lc_agcat_should_insert(0) == 1 and lc_agcat_should_insert(1) == 0 and lc_agcat_sync_allowed(0, 0) == 1 and lc_agcat_sync_allowed(1, 0) == 0 and lc_agcat_sync_allowed(1, 1) == 1 and json_valid(lc_agcat_summary_json())

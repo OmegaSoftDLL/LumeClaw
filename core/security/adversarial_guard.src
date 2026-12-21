@@ -1,0 +1,39 @@
+## core/security/adversarial_guard.src -- Dual-model adversarial guard verdict
+## & configurable auto-deny threshold (default 85% critical confidence).
+use std/json
+
+type AdversarialVerdict =
+  enum AdvAllow | AdvWarn | AdvDeny
+
+fn lc_adv_default_threshold() -> int = 85
+
+fn lc_adv_auto_deny(enabled: int, threshold_pct: int, confidence_pct: int, risk_critical: int) -> int
+  requires enabled == 0 or enabled == 1
+  requires threshold_pct >= 0 and threshold_pct <= 100
+  requires confidence_pct >= 0 and confidence_pct <= 100
+  requires risk_critical == 0 or risk_critical == 1
+  ensures result == 0 or (enabled == 1 and risk_critical == 1 and confidence_pct >= threshold_pct)
+=
+  if enabled == 1 and risk_critical == 1 and confidence_pct >= threshold_pct then 1
+  else 0
+
+law lc_adv_disabled_never_denies() = lc_adv_auto_deny(0, 85, 99, 1) == 0
+law lc_adv_below_threshold_never_denies() = lc_adv_auto_deny(1, 85, 84, 1) == 0
+law lc_adv_critical_at_85_denies() = lc_adv_auto_deny(1, 85, 85, 1) == 1
+
+fn lc_adv_verdict_name(v: AdversarialVerdict) -> str = match v
+    AdvAllow => "allow"
+    AdvWarn  => "warn"
+    AdvDeny  => "deny"
+
+fn lc_adv_verdict_json(action: str, v: AdversarialVerdict, confidence_pct: int, reviewer_model: str) -> str =
+  json_write(jv_obj([
+    jv_field("action", jv_str(action)),
+    jv_field("verdict", jv_str(lc_adv_verdict_name(v))),
+    jv_field("confidence_pct", jv_int(confidence_pct)),
+    jv_field("reviewer_model", jv_str(reviewer_model))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_adv_guard_thresholds_and_json() = lc_adv_default_threshold() == 85 and lc_adv_auto_deny(1, 85, 90, 1) == 1 and lc_adv_auto_deny(1, 85, 90, 0) == 0 and lc_adv_auto_deny(1, 85, 70, 1) == 0 and lc_adv_auto_deny(0, 85, 99, 1) == 0 and lc_adv_verdict_name(AdvDeny) == "deny" and json_valid(lc_adv_verdict_json("rm_dir", AdvDeny, 92, "claude-haiku"))

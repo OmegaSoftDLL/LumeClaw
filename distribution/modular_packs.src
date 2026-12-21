@@ -1,0 +1,41 @@
+## distribution/modular_packs.src -- On-demand modular runtime packs validator
+## (512 MiB cap, Ed25519 signature requirement, SSRF-guarded download source).
+use std/json
+use core/security/ssrf_guard
+
+fn lc_mpack_max_bytes() -> int = 536870912
+
+fn lc_mpack_can_install(sig_valid: int, url_safe: int, size_bytes: int, max_bytes: int) -> int
+  requires sig_valid == 0 or sig_valid == 1
+  requires url_safe == 0 or url_safe == 1
+  requires size_bytes >= 0 and size_bytes <= 2000000000
+  requires max_bytes >= 1 and max_bytes <= 2000000000
+  ensures result == 0 or (sig_valid == 1 and url_safe == 1 and size_bytes <= max_bytes)
+=
+  if sig_valid == 1 and url_safe == 1 and size_bytes <= max_bytes then 1
+  else 0
+
+law lc_mpack_unsigned_blocked() = lc_mpack_can_install(0, 1, 1024, 536870912) == 0
+law lc_mpack_oversized_blocked() = lc_mpack_can_install(1, 1, 600000000, 536870912) == 0
+law lc_mpack_valid_allowed() = lc_mpack_can_install(1, 1, 1048576, 536870912) == 1
+
+fn lc_mpack_known_id(pack_id: str) -> int =
+    if pack_id == "lume-design" or pack_id == "rea-agents" or pack_id == "codegraph" or pack_id == "whisper-pack" or pack_id == "piper-pack" then
+        1
+    else
+        0
+
+fn lc_mpack_check_source_url(url: str) -> int = let r = lc_ssrf_check_url(url, PublicOnly) in r.ok
+
+fn lc_mpack_manifest_json(pack_id: str, version: str, sha256_hex: str, size_bytes: int) -> str =
+  json_write(jv_obj([
+    jv_field("pack_id", jv_str(pack_id)),
+    jv_field("version", jv_str(version)),
+    jv_field("sha256", jv_str(sha256_hex)),
+    jv_field("size_bytes", jv_int(size_bytes)),
+    jv_field("max_bytes", jv_int(lc_mpack_max_bytes()))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_mpack_gate_and_ssrf() = lc_mpack_max_bytes() == 536870912 and lc_mpack_known_id("lume-design") == 1 and lc_mpack_known_id("whisper-pack") == 1 and lc_mpack_known_id("evil-pack") == 0 and lc_mpack_check_source_url("https://releases.omegacli.com.br/packs/codegraph.tar.gz") == 1 and lc_mpack_check_source_url("http://169.254.169.254/latest/meta-data") == 0 and lc_mpack_can_install(1, 1, 2048, 536870912) == 1 and lc_mpack_can_install(0, 1, 2048, 536870912) == 0 and json_valid(lc_mpack_manifest_json("codegraph", "1.0.0", "abcd", 4096))

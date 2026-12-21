@@ -1,0 +1,74 @@
+## protocols/channels/integrations_hub.src -- JEV System-One/jev-files guards,
+## Vision/Cartesia/VAD voice contracts, and external MCP connector URL registry.
+use std/json
+use std/text
+use core/security/ssrf_guard
+
+fn lc_ihub_jev_roots_ok(root_count: int) -> int
+  requires root_count >= 0 and root_count <= 100
+  ensures result == 0 or (root_count >= 1 and root_count <= 10)
+=
+  if root_count >= 1 and root_count <= 10 then 1
+  else 0
+
+fn lc_ihub_vad_speech(rms_x1000: int, threshold_x1000: int) -> int
+  requires rms_x1000 >= 0 and rms_x1000 <= 10000
+  requires threshold_x1000 >= 0 and threshold_x1000 <= 10000
+  ensures result == 0 or rms_x1000 >= threshold_x1000
+=
+  if rms_x1000 >= threshold_x1000 then 1
+  else 0
+
+law lc_ihub_jev_max_10_roots() = lc_ihub_jev_roots_ok(11) == 0
+law lc_ihub_vad_above_triggers() = lc_ihub_vad_speech(500, 300) == 1
+law lc_ihub_vad_quiet_silent() = lc_ihub_vad_speech(100, 300) == 0
+
+priv fn lc_ihub_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_ihub_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+fn lc_ihub_jev_sensitive_dir(path_name: str) -> int =
+    let low = lc_ihub_lower(path_name, 0, "") in
+    if str_find(low, ".ssh", 0) >= 0 or str_find(low, ".aws", 0) >= 0 or str_find(low, ".gnupg", 0) >= 0 or str_find(low, ".lumeclaw", 0) >= 0 or str_find(low, ".omegaclaw", 0) >= 0 or str_find(low, "system32", 0) >= 0 or str_find(low, "chrome/user data", 0) >= 0 then
+        1
+    else
+        0
+
+fn lc_ihub_vision_marker() -> str = "[VISION_TRANSCRIPTION]"
+
+fn lc_ihub_cartesia_default_json() -> str =
+  json_write(jv_obj([
+    jv_field("model", jv_str("sonic-3")),
+    jv_field("language", jv_str("pt")),
+    jv_field("version", jv_str("2026-03-01"))
+  ]))
+
+fn lc_ihub_connector_url(provider: str) -> str =
+    if provider == "blotato" then
+        "https://mcp.blotato.com/mcp"
+    else if provider == "higgsfield" then
+        "https://higgsfield.ai/mcp"
+    else if provider == "google-workspace" then
+        "https://www.googleapis.com"
+    else if provider == "youtube" then
+        "https://www.googleapis.com/youtube/v3"
+    else if provider == "elevenlabs" then
+        "https://api.elevenlabs.io/v1"
+    else if provider == "telegram" then
+        "https://api.telegram.org"
+    else
+        ""
+
+fn lc_ihub_connector_safe(provider: str) -> int =
+    let u = lc_ihub_connector_url(provider) in
+    if count(u) == 0 then
+        0
+    else
+        (lc_ssrf_check_url(u, PublicOnly)).ok
+
+## --- Tests ---
+
+fn test_lc_ihub_jev_vad_and_connectors() = lc_ihub_jev_roots_ok(3) == 1 and lc_ihub_jev_roots_ok(0) == 0 and lc_ihub_jev_roots_ok(11) == 0 and lc_ihub_jev_sensitive_dir("/home/user/.ssh") == 1 and lc_ihub_jev_sensitive_dir("C:/Users/demo/.lumeclaw") == 1 and lc_ihub_jev_sensitive_dir("C:/work/project") == 0 and lc_ihub_vad_speech(450, 300) == 1 and lc_ihub_vad_speech(120, 300) == 0 and lc_ihub_vision_marker() == "[VISION_TRANSCRIPTION]" and json_valid(lc_ihub_cartesia_default_json()) and lc_ihub_connector_safe("blotato") == 1 and lc_ihub_connector_safe("higgsfield") == 1 and lc_ihub_connector_safe("google-workspace") == 1 and lc_ihub_connector_safe("youtube") == 1 and lc_ihub_connector_safe("elevenlabs") == 1 and lc_ihub_connector_safe("telegram") == 1 and lc_ihub_connector_safe("unknown") == 0

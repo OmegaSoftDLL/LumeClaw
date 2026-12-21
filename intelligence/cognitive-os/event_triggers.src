@@ -1,0 +1,41 @@
+## intelligence/cognitive-os/event_triggers.src -- Local event triggers with
+## formal cooldown/dedup suppression (git, folder, meeting, log, omnichannel).
+use std/json
+
+fn lc_trig_should_fire(enabled: int, now_sec: int, last_fired_sec: int, cooldown_sec: int) -> int
+  requires enabled == 0 or enabled == 1
+  requires now_sec >= 0 and now_sec <= 4102444800
+  requires last_fired_sec >= 0 and last_fired_sec <= 4102444800
+  requires cooldown_sec >= 0 and cooldown_sec <= 864000
+  ensures result == 0 or (enabled == 1 and now_sec >= last_fired_sec + cooldown_sec)
+=
+  if enabled == 1 and now_sec >= last_fired_sec + cooldown_sec then 1
+  else 0
+
+law lc_trig_disabled_never_fires() = lc_trig_should_fire(0, 1000, 0, 60) == 0
+law lc_trig_cooldown_blocks() = lc_trig_should_fire(1, 150, 100, 60) == 0
+law lc_trig_ready_fires() = lc_trig_should_fire(1, 160, 100, 60) == 1
+
+fn lc_trig_kind_valid(kind: str) -> int =
+    if kind == "git_commit" or kind == "folder_watch" or kind == "meeting_finalized" or kind == "log_pattern" or kind == "omnichannel_keyword" then
+        1
+    else
+        0
+
+fn lc_trig_action_valid(action: str) -> int =
+    if action == "autopilot_goal" or action == "recipe" or action == "kanban_card" or action == "notify" then
+        1
+    else
+        0
+
+fn lc_trig_event_json(trigger_id: str, kind: str, action: str, fired: int) -> str =
+  json_write(jv_obj([
+    jv_field("trigger_id", jv_str(trigger_id)),
+    jv_field("kind", jv_str(kind)),
+    jv_field("action", jv_str(action)),
+    jv_field("fired", jv_bool(fired == 1))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_trig_cooldown_and_kinds() = lc_trig_should_fire(1, 200, 100, 60) == 1 and lc_trig_should_fire(1, 159, 100, 60) == 0 and lc_trig_should_fire(0, 200, 100, 60) == 0 and lc_trig_kind_valid("git_commit") == 1 and lc_trig_kind_valid("omnichannel_keyword") == 1 and lc_trig_kind_valid("unknown") == 0 and lc_trig_action_valid("autopilot_goal") == 1 and lc_trig_action_valid("kanban_card") == 1 and lc_trig_action_valid("format_disk") == 0 and json_valid(lc_trig_event_json("tr-1", "git_commit", "autopilot_goal", 1))

@@ -144,3 +144,14 @@ In **LUMECLAW**, every `omegaclaw-*` server is renamed to `lumeclaw-*` and writt
 
 - Key scripts: `assinar-release.mjs`, `audit-bundle-size.mjs`, `build-all-mcps.js`, `build-core-installer.mjs` (`--sign`), `package-npm-distribution.mjs`, `publish-npm-ordered.mjs`, `release-gate.js` (10 gates), `test-all.mjs`, `verificar-lancamento.mjs`.
 - In **LUMECLAW**, all Electron/Node/ABI-130/ASAR/NPM packaging constraints vanish because LUMECLAW ships as a pure native Lume binary; Ed25519 signing (`kid 1494178398f756ce`), SHA-256 manifests, differential HTTP `Range 206` updates, and `release:gate` equivalents are re-implemented natively in `distribution/` and `verification/`.
+
+---
+
+## 10. LUMECLAW Backend Parity Closure Status (`117/117` `.src`, 2026-12-21)
+
+All **16 previously uncovered backend capabilities** identified during the deep forensic audit against OmegaClaw `v7.1.0` are now implemented in 100% pure Lume and gated by `verification/phase_parity_complete_gate.src`:
+- **Security & Turn Control:** `drive_engine.src`, `capability_gate.src`, `directory_trust.src`, `adversarial_guard.src`, `tool_output_pager.src`.
+- **v6/v7 Cognitive OS Engines:** `autopilot.src`, `event_triggers.src`, `procedural_memory.src`, `night_shift_live_context.src`, `modular_packs.src`.
+- **Orchestration, Artifacts & Ops:** `tool_script.src`, `enrich_engine.src`, `artifact_engine.src`, `system_health.src`.
+- **Ecosystem, Catalog & Skills:** `orchestration/agents_catalog.src` (`107` canonical seed agents across `17` groups with `INSERT-ONLY` reconciliation + `16` curated 1-click catalog items), `protocols/channels/integrations_hub.src` (JEV System-One/`jev-files`, Vision, Cartesia `sonic-3`, VAD, Blotato, Higgsfield, Google Workspace, YouTube, ElevenLabs, Telegram), and **`skills/`** (`18` built-in skills rebranded to `LUMECLAW`, pure LF, zero Python/JS/TS scripts).
+- **Remaining (held for next Lume release):** `desktop/gui/` (32 screens + canvases), `desktop/os-bridge/`, live concurrent daemon/SSE/WebSocket/WASM/LSP/MCP loops, installers, and tri-machine verification.

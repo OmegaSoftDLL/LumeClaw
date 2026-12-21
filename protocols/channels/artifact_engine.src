@@ -1,0 +1,47 @@
+## protocols/channels/artifact_engine.src -- HTML artifact detection, Excalidraw
+## tool classification, and lumeclaw-asset:// CSP / path / SSRF security.
+use std/json
+use std/text
+use core/security/path_guard
+use core/security/ssrf_guard
+
+fn lc_art_html_max_bytes() -> int = 2097152
+fn lc_art_state_max_bytes() -> int = 262144
+fn lc_art_csp_header() -> str = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+
+fn lc_art_size_allowed(size_bytes: int, max_bytes: int) -> int
+  requires size_bytes >= 0 and size_bytes <= 10000000
+  requires max_bytes >= 1 and max_bytes <= 10000000
+  ensures result == 0 or (size_bytes >= 1 and size_bytes <= max_bytes)
+=
+  if size_bytes >= 1 and size_bytes <= max_bytes then 1
+  else 0
+
+law lc_art_empty_rejected() = lc_art_size_allowed(0, 2097152) == 0
+law lc_art_over_2mb_rejected() = lc_art_size_allowed(2097153, 2097152) == 0
+law lc_art_valid_allowed() = lc_art_size_allowed(4096, 2097152) == 1
+
+fn lc_art_has_html_marker(text: str) -> int = if str_find(text, "ARQUIVO_HTML:", 0) >= 0 then 1 else 0
+
+priv fn lc_art_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_art_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+fn lc_art_is_excalidraw_tool(name: str) -> int =
+    if str_find(lc_art_lower(name, 0, ""), "excalidraw", 0) >= 0 then
+        1
+    else
+        0
+
+fn lc_art_check_local_asset(root_dir: str, rel_path: str) -> int =
+    let r = lc_path_within_root(root_dir, rel_path) in
+    r.ok
+
+fn lc_art_check_remote_image(url: str) -> int = let r = lc_ssrf_check_url(url, PublicOnly) in r.ok
+
+## --- Tests ---
+
+fn test_lc_art_caps_markers_and_asset_guards() = lc_art_html_max_bytes() == 2097152 and lc_art_state_max_bytes() == 262144 and str_find(lc_art_csp_header(), "object-src 'none'", 0) >= 0 and lc_art_size_allowed(1024, 2097152) == 1 and lc_art_size_allowed(0, 2097152) == 0 and lc_art_size_allowed(3000000, 2097152) == 0 and lc_art_has_html_marker("Preview ARQUIVO_HTML: docs/report.html") == 1 and lc_art_has_html_marker("plain text") == 0 and lc_art_is_excalidraw_tool("mcp__excalidraw__create_view") == 1 and lc_art_is_excalidraw_tool("read_file") == 0 and lc_art_check_local_asset("C:/work/app", "docs/screen.png") == 1 and lc_art_check_local_asset("C:/work/app", "../secret.png") == 0 and lc_art_check_remote_image("https://cdn.example.com/a.png") == 1 and lc_art_check_remote_image("http://169.254.169.254/a.png") == 0
