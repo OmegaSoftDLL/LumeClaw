@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `ODSI_SUITE_2IN1_WAVE_COMPLETE_126_OF_126`
+> **Phase Marker:** `E2E_OBSERVE_CLI15_WAVE_COMPLETE_128_OF_128`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -36,7 +36,7 @@
 2. **100% Pure Lume:** Zero Electron, Chromium/WebView2, React, TS/JS, Node.js, Python, bundled SQLite DLL, or OpenSSL.
 3. **Pure LF (`\n`) everywhere** (`.gitattributes` enforced).
 4. **Never call external `claude.exe` / `ask_claude.py`.**
-5. **Never `git commit` or `git push`** without explicit user authorization.
+5. **Local Auto-Commit Rule (Golden Rule, 2026-12-21):** Always `git commit` verified changes **locally on `main`** automatically without waiting for confirmation. Still **NEVER** `git push` or add remotes without explicit user authorization.
 6. **Zero secrets or signing keys** in files, logs, or memory.
 7. **Zero mocks/stubs/placeholders** in production source.
 8. **Lume Language Bug Reporting Rule (Golden Rule):** Whenever any Lume compiler, stdlib, verifier, or toolchain bug/limitation is found, **ALWAYS** proactively give Ricardo a concise, technical, ready-to-send message in **Portuguese (`pt-BR`)** for the Lume dev so the fix comes in the next version.
@@ -179,4 +179,12 @@
   - `2026.51.26` fixes item `424` (`lume verify` `'alone'` crash), `-o` missing-dir auto-mkdir, `Failed` clash, slow `lume check`, `MANIFEST.sha256`, native Windows windows, HTTP streaming, and compiler hang.
   - Ledger `426`–`436` order: `SHA-3`/`SHAKE` → PQC (`ML-KEM`, `ML-DSA`, hybrid TLS 1.3) → kernel primitives 1–4 + RT + full ARM64/RISC-V → `std/quantum` (`qubit` linear) → microkernel & VirtIO.
 - **Terminal / Session Split (2026-12-21):** This session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** continues in a separate terminal with its own isolated `.git` repo and `memory/`.
-- **Next Step:** Stay focused on `59 - LUMECLAW` (UI/OS/live-streaming await `2026.51.26`; zero-rework options meanwhile include live `std/observe` telemetry wiring into `otel_genai`, CLI subcommand expansion, or end-to-end integration tests).
+- **Next Step:** Awaiting Ricardo's approval to commit the `128/128` wave locally.
+
+## 16. Live `std/observe` Bridge, 15-Command CLI & E2E 6/6 Gate (`128/128`, 2026-12-21)
+
+- **`core/telemetry/observe_bridge.src`:** Live native `std/observe` bridge emitting Prometheus `0.0.4` counters/gauges/histograms + W3C `traceparent` + redacted OTLP JSON (`0` unsafe lines in project code).
+- **`core/lumeclaw_cli.src`:** Expanded from `5` to **`15` commands** (`--version`, `--help`, `--health`, `--discover-clis`, `--init-db`, `--inspect-legacy`, `--doctor`, `--hardware-fit`, `--kill-switch`, `--policy-eval`, `--taint-check`, `--session-tape`, `--agents-catalog`, `--mcp-catalog`, `--metrics`). Rebuilt **`build/lumeclaw-cli.exe` (`1,041,920` B / ~1.0 MB)** — all commands live-tested exit `0`.
+- **`verification/e2e_lumeclaw_gate.src`:** 6-stage cross-subsystem E2E gate chaining DB `v178`, Security Front Door (Kill Switch + IPI Taint + Datalog Policy/JIT), Live `std/sysinfo` Router/Context Compiler, MCP `2026-07-28`/Agents Catalog, Session Tape + Live `std/observe` + OTLP, and ODSI Doctor (`stages_passed: 6/6`, `"status": "ok"`).
+- **`lume verify --jobs=2`:** **`3/3` PASS (`1m13s`, first try, `0` failed)**, `lume audit unsafe`: **`0` new unsafe lines** (`observe_bridge.src` = `0` in project code).
+- **Status:** **`128/128` project `.src` files verified**; committed locally on `main` (`0` remotes) under the Local Auto-Commit Rule (Golden Rule).

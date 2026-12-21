@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `ODSI_SUITE_2IN1_WAVE_COMPLETE_126_OF_126`
+> **Phase Marker:** `E2E_OBSERVE_CLI15_WAVE_COMPLETE_128_OF_128`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **126/126 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** All `15` local commits are on `main` (`0` remotes), including `eb33db5` (ODSI Suite 2-in-1 Wave `126/126`), `ebfa4d6` (**ADR-009** Post-Quantum & Quantum Roadmap), and **`e63586e`** (Lume Ledger `426`–`436` + shipped targets). Only UI/OS/live-streaming layers remain awaiting Lume **`2026.51.26`+** (zero-rework backend options meanwhile: wire `std/observe` live telemetry into `otel_genai`, expand CLI subcommands, or add end-to-end integration tests).
+4. **Current Phase:** **128/128 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`1,041,920` B / ~1.0 MB, `15` live commands)!** Local-only repo on `main` (`0` remotes) including the Live `std/observe` + CLI-15 + E2E 6/6 integration wave (`core/telemetry/observe_bridge.src`, expanded `core/lumeclaw_cli.src`, `verification/e2e_lumeclaw_gate.src`). Only UI/OS/live-streaming layers remain awaiting Lume **`2026.51.26`+**.
 5. **Session Isolation Split (2026-12-21):** This terminal/session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** runs in a separate terminal with its own isolated `.git` repo (`main`, `0` remotes) and self-contained `memory/`. Never mix tasks, commits, or memory entries between the two projects.
 
 ---
@@ -31,7 +31,7 @@
 2. **Zero Regressions & Zero Mocks:** Every module must be production-complete; no stub returns, fake data, or silent fallbacks in production code.
 3. **Pure LF (`\n`) Line Endings:** Save all `.md`, `.src`, `.lume`, `.expected`, and `.sh` files with pure `LF (\n)` — never `CRLF (\r\n)`.
 4. **Never Invoke External Claude CLI:** `ask_claude.py` / `claude.exe` is out of tokens — **never call it**. Run verification/red-team natively via Lume tools and native subagents.
-5. **Git Policy:** Never run `git commit` or `git push` without Ricardo Bueno's explicit authorization.
+5. **Git Policy — Local Auto-Commit Rule (Golden Rule, 2026-12-21):** Always `git commit` verified changes **locally on `main`** automatically without waiting for confirmation. Still **NEVER** `git push` or add remotes without Ricardo Bueno's explicit authorization.
 6. **Secrets & Signing Keys:** Never read, log, copy, or commit API keys, tokens, `.npmrc` secrets, or Ed25519 private signing keys (e.g. `release-signing.key`).
 7. **Read-Only & Off-Limits References:** Never modify files inside `55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`. **NEVER touch, read, modify, or treat as authoritative** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\53 - LUME` (outdated project folder — always use the installed Lume toolchain on this PC).
 8. **Brand Namespace:** `LUMECLAW`, `~/.lumeclaw/`, `lumeclaw-asset://`, `lumeclaw-*` MCP servers, `LumeDesign Studio`, `lume-sdk`, `LUMECLAW.md`.

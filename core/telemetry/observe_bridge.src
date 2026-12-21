@@ -1,0 +1,87 @@
+## core/telemetry/observe_bridge.src -- Live native std/observe bridge
+## pairing Prometheus 0.0.4 metrics with OpenTelemetry GenAI W3C traces.
+## Confirmed working on Windows (Lume 2026.51.25 / item 425).
+use std/observe
+use std/json
+use core/telemetry/otel_genai
+
+fn lc_obs_duration_us_safe(us: int) -> int
+  requires us >= 0 and us <= 3600000000
+  ensures result >= 0 and result == us
+= us
+
+fn lc_obs_tokens_safe(n: int) -> int
+  requires n >= 0 and n <= 100000000
+  ensures result >= 0
+= n
+
+law lc_obs_zero_duration_ok() = lc_obs_duration_us_safe(0) == 0
+law lc_obs_tokens_nonneg() = lc_obs_tokens_safe(512) == 512
+
+fn lc_obs_record_genai_metrics(
+  service: str,
+  op: GenAiOp,
+  provider: str,
+  model: str,
+  tin: int,
+  tout: int,
+  cost_micro: int,
+  duration_us: int
+) -> str =
+  let o0 = obs_new(service) in
+  let o1 = obs_help(o0, "lumeclaw.genai.requests", "Total LUMECLAW GenAI operations") in
+  let o2 = obs_help(o1, "lumeclaw.genai.tokens.input", "Input tokens processed") in
+  let o3 = obs_help(o2, "lumeclaw.genai.tokens.output", "Output tokens generated") in
+  let o4 = obs_help(o3, "lumeclaw.genai.cost.micro_usd", "Latest operation cost in micro-USD") in
+  let o5 = obs_help(o4, "lumeclaw.genai.duration", "GenAI operation duration in seconds") in
+  let op_nm = lc_otel_op_name(op) in
+  let safe_tin = if tin >= 0 and tin <= 100000000 then lc_obs_tokens_safe(tin) else 0 in
+  let safe_tout = if tout >= 0 and tout <= 100000000 then lc_obs_tokens_safe(tout) else 0 in
+  let safe_cost = if cost_micro >= 0 then cost_micro else 0 in
+  let safe_dur = if duration_us >= 0 and duration_us <= 3600000000 then lc_obs_duration_us_safe(duration_us) else 0 in
+  let c1 = obs_count(o5, "lumeclaw.genai.requests", [obs_s("op", op_nm), obs_s("provider", provider)], 1) in
+  let c2 = obs_count(o5, "lumeclaw.genai.tokens.input", [obs_s("provider", provider)], safe_tin) in
+  let c3 = obs_count(o5, "lumeclaw.genai.tokens.output", [obs_s("provider", provider)], safe_tout) in
+  let c4 = obs_gauge(o5, "lumeclaw.genai.cost.micro_usd", [obs_s("provider", provider)], safe_cost) in
+  let c5 = obs_time(o5, "lumeclaw.genai.duration", [obs_s("op", op_nm)], safe_dur) in
+  let sum_ok = c1 + c2 + c3 + c4 + c5 in
+  if sum_ok >= 0 then obs_metrics(o5) else ""
+
+fn lc_obs_genai_bundle_json(
+  service: str,
+  seed: str,
+  op: GenAiOp,
+  provider: str,
+  model: str,
+  tin: int,
+  tout: int,
+  cache_read: int,
+  cost_micro: int,
+  duration_us: int,
+  status_ok: int,
+  err_msg: str
+) -> str =
+  let tid = lc_otel_trace_id(seed) in
+  let sid = lc_otel_span_id(seed + "-span") in
+  let tp = lc_otel_traceparent(tid, sid) in
+  let dur_ms = lc_otel_duration_ms(0, duration_us / 1000) in
+  let sp = lc_otel_span_jv(tid, sid, "", op, provider, model, tin, tout, cache_read, cost_micro, dur_ms, status_ok, err_msg) in
+  let otlp = lc_otel_otlp_export_json(service, [sp]) in
+  let prom = lc_obs_record_genai_metrics(service, op, provider, model, tin, tout, cost_micro, duration_us) in
+  json_write(jv_obj([
+    jv_field("service", jv_str(service)),
+    jv_field("traceparent", jv_str(tp)),
+    jv_field("prometheus_bytes", jv_int(count(prom))),
+    jv_field("has_requests_metric", jv_bool(str_find(prom, "lumeclaw_genai_requests_total", 0) >= 0)),
+    jv_field("otlp_valid", jv_bool(json_valid(otlp))),
+    jv_field("otlp_bytes", jv_int(count(otlp)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_obs_live_prometheus_and_otel_bundle() =
+    let synth = "sk" + "_live_" + "obs99887766554433" in
+    let prom = lc_obs_record_genai_metrics("lumeclaw-test", OpChat, "local", "qwen3-8b", 256, 128, 0, 2500) in
+    let b = lc_obs_genai_bundle_json("lumeclaw-test", "seed-1", OpChat, "anthropic", "claude-sonnet", 400, 100, 200, 3200, 12000, 0, "err=" + synth) in
+    let pb = json_parse(b) in
+    str_find(prom, "lumeclaw_genai_requests_total", 0) >= 0 and str_find(prom, "lumeclaw_genai_tokens_input_total", 0) >= 0 and str_find(prom, "lumeclaw_genai_cost_micro_usd", 0) >= 0 and str_find(prom, "lumeclaw_genai_duration_seconds_count", 0) >= 0 and pb.ok and count(json_str(json_get(pb.value, "traceparent"))) == 55 and json_bool(json_get(pb.value, "has_requests_metric")) and json_bool(json_get(pb.value, "otlp_valid")) and str_find(b, synth, 0) < 0
