@@ -20,7 +20,8 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **126/126 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** Full OmegaClaw `v7.1.0` backend parity (`f2f38c2`) + Frontier Architecture (`35532ab`) + ODSI Suite 2-in-1 & Ecosystem Wave (`ADR-008`, uncommitted). Only UI/OS/live-wire layers remain awaiting Lume **`2026.51.26`+**.
+4. **Current Phase:** **126/126 Project `.src` Files Verified + `18` Built-In Skills + Live Native `build/lumeclaw-cli.exe` (`700,928` B)!** All `15` local commits are on `main` (`0` remotes), including `eb33db5` (ODSI Suite 2-in-1 Wave `126/126`), `ebfa4d6` (**ADR-009** Post-Quantum & Quantum Roadmap), and **`e63586e`** (Lume Ledger `426`–`436` + shipped targets). Only UI/OS/live-streaming layers remain awaiting Lume **`2026.51.26`+** (zero-rework backend options meanwhile: wire `std/observe` live telemetry into `otel_genai`, expand CLI subcommands, or add end-to-end integration tests).
+5. **Session Isolation Split (2026-12-21):** This terminal/session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** runs in a separate terminal with its own isolated `.git` repo (`main`, `0` remotes) and self-contained `memory/`. Never mix tasks, commits, or memory entries between the two projects.
 
 ---
 

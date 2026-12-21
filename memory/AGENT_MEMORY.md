@@ -167,4 +167,16 @@
 - Added **ADR-008** (`memory/DECISIONS.md`) and updated `docs/04`, `05`, `07`, `08` capturing 12 read-only capabilities from `55 - OMEGACLAW` (zero secrets copied, `bridge.py` excluded).
 - `lume verify --jobs=2` (`9` files): **`9 passed (0 from the cache), 0 failed`** (`38s`, first try!) — `omega_cli_runtime.src`, `odsi_suite_license.src`, `odsi_personal_mcps.src`, `mcp_2026_spec.src`, `kill_switch.src`, `heartbeat_and_import.src`, `ticket_pr_bridge.src`, `doctor_and_decisions.src`, `phase_odsi_suite_gate.src`.
 - `lume run verification/phase_odsi_suite_gate.src`: exit `0` (`"total_verified_files":126,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`5/9` clean even transitively; `4/9` only `lcrypto_tls.src: 4`), **`PROJ_SRC=126`**.
-- **Next Step:** Awaiting Ricardo's approval to commit the `126/126` ODSI Suite wave locally.
+- **Committed locally:** `eb33db5` on `main` (`0` remotes).
+
+## 15. Post-Quantum Roadmap, Ledger `426`–`436` & Dedicated Session Split (2026-12-21)
+
+- **Committed locally on `main` (`15` commits total, `0` remotes):**
+  - `ebfa4d6` — `docs(memory): record ADR-009 post-quantum and quantum computing roadmap`
+  - `e63586e` — `docs(memory): record Lume ledger 426-436 and shipped bare-metal/qasm3 targets`
+- **Confirmed Lume `2026.51.25` (`36922f4e`) -> `2026.51.26` -> Ledger `426`–`436`:**
+  - `2026.51.25` already ships `@freestanding` (`x86_64`), `own` pages, MMIO, `@interrupt`, `@bound(cycles: N)`, `lume stack`, and `qasm3-quantum`.
+  - `2026.51.26` fixes item `424` (`lume verify` `'alone'` crash), `-o` missing-dir auto-mkdir, `Failed` clash, slow `lume check`, `MANIFEST.sha256`, native Windows windows, HTTP streaming, and compiler hang.
+  - Ledger `426`–`436` order: `SHA-3`/`SHAKE` → PQC (`ML-KEM`, `ML-DSA`, hybrid TLS 1.3) → kernel primitives 1–4 + RT + full ARM64/RISC-V → `std/quantum` (`qubit` linear) → microkernel & VirtIO.
+- **Terminal / Session Split (2026-12-21):** This session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** continues in a separate terminal with its own isolated `.git` repo and `memory/`.
+- **Next Step:** Stay focused on `59 - LUMECLAW` (UI/OS/live-streaming await `2026.51.26`; zero-rework options meanwhile include live `std/observe` telemetry wiring into `otel_genai`, CLI subcommand expansion, or end-to-end integration tests).

@@ -83,4 +83,8 @@
     - Audited `55 - OMEGACLAW` read-only (`omegaclaw-app/` v5.0.0 superseded by v7.1.0; harvested 12 capabilities from `PLANO.md`, `PLANO-DETALHADO.md`, `openclaw-custom`, `openclaw-workspace`, `openclaw` MIT — zero secrets copied, `bridge.py` excluded).
     - Added **ADR-008** (`memory/DECISIONS.md`) and updated `docs/04`, `05`, `07`, `08`, `ROADMAP.md`, `MEMORY.md`, `AGENT_MEMORY.md`.
     - Implemented & verified 8 pure-Lume engines + `verification/phase_odsi_suite_gate.src`: **`9/9` `lume verify --jobs=2` PASS in `38s` (first try!)**, `0` unsafe lines in project code (`5/9` clean even transitively), **`PROJ_SRC=126`**.
-    - **Status:** **`126/126` project `.src` files** verified; uncommitted pending Ricardo's approval.
+    - **Status:** **`126/126` project `.src` files** verified; **committed locally on `main` as `eb33db5`** (`0` remotes).
+17. **ADR-009, Ledger `426`–`436` & Dedicated LUMECLAW Terminal Split (2026-12-21):**
+    - Committed **`ebfa4d6`** (`ADR-009` Post-Quantum & Quantum Computing Roadmap) and **`e63586e`** (Lume Ledger `426`–`436` + shipped targets; `15` total local commits on `main`, `0` remotes).
+    - **Session Split:** Ricardo moved **`60 - LUMEOS`** to its own dedicated terminal. This session now focuses **100% on `59 - LUMECLAW`**.
+    - **Status:** Clean backend baseline (`126/126` `.src`, `18` skills, `build/lumeclaw-cli.exe`). Next options: live `std/observe` -> `otel_genai` wiring, CLI subcommands, end-to-end tests, or waiting for Lume `2026.51.26`.
