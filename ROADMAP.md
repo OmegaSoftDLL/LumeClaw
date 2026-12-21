@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** Phase 4 Core MCP Complete (`10/10` `.src` files verified; Phases 1–2 committed at `d541302`, `422e4e1`) — Continuing on Lume-upgrade-independent pure-Lume layers (`intelligence/` or `runtime/router/`).
+> **Current Phase:** Router & Intelligence Core Verified (`13/13` PASS; Phases 1, 2, 4-Core committed at `d541302`, `422e4e1`, `6098295`) — Next Lume-independent layers: `orchestration/` & `intelligence/code-intel/`.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
@@ -14,9 +14,9 @@
 | **Phase 2** | Typed Bus, Multi-Runtime Orchestrator & Worktrees **(DONE)** | `protocols/ipc`, `runtime/providers` | `lume verify` (`11/11` PASS), `lume audit unsafe` (`10/10` zero unsafe) |
 | **Phase 3** | Native Desktop Shell & Core Workspace UI | `desktop/{gui,os-bridge}` | `lume build --subsystem windows` (`std/winsys`), `@ui-layout` conservation proof, cold-start check |
 | **Phase 4** | MCP Host/Client, 30 Pure-Lume MCP Servers & Catalog **(CORE DONE)** | `protocols/mcp`, `mcp-servers/` | `lume verify` (`10/10` PASS), RFC 7636 PKCE, zero-arg `_meta` regression |
-| **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | Scope isolation, decay/temporal proofs, SIMD recall accuracy, 15-lang Archmap parity |
+| **Phase 5** | Memory, Local RAG, Local Sovereign AI & Code Intel **(MEMORY + RAG DONE)** | `intelligence/{memory,knowledge,code-intel}`, `runtime/local-ai` | `tiers_and_decay`, `dreaming`, `obsidian_sync`, `mgraph`, `chunker`, `retriever`, `benchmark` PASS |
 | **Phase 6** | Pipelines, Dynamic Workflows, Swarm & Kanban | `orchestration/*` | All 6 pipelines + `LumeDesign Studio` lock, workflow sandbox, swarm receipt proofs |
-| **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A | `runtime/router`, `protocols/{sync,channels,a2a}` | `money[USD]` budget bounds, failover tests, E2EE roundtrip, webhook `401` fail-closed |
+| **Phase 7** | Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A **(ROUTER + BUDGET + ARENA DONE)** | `runtime/router`, `protocols/{sync,channels,a2a}` | Exact micro-USD `budget_guard`, `router` failover proofs, `arena` PASS |
 | **Phase 8** | v6/v7 Cognitive OS, Packaging, Signing & Tri-Machine Deploy | `intelligence/cognitive-os`, `distribution/`, `verification/` | `lume mcdc`, `lume safety-envelope`, `lume qualify --verify`, Ed25519 release & deploy |
 
 ---
@@ -63,14 +63,12 @@
   - [ ] Remaining: live subprocess stdio spawning/HTTP wire loops and remaining integration server bodies.
 - **Gates:** `lume verify --jobs=2` **`10/10` PASS** (`8` cached), `lume run verification/phase4_mcp_gate.src` exit `0`, `lume audit unsafe` (`9/9` zero unsafe lines in project code), `CRLF_COUNT=0`.
 
-### Phase 5 — Memory, Local RAG, Local Sovereign AI & Code Intelligence (`intelligence/`, `runtime/local-ai/`)
-- **Deliverables:**
-  - `intelligence/memory/`: `SOUL`/`RULES`/`USER`/`MEMORY`/`BOOTSTRAP`/`LUMECLAW.md`, Letta `L0`/`L1`/`L2`, Graphiti temporal validity, Mem0 atomic dedup, Gate & Turn-Based Dreaming, Obsidian bidirectional sync (`[[wikilinks]]`, CRLF-safe, loop-free watcher), Memory Graph (`mgraph` canvas view).
-  - `intelligence/knowledge/`: Local RAG (AST/Code & Markdown chunking, 4-mode upload, Global/Workspace/Agent scope isolation, Chunk Inspector, `±1` citations, benchmark dashboard).
-  - `runtime/local-ai/`: Local hash/SIMD embeddings, zero-Cohere native local reranker, optional `lume_llm_core.src` inference, SHA-256 verified Local Model Manager, WinRT OCR, Whisper STT, Piper/SAPI TTS, hands-free Voice Companion (VAD + barge-in + screen awareness).
-  - `intelligence/code-intel/`: Pure-Lume Repo-Graph/CodeGraph, 15-language Archmap parser + Louvain communities + tour generator + native graph canvas, and `lume_reversa_engine.src` binary lifter + optional external Ghidra CLI bridge.
-- **Gates:** Cross-scope RAG isolation proofs, Obsidian YAML/CRLF roundtrip tests, local reranker ranking tests, memory decay & temporal validity `QF_LIA` proofs.
-- **Exit Criteria:** All Intelligence pages (`Memory`, `Graph`, `Knowledge`, `Repositories`, `Archmap`) operate natively with full local sovereignty.
+### Phase 5 — Memory, Local RAG, Local Sovereign AI & Code Intelligence (`intelligence/`, `runtime/local-ai/`) **(MEMORY + RAG CORE DONE 2026-12-21)**
+- **Completed Deliverables:**
+  - [x] `intelligence/memory/`: `tiers_and_decay.src` (L0/L1/L2, 50-line L1 proof, `QF_LIA` piecewise decay, Graphiti temporal validity, Mem0 dedup), `dreaming.src` (quarantine gate + `10..500` turn interval + `UPDATE`/`REMOVE`-only rule), `obsidian_sync.src` (CRLF->LF, YAML quoting, wikilinks, loop suppression proof, `path_guard` traversal check), `mgraph.src` (deduped wikilink extractor + node JSON).
+  - [x] `intelligence/knowledge/`: `chunker.src` (overlap bounds proof + `±1` citation expansion), `retriever.src` (strict `ScopeFilter` isolation + zero-Cohere lexical/phrase reranker + SSRF URL check + `.gitignore` skips), `benchmark.src` (`0..100%` scoring + `winner_strategy`).
+  - [x] `verification/phase5_router_intel_gate.src`: cross-module gate (`12` modules, `13/13` PASS w/ `runtime/router/`).
+  - [ ] Remaining: `intelligence/code-intel/` (Repo-Graph, 15-lang Archmap, Reversa), `runtime/local-ai/` (Whisper/Piper/WinRT OCR/SIMD vector store).
 
 ### Phase 6 — Pipelines, Dynamic Workflows, Swarm & Kanban (`orchestration/`)
 - **Deliverables:**
@@ -81,14 +79,10 @@
 - **Gates:** Design Lock immutability & escape-hatch tests, sandbox escape refusal tests, swarm receipt & outbox recovery tests, Kanban `nosniff`/path guards.
 - **Exit Criteria:** End-to-end execution of at least one full sprint across Pipeline, Dynamic Workflow, Swarm, and Kanban views.
 
-### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`)
-- **Deliverables:**
-  - `runtime/router/`: Auto-Router (5 strategies, classifier, failover), exact `decimal`/`money[USD]` Budget Guard with `QF_LIA` spend-limit proofs, Multi-Model Arena (`2x–4x` parallel streaming + voting + Continue in Chat), Dual-Model Adversarial Guard.
-  - `protocols/sync/`: E2EE Multi-PC Sync (ChaCha20-Poly1305 + X25519 + QR pairing + `.lumesync` export/import + `.conflict-<ts>.md` merge + strict allowlist excluding licensing/auth).
-  - `protocols/channels/`: Omnichannel Gateway (Telegram, Discord, Slack HMAC, WhatsApp — fail-closed `401`) and Web Companion 2.0 (`std/httpd` + `std/websocket` + `std/web` `--target wasm32-web-dom` client, ~34 KB gzipped, 256-bit constant-time Bearer token, IP rate limit, remote approvals/gates/diffs).
-  - Local Meeting Recorder (`std/audio` WASAPI `"mic"` + `"loopback"` -> STT + action items + memory hooks), native projected Visual Browser Agent (strict `http:`/`https:` allowlist, SSRF guard, auto-hide), and A2A Protocol Agent Cards + task dispatch.
-- **Gates:** `lume prove` on `money[USD]` Budget Guard math, fail-closed `401` webhook matrix, E2EE roundtrip & allowlist exclusion proofs, rate-limiter tests.
-- **Exit Criteria:** Sync pairs cleanly between two LUMECLAW nodes without leaking secrets or license data; Budget Guard enforces hard blocks with zero floating-point drift.
+### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`) **(ROUTER + BUDGET + ARENA CORE DONE 2026-12-21)**
+- **Completed Deliverables:**
+  - [x] `runtime/router/`: `classifier.src` (7 task kinds), `pricing_catalog.src` (exact integer micro-USD, zero IEEE-754 floats), `budget_guard.src` (daily/monthly caps, `warn`/`downgrade-free`/`block`, monotonic spend & hard-block proofs), `router.src` (5 strategies, manual override, failover-before-first-chunk proof), `arena.src` (`2..4` targets lifecycle + JSON).
+  - [ ] Remaining: `protocols/sync/` (E2EE ChaCha20-Poly1305/X25519 + strict allowlist), `protocols/channels/` (Omnichannel + Web Companion 2.0), `protocols/a2a/` (Agent Cards + Tailscale Mesh), Meeting Recorder, Visual Browser Agent.
 
 ### Phase 8 — v6/v7 Sovereign Cognitive OS, Packaging, Signing & Tri-Machine Deploy (`intelligence/cognitive-os/`, `distribution/`, `verification/`)
 - **Deliverables:**

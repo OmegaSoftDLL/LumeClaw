@@ -1,0 +1,70 @@
+## runtime/router/budget_guard.src -- Exact micro-USD Budget Guard.
+## Proves spend monotonicity, zero-cap unlimited behavior, and hard block
+## enforcement whenever spent + est_cost > cap.
+
+type BudgetAction = enum BudgetWarn | BudgetDowngradeFree | BudgetBlock
+type BudgetDecision = enum BudAllow | BudWarn | BudDowngradeFree | BudBlock
+
+fn lc_bud_action_code(a: BudgetAction) -> int = match a
+    BudgetWarn          => 0
+    BudgetDowngradeFree => 1
+    BudgetBlock         => 2
+
+fn lc_bud_decision_code(d: BudgetDecision) -> int = match d
+    BudAllow         => 0
+    BudWarn          => 1
+    BudDowngradeFree => 2
+    BudBlock         => 3
+
+fn lc_bud_decision_from_code(c: int) -> BudgetDecision =
+    if c == 1 then
+        BudWarn
+    else if c == 2 then
+        BudDowngradeFree
+    else if c >= 3 then
+        BudBlock
+    else
+        BudAllow
+
+fn lc_bud_decide_code(spent: int, est_cost: int, cap: int, action_code: int) -> int
+  requires spent >= 0 and est_cost >= 0 and cap >= 0
+  requires spent <= 1000000000000 and est_cost <= 1000000000000 and cap <= 1000000000000
+  requires action_code >= 0 and action_code <= 2
+  ensures result >= 0 and result <= 3
+=
+  if cap == 0 then 0
+  else if spent + est_cost <= cap then 0
+  else action_code + 1
+
+fn lc_bud_commit_spend(spent: int, actual: int) -> int
+  requires spent >= 0 and actual >= 0 and spent <= 1000000000000 and actual <= 1000000000000
+  ensures result >= spent
+= spent + actual
+
+law lc_bud_block_enforced(s: int, c: int, cap: int) =
+  if s >= 0 and c >= 0 and cap > 0 and s <= 1000000000000 and c <= 1000000000000 and cap <= 1000000000000 and s + c > cap then
+    lc_bud_decide_code(s, c, cap, 2) == 3
+  else 1 == 1
+
+law lc_bud_zero_cap_allows(s: int, c: int, a: int) =
+  if s >= 0 and c >= 0 and s <= 1000000000000 and c <= 1000000000000 and a >= 0 and a <= 2 then
+    lc_bud_decide_code(s, c, 0, a) == 0
+  else 1 == 1
+
+law lc_bud_spend_monotonic(s: int, a: int) =
+  if s >= 0 and a >= 0 and s <= 1000000000000 and a <= 1000000000000 then
+    lc_bud_commit_spend(s, a) >= s
+  else 1 == 1
+
+priv fn lc_bud_clamp_amt(v: int) -> int = if v < 0 then 0 else if v > 1000000000000 then 1000000000000 else v
+
+fn lc_bud_check(daily_spent: int, daily_cap: int, monthly_spent: int, monthly_cap: int, est_cost: int, action: BudgetAction) -> BudgetDecision =
+    let ac = lc_bud_action_code(action) in
+    let dc = lc_bud_decide_code(lc_bud_clamp_amt(daily_spent), lc_bud_clamp_amt(est_cost), lc_bud_clamp_amt(daily_cap), ac) in
+    let mc = lc_bud_decide_code(lc_bud_clamp_amt(monthly_spent), lc_bud_clamp_amt(est_cost), lc_bud_clamp_amt(monthly_cap), ac) in
+    let worst = if mc > dc then mc else dc in
+    lc_bud_decision_from_code(worst)
+
+## --- Tests ---
+
+fn test_lc_bud_policies_and_precedence() = lc_bud_decision_code(lc_bud_check(100, 500, 1000, 5000, 200, BudgetBlock)) == 0 and lc_bud_decision_code(lc_bud_check(400, 500, 1000, 5000, 200, BudgetWarn)) == 1 and lc_bud_decision_code(lc_bud_check(400, 500, 1000, 5000, 200, BudgetDowngradeFree)) == 2 and lc_bud_decision_code(lc_bud_check(400, 500, 1000, 5000, 200, BudgetBlock)) == 3 and lc_bud_decision_code(lc_bud_check(100, 500, 4900, 5000, 200, BudgetBlock)) == 3 and lc_bud_decision_code(lc_bud_check(999999, 0, 999999, 0, 500, BudgetBlock)) == 0 and lc_bud_commit_spend(1000, 250) == 1250

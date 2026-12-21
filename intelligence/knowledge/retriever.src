@@ -1,0 +1,61 @@
+## intelligence/knowledge/retriever.src -- Scope-isolated local RAG retriever.
+## Enforces explicit ScopeFilter (Global / Workspace / Agent), offline lexical
+## reranking (zero Cohere key), .gitignore skips, and SSRF-guarded URL sources.
+use core/security/ssrf_guard
+
+type ScopeFilter = ScopeGlobal | ScopeWorkspace(id: str) | ScopeAgent(id: str)
+
+fn lc_ret_scope_matches(f: ScopeFilter, doc_scope: str, doc_scope_id: str) -> int = match f
+    ScopeGlobal        => if doc_scope == "global" then 1 else 0
+    ScopeWorkspace(id) => if doc_scope == "workspace" and count(id) > 0 and doc_scope_id == id then 1 else 0
+    ScopeAgent(id)     => if doc_scope == "agent" and count(id) > 0 and doc_scope_id == id then 1 else 0
+
+priv fn lc_ret_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_ret_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+priv fn lc_ret_count_terms(terms, low_text: str, hits: int) -> int = match terms
+    Nil        => hits
+    Cons(h, t) => let add = if count(h) > 0 and str_find(low_text, h, 0) >= 0 then 1 else 0 in
+        lc_ret_count_terms(t, low_text, hits + add)
+
+priv fn lc_ret_list_len(xs, n: int) -> int = match xs
+    Nil        => n
+    Cons(h, t) => lc_ret_list_len(t, n + 1)
+
+## Pure local zero-Cohere lexical + phrase boost reranker (0..1000).
+fn lc_ret_lexical_score(query: str, text: str) -> int =
+    let lq = lc_ret_lower(query, 0, "") in
+    let lt = lc_ret_lower(text, 0, "") in
+    if count(lq) == 0 or count(lt) == 0 then
+        0
+    else
+        let terms = str_split(lq, " ") in
+        let total = lc_ret_list_len(terms, 0) in
+        let hits = lc_ret_count_terms(terms, lt, 0) in
+        let base = if total == 0 then 0 else hits * 700 / total in
+        let phrase = if str_find(lt, lq, 0) >= 0 then 300 else 0 in
+        if base + phrase > 1000 then
+            1000
+        else
+            base + phrase
+
+fn lc_ret_validate_url_source(url: str) = lc_ssrf_check_url(url, PublicOnly)
+
+fn lc_ret_gitignore_skip(rel_path: str) -> int =
+    if str_find(rel_path, ".git/", 0) >= 0 or str_find(rel_path, "node_modules/", 0) >= 0 or str_find(rel_path, "build/", 0) >= 0 or rel_path == ".env" or str_find(rel_path, "/.env", 0) >= 0 then
+        1
+    else
+        0
+
+## --- Tests ---
+
+fn test_lc_ret_scope_isolation() = lc_ret_scope_matches(ScopeGlobal, "global", "") == 1 and lc_ret_scope_matches(ScopeGlobal, "workspace", "ws-1") == 0 and lc_ret_scope_matches(ScopeWorkspace("ws-1"), "workspace", "ws-1") == 1 and lc_ret_scope_matches(ScopeWorkspace("ws-1"), "workspace", "ws-2") == 0 and lc_ret_scope_matches(ScopeAgent("a1"), "agent", "a1") == 1 and lc_ret_scope_matches(ScopeAgent("a1"), "global", "") == 0
+
+fn test_lc_ret_reranker_ssrf_and_ignore() =
+    let s_hi = lc_ret_lexical_score("pure lume", "LUMECLAW is written in pure lume") in
+    let s_lo = lc_ret_lexical_score("pure lume", "unrelated note about weather") in
+    s_hi == 1000 and s_lo == 0 and (lc_ret_validate_url_source("https://docs.example.com/guide")).ok == 1 and (lc_ret_validate_url_source("http://169.254.169.254/latest")).ok == 0 and lc_ret_gitignore_skip(".git/config") == 1 and lc_ret_gitignore_skip("node_modules/x/index.js") == 1 and lc_ret_gitignore_skip("core/app.src") == 0

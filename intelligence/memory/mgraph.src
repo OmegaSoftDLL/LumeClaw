@@ -1,0 +1,52 @@
+## intelligence/memory/mgraph.src -- Memory Graph wikilink extractor & node JSON.
+use std/json
+
+priv fn lc_mg_contains(xs, target: str) -> int = match xs
+    Nil        => 0
+    Cons(h, t) => if h == target then 1 else lc_mg_contains(t, target)
+
+priv fn lc_mg_rev(xs, acc) = match xs
+    Nil        => acc
+    Cons(h, t) => lc_mg_rev(t, Cons(h, acc))
+
+priv fn lc_mg_clean_target(raw: str) -> str = let bar = str_find(raw, "|", 0) in if bar >= 0 then slice(raw, 0, bar) else raw
+
+priv fn lc_mg_scan(md: str, pos: int, acc) =
+    let op = str_find(md, "[[", pos) in
+    if op < 0 then
+        lc_mg_rev(acc, Nil)
+    else
+        let cl = str_find(md, "]]", op + 2) in
+        if cl < 0 then
+            lc_mg_rev(acc, Nil)
+        else
+            let tgt = lc_mg_clean_target(slice(md, op + 2, cl)) in
+            let next_acc = if count(tgt) > 0 and lc_mg_contains(acc, tgt) == 0 then Cons(tgt, acc) else acc in
+            lc_mg_scan(md, cl + 2, next_acc)
+
+fn lc_mg_extract_links(md: str) = lc_mg_scan(md, 0, Nil)
+
+priv fn lc_mg_len(xs, n: int) -> int = match xs
+    Nil        => n
+    Cons(h, t) => lc_mg_len(t, n + 1)
+
+fn lc_mg_link_count(md: str) -> int = lc_mg_len(lc_mg_extract_links(md), 0)
+
+priv fn lc_mg_to_jv(xs) = match xs
+    Nil        => Nil
+    Cons(h, t) => Cons(jv_str(h), lc_mg_to_jv(t))
+
+fn lc_mg_node_json(note_id: str, title: str, md: str) -> str =
+  json_write(jv_obj([
+    jv_field("id", jv_str(note_id)),
+    jv_field("title", jv_str(title)),
+    jv_field("links", jv_arr(lc_mg_to_jv(lc_mg_extract_links(md))))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_mg_links_and_dedup() =
+    let doc = "Link [[Core]] and [[Core|Alias]] and [[Security]]." in
+    let j = lc_mg_node_json("n1", "Index", doc) in
+    let p = json_parse(j) in
+    lc_mg_link_count(doc) == 2 and lc_mg_link_count("") == 0 and p.ok and json_len(json_get(p.value, "links")) == 2

@@ -1,7 +1,7 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_4_CORE_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_5_ROUTER_INTEL_COMPLETE_VERIFIED`
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -20,7 +20,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, `C:\Lume\DELIVERY.txt = 36922f4e`, integrity file `C:\Lume\VERSION.sha256`).
    - Note: `lume self verify` reports `MANIFEST.sha256 not found` on delivery `36922f4e`; use `C:\Lume\VERSION.sha256` and `C:\Lume\DELIVERY.txt` for install provenance.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **Phase 4 Core MCP Complete & Verified (2026-12-21)** — Phase 1 (`d541302`) and Phase 2 (`422e4e1`) committed locally, and all `10/10` Phase 4 Core `.src` files (`protocols/mcp/`, `mcp-servers/shared/`, `mcp-servers/core_registry.src`, `verification/phase4_mcp_gate.src`) passed `lume verify --jobs=2`. Continuing on Lume-upgrade-independent pure-Lume layers (next: **Phase 5 `intelligence/`** or **Phase 7 `runtime/router/`**).
+4. **Current Phase:** **Router & Intelligence Core Complete & Verified (2026-12-21)** — Phases 1 (`d541302`), 2 (`422e4e1`), and 4 Core (`6098295`) committed locally; all `13/13` new `.src` files (`runtime/router/`, `intelligence/{memory,knowledge}/`, `verification/phase5_router_intel_gate.src`) passed `lume verify --jobs=2` in `32s`. Next Lume-independent layers: **`orchestration/`** (Pipelines, Dynamic Workflows, Swarm, Kanban) and **`intelligence/code-intel/`** (Repo-Graph, Archmap).
 
 ---
 
@@ -87,9 +87,14 @@
   - `lume audit unsafe`: **`9/9` modules have `0` unsafe lines** in project code.
   - Pure LF hygiene: `CRLF_COUNT=0` across all `.src`, `.md`, and `.toml` files.
 
+  - Committed locally on `main` as **`6098295`** (`15 files changed, 906 insertions(+), 15 deletions(-)`, `0` remotes).
+- **Phase 5 Router & Intelligence Core Completed & Verified (2026-12-21, Lume `1.2.0 (edition 2026)`, delivery `36922f4e`):**
+  - Implemented 12 zero-mock pure-Lume modules across `runtime/router/` (`classifier.src`, `pricing_catalog.src` [exact integer micro-USD], `budget_guard.src` [monotonic spend + hard block proofs], `router.src` [5 strategies + failover-before-first-chunk proof], `arena.src` [2..4 targets]), `intelligence/memory/` (`tiers_and_decay.src` [L0/L1/L2, decay, Graphiti temporal, Mem0 dedup], `dreaming.src` [quarantine gate + `10..500` turn interval], `obsidian_sync.src` [LF, YAML quote, wikilink, loop suppression, path guard], `mgraph.src` [deduped wikilinks]), and `intelligence/knowledge/` (`chunker.src` [overlap + `±1` citations], `retriever.src` [strict `ScopeFilter` + zero-Cohere reranker + SSRF + `.gitignore`], `benchmark.src`), plus `verification/phase5_router_intel_gate.src`.
+  - `lume verify --jobs=2` (`13` files): **`13 passed, 0 failed`** (`32s`), `lume run verification/phase5_router_intel_gate.src` exit `0`, `lume audit unsafe`: **`12/12` zero unsafe lines**, `CRLF_COUNT=0`.
+
 ---
 
-## 5. Resume Protocol (Phase 4 Core Complete — Uncommitted)
+## 5. Resume Protocol (Router & Intelligence Core Complete — Uncommitted)
 
 1. Prepend `C:\Lume\bin` if running inside a shell opened before the `1.2.0` install (`$env:PATH = "C:\Lume\bin;C:\Lume;" + $env:PATH`).
-2. Commit Phase 4 Core locally when authorized, then continue on language/UI-independent pure-Lume layers: **Phase 5 (`intelligence/{memory,knowledge,code-intel}`)** or **Phase 7 (`runtime/router/` exact `decimal` Budget Guard + Auto-Router)** per [ROADMAP.md](ROADMAP.md).
+2. Commit `runtime/router/` + `intelligence/{memory,knowledge}/` locally when authorized, then continue on Lume-upgrade-independent pure-Lume layers: **`orchestration/`** (Pipelines, Workflows, Swarm, Kanban) and **`intelligence/code-intel/`** (Repo-Graph, Archmap) per [ROADMAP.md](ROADMAP.md).

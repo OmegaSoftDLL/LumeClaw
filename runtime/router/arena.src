@@ -1,0 +1,64 @@
+## runtime/router/arena.src -- Multi-Model Arena (2x..4x parallel comparison).
+use std/json
+
+type ArenaState = enum ArenaRunning | ArenaVoted | ArenaAborted
+
+fn lc_arena_valid_count(n: int) -> int
+  requires n >= 0 and n <= 100
+  ensures result == 0 or (n >= 2 and n <= 4)
+= if n >= 2 and n <= 4 then 1 else 0
+
+law lc_arena_1_invalid() = lc_arena_valid_count(1) == 0
+law lc_arena_2_valid() = lc_arena_valid_count(2) == 1
+law lc_arena_4_valid() = lc_arena_valid_count(4) == 1
+law lc_arena_5_invalid() = lc_arena_valid_count(5) == 0
+
+priv fn lc_arena_len(xs, acc: int) -> int = match xs
+    Nil        => acc
+    Cons(h, t) => lc_arena_len(t, acc + 1)
+
+priv fn lc_arena_state_name(st: ArenaState) -> str = match st
+    ArenaRunning => "running"
+    ArenaVoted   => "voted"
+    ArenaAborted => "aborted"
+
+fn lc_arena_new(run_id: str, targets) =
+    let n = lc_arena_len(targets, 0) in
+    if count(run_id) == 0 or n < 2 or n > 4 then
+        {ok: 0, run_id: "", state: ArenaAborted, targets: Nil, winner: "", err: "arena requires non-empty id and 2..4 targets"}
+    else
+        {ok: 1, run_id: run_id, state: ArenaRunning, targets: targets, winner: "", err: ""}
+
+fn lc_arena_vote(arena, winner_model: str) =
+  match arena.state
+    ArenaRunning =>
+      if count(winner_model) == 0 then {ok: 0, arena: arena, err: "empty winner"}
+      else {ok: 1, arena: {arena with state: ArenaVoted, winner: winner_model}, err: ""}
+    ArenaVoted => {ok: 0, arena: arena, err: "arena already voted"}
+    ArenaAborted => {ok: 0, arena: arena, err: "arena aborted"}
+
+fn lc_arena_abort(arena) =
+  {arena with state: ArenaAborted, winner: ""}
+
+fn lc_arena_to_json(arena) -> str =
+  json_write(jv_obj([
+    jv_field("run_id", jv_str(arena.run_id)),
+    jv_field("state", jv_str(lc_arena_state_name(arena.state))),
+    jv_field("target_count", jv_int(lc_arena_len(arena.targets, 0))),
+    jv_field("winner", jv_str(arena.winner))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_arena_lifecycle() =
+  let bad1 = lc_arena_new("a0", ["claude-sonnet"]) in
+  let bad5 = lc_arena_new("a0", ["m1", "m2", "m3", "m4", "m5"]) in
+  let ok_a = lc_arena_new("a1", ["claude-sonnet", "gpt-5", "deepseek-chat"]) in
+  let voted = lc_arena_vote(ok_a, "gpt-5") in
+  let double_vote = lc_arena_vote(voted.arena, "claude-sonnet") in
+  let aborted = lc_arena_abort(ok_a) in
+  let vote_aborted = lc_arena_vote(aborted, "gpt-5") in
+  bad1.ok == 0 and bad5.ok == 0 and ok_a.ok == 1 and
+  voted.ok == 1 and voted.arena.winner == "gpt-5" and
+  double_vote.ok == 0 and vote_aborted.ok == 0 and
+  json_valid(lc_arena_to_json(voted.arena))

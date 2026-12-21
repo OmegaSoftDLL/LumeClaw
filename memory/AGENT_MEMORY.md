@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-21
-> **Phase Marker:** `PHASE_4_CORE_COMPLETE_VERIFIED`
+> **Phase Marker:** `PHASE_5_ROUTER_INTEL_COMPLETE_VERIFIED`
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -99,4 +99,13 @@
 - `lume run verification/phase4_mcp_gate.src` → exit `0` (`"phase":"4-core","module_count":9,"mcp_servers_catalog":29,"mcp_dirs":30,"status":"ready"`).
 - `lume audit unsafe`: **`9/9` modules have `0` unsafe lines** in project code.
 - `CRLF_COUNT=0`.
-- **Next Step:** Awaiting approval to commit Phase 4 Core locally and continue on Lume-upgrade-independent pure-Lume layers (`runtime/router/` exact `decimal` Budget Guard + Auto-Router, or `intelligence/`).
+- **Committed locally:** `6098295` on `main` (`0` remotes).
+
+## 7. Verified Router & Intelligence Baseline (2026-12-21)
+
+- `lume verify --jobs=2` across `13` `.src` files (`runtime/router/`, `intelligence/{memory,knowledge}/`, `verification/phase5_router_intel_gate.src`): **`13 passed, 0 failed`** (`32s`).
+- `lume run verification/phase5_router_intel_gate.src` → exit `0` (`"phase":"5-router-intel","module_count":12,"status":"ready"`).
+- `lume audit unsafe`: **`12/12` modules have `0` unsafe lines**.
+- `CRLF_COUNT=0`.
+- **Cumulative Verified Count:** `49/49` `.src` files passing `check`, `test`, `prove`, `fmt`, and `certify` (`core/lumeclaw_boot.src` + Phases 1, 2, 4-Core, 5-Router-Intel + 4 gates).
+- **Next Step:** Awaiting approval to commit Router + Intelligence locally and proceed to **`orchestration/`** (Pipelines, Dynamic Workflows, Swarm, Kanban) and **`intelligence/code-intel/`** (Repo-Graph, Archmap).

@@ -1,0 +1,51 @@
+## runtime/router/classifier.src -- Pure prompt task classifier.
+## Categories: coding, reasoning, fast-qa, long-context, vision, tool-heavy, review.
+
+type TaskKind =
+  TaskCoding
+  | TaskReasoning
+  | TaskFastQa
+  | TaskLongContext
+  | TaskVision
+  | TaskToolHeavy
+  | TaskReview
+
+fn lc_cls_name(k: TaskKind) -> str = match k
+    TaskCoding      => "coding"
+    TaskReasoning   => "reasoning"
+    TaskFastQa      => "fast-qa"
+    TaskLongContext => "long-context"
+    TaskVision      => "vision"
+    TaskToolHeavy   => "tool-heavy"
+    TaskReview      => "review"
+
+priv fn lc_cls_lower(s: str, i: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        lc_cls_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
+
+priv fn lc_cls_has(hay: str, needle: str) -> int = if str_find(hay, needle, 0) >= 0 then 1 else 0
+
+fn lc_cls_classify(prompt: str, char_count: int, has_images: int, tool_count: int) -> TaskKind =
+    if has_images == 1 then
+        TaskVision
+    else if char_count >= 24000 then
+        TaskLongContext
+    else if tool_count >= 3 then
+        TaskToolHeavy
+    else
+        let low = lc_cls_lower(prompt, 0, "") in
+        if lc_cls_has(low, "review") == 1 or lc_cls_has(low, "audit") == 1 or lc_cls_has(low, "pr ") == 1 then
+            TaskReview
+        else if lc_cls_has(low, "code") == 1 or lc_cls_has(low, "bug") == 1 or lc_cls_has(low, "refactor") == 1 or lc_cls_has(low, "function") == 1 or lc_cls_has(low, "compile") == 1 then
+            TaskCoding
+        else if lc_cls_has(low, "prove") == 1 or lc_cls_has(low, "analyze") == 1 or lc_cls_has(low, "architecture") == 1 or lc_cls_has(low, "plan") == 1 then
+            TaskReasoning
+        else
+            TaskFastQa
+
+## --- Tests ---
+
+fn test_lc_cls_all_seven_categories() = lc_cls_name(lc_cls_classify("describe image", 14, 1, 0)) == "vision" and lc_cls_name(lc_cls_classify("huge doc", 30000, 0, 0)) == "long-context" and lc_cls_name(lc_cls_classify("run workflow", 12, 0, 4)) == "tool-heavy" and lc_cls_name(lc_cls_classify("Audit this diff", 15, 0, 0)) == "review" and lc_cls_name(lc_cls_classify("Refactor function X", 19, 0, 0)) == "coding" and lc_cls_name(lc_cls_classify("Plan the architecture", 21, 0, 0)) == "reasoning" and lc_cls_name(lc_cls_classify("What time is it?", 16, 0, 0)) == "fast-qa"

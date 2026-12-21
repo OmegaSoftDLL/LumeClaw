@@ -1,0 +1,72 @@
+## intelligence/memory/tiers_and_decay.src -- Letta L0/L1/L2 tiers,
+## Graphiti temporal validity, Mem0 dedup normalization, and mem-c decay.
+
+type MemTier = enum TierL0 | TierL1 | TierL2
+
+fn lc_mem_tier_name(t: MemTier) -> str = match t
+    TierL0 => "L0"
+    TierL1 => "L1"
+    TierL2 => "L2"
+
+fn lc_mem_l1_lines_ok(lines: int) -> int
+  requires lines >= 0 and lines <= 10000
+  ensures result == 0 or lines <= 50
+= if lines <= 50 then 1 else 0
+
+law lc_mem_l1_50_ok() = lc_mem_l1_lines_ok(50) == 1
+law lc_mem_l1_51_blocked() = lc_mem_l1_lines_ok(51) == 0
+
+## Piecewise linear decay (strictly QF_LIA constant divisors).
+fn lc_mem_decay_weight(base_w: int, age_days: int) -> int
+  requires base_w >= 0 and base_w <= 1000
+  requires age_days >= 0 and age_days <= 36500
+  ensures result >= 0 and result <= base_w
+=
+  if age_days <= 7 then base_w
+  else if age_days <= 30 then (base_w * 3) / 4
+  else if age_days <= 90 then base_w / 2
+  else base_w / 4
+
+law lc_mem_decay_fresh_preserves(w: int) =
+  if w >= 0 and w <= 1000 then lc_mem_decay_weight(w, 0) == w else 1 == 1
+
+law lc_mem_decay_never_grows(w: int, d: int) =
+  if w >= 0 and w <= 1000 and d >= 0 and d <= 36500 then
+    lc_mem_decay_weight(w, d) <= w
+  else 1 == 1
+
+## Graphiti temporal validity check.
+fn lc_mem_is_active(now_unix: int, valid_until: int, superseded_by: str) -> int =
+    if count(superseded_by) > 0 then
+        0
+    else if valid_until > 0 and now_unix >= valid_until then
+        0
+    else
+        1
+
+priv fn lc_mem_is_ws(c: int) -> int = if c == 32 or c == 9 or c == 10 or c == 13 then 1 else 0
+
+priv fn lc_mem_dedup_go(s: str, i: int, prev_ws: int, acc: str) -> str =
+    if i >= count(s) then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if lc_mem_is_ws(c) == 1 then
+            (if prev_ws == 1 or count(acc) == 0 then lc_mem_dedup_go(s, i + 1, 1, acc) else lc_mem_dedup_go(s, i + 1, 1, acc + " "))
+        else
+            let lc = if c >= 65 and c <= 90 then c + 32 else c in
+            lc_mem_dedup_go(s, i + 1, 0, acc + chr(lc))
+
+fn lc_mem_dedup_key(s: str) -> str =
+    let raw = lc_mem_dedup_go(s, 0, 1, "") in
+    let n = count(raw) in
+    if n > 0 and ord_at(raw, n - 1) == 32 then
+        slice(raw, 0, n - 1)
+    else
+        raw
+
+## --- Tests ---
+
+fn test_lc_mem_tiers_decay_and_validity() = lc_mem_tier_name(TierL0) == "L0" and lc_mem_tier_name(TierL1) == "L1" and lc_mem_tier_name(TierL2) == "L2" and lc_mem_l1_lines_ok(50) == 1 and lc_mem_l1_lines_ok(51) == 0 and lc_mem_decay_weight(100, 3) == 100 and lc_mem_decay_weight(100, 15) == 75 and lc_mem_decay_weight(100, 60) == 50 and lc_mem_decay_weight(100, 120) == 25 and lc_mem_is_active(1000, 0, "") == 1 and lc_mem_is_active(1000, 2000, "") == 1 and lc_mem_is_active(2000, 2000, "") == 0 and lc_mem_is_active(1000, 0, "mem-new") == 0
+
+fn test_lc_mem_dedup_key() = lc_mem_dedup_key("  Hello   LUME\t\nClaw  ") == "hello lume claw" and lc_mem_dedup_key("hello lume claw") == lc_mem_dedup_key("HELLO   LUME CLAW")

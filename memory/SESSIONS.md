@@ -34,3 +34,9 @@
    - Caught & fixed `[W0006]` brace-escaping bug in `core_registry.src` test helper by switching to `json_write(jv_obj(...))`; logged rule #14 in `memory/LUME_1_2_0_KNOWLEDGE.md`.
    - Verified with `lume verify --jobs=2`: **`10 passed (8 from cache), 0 failed`**, `lume run verification/phase4_mcp_gate.src` exit `0`, `lume audit unsafe` (`9/9` zero unsafe lines in project code), `CRLF_COUNT=0`.
    - **Status:** Phase 4 Core complete and uncommitted (ready to commit and proceed to `runtime/router/` + `intelligence/`).
+9. **Phase 4 Core Committed (`6098295`) & Router + Intelligence Core Verified (12 Modules + Gate):**
+   - Ricardo Bueno approved (`"sim"`).
+   - Committed Phase 4 Core on `main` (`6098295`, `15 files changed, 906 insertions(+), 15 deletions(-)`).
+   - Built `runtime/router/{classifier,pricing_catalog,budget_guard,router,arena}.src`, `intelligence/memory/{tiers_and_decay,dreaming,obsidian_sync,mgraph}.src`, `intelligence/knowledge/{chunker,retriever,benchmark}.src`, and `verification/phase5_router_intel_gate.src`.
+   - Verified with `lume verify --jobs=2`: **`13 passed, 0 failed`** (`32s`), `lume run verification/phase5_router_intel_gate.src` exit `0`, `lume audit unsafe`: **`12/12` zero unsafe lines**, `CRLF_COUNT=0`.
+   - **Status:** Cumulative `49/49` `.src` files verified; Router + Intelligence uncommitted pending approval.

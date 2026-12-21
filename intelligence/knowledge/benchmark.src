@@ -1,0 +1,31 @@
+## intelligence/knowledge/benchmark.src -- RAG retrieval benchmark scoring.
+use std/json
+
+fn lc_kb_pct(hits: int, total: int) -> int
+  requires hits >= 0 and total >= 0 and hits <= total and total <= 1000000
+  ensures result >= 0 and result <= 100
+= if total == 0 then 0 else (hits * 100) / total
+
+law lc_kb_pct_zero_total() = lc_kb_pct(0, 0) == 0
+law lc_kb_pct_full_recall() = lc_kb_pct(5, 5) == 100
+
+fn lc_kb_winner(fts_pct: int, vec_pct: int, hyb_pct: int) -> str =
+    if hyb_pct >= fts_pct and hyb_pct >= vec_pct then
+        "hybrid"
+    else if vec_pct >= fts_pct then
+        "vector"
+    else
+        "fts"
+
+fn lc_kb_report_json(suite: str, fts_pct: int, vec_pct: int, hyb_pct: int) -> str =
+  json_write(jv_obj([
+    jv_field("suite", jv_str(suite)),
+    jv_field("fts_pct", jv_int(fts_pct)),
+    jv_field("vector_pct", jv_int(vec_pct)),
+    jv_field("hybrid_pct", jv_int(hyb_pct)),
+    jv_field("winner_strategy", jv_str(lc_kb_winner(fts_pct, vec_pct, hyb_pct)))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_kb_scoring_and_report() = lc_kb_pct(0, 0) == 0 and lc_kb_pct(3, 4) == 75 and lc_kb_pct(5, 5) == 100 and lc_kb_winner(60, 75, 90) == "hybrid" and lc_kb_winner(60, 85, 80) == "vector" and lc_kb_winner(90, 70, 80) == "fts" and json_valid(lc_kb_report_json("smoke", 70, 80, 92))

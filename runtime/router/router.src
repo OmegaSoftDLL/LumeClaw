@@ -1,0 +1,85 @@
+## runtime/router/router.src -- 5-strategy Auto-Router & transient failover.
+use runtime/router/classifier
+use runtime/router/budget_guard
+use std/json
+
+type RoutingStrategy =
+  StratSmartBalanced
+  | StratCostFirst
+  | StratQualityFirst
+  | StratSpeedLocalFirst
+  | StratManual
+
+fn lc_rtr_strategy_name(s: RoutingStrategy) -> str = match s
+    StratSmartBalanced   => "smart-balanced"
+    StratCostFirst       => "cost-first"
+    StratQualityFirst    => "quality-first"
+    StratSpeedLocalFirst => "speed-local-first"
+    StratManual          => "manual"
+
+## Transient failover allowed ONLY before any content chunk is emitted.
+fn lc_rtr_can_failover(emitted_chunks: int, http_status: int, attempt: int, max_attempts: int) -> int
+  requires emitted_chunks >= 0 and emitted_chunks <= 1000000
+  requires http_status >= 0 and http_status <= 599
+  requires attempt >= 0 and max_attempts >= 1 and max_attempts <= 10
+  ensures result == 0 or (emitted_chunks == 0 and attempt < max_attempts)
+=
+  if emitted_chunks > 0 then 0
+  else if attempt >= max_attempts then 0
+  else if http_status == 0 or http_status == 429 or http_status >= 500 then 1
+  else 0
+
+law lc_rtr_no_failover_after_content(st: int, a: int, m: int) =
+  if st >= 0 and st <= 599 and a >= 0 and m >= 1 and m <= 10 then
+    lc_rtr_can_failover(1, st, a, m) == 0
+  else 1 == 1
+
+law lc_rtr_client_400_no_failover() =
+  lc_rtr_can_failover(0, 400, 0, 3) == 0
+
+priv fn lc_rtr_pick_balanced(task: TaskKind) = match task
+    TaskReasoning   => {provider: "claude", model: "claude-opus"}
+    TaskReview      => {provider: "claude", model: "claude-sonnet"}
+    TaskCoding      => {provider: "codex", model: "gpt-5"}
+    TaskLongContext => {provider: "claude", model: "claude-sonnet"}
+    TaskVision      => {provider: "claude", model: "claude-sonnet"}
+    TaskToolHeavy   => {provider: "codex", model: "gpt-5"}
+    TaskFastQa      => {provider: "lume-sdk", model: "deepseek-chat"}
+
+fn lc_rtr_select(strategy: RoutingStrategy, task: TaskKind, override_provider: str, override_model: str, bud: BudgetDecision) =
+  match bud
+    BudBlock => {ok: 0, provider: "", model: "", reason: "budget-cap-exceeded", downgraded: 0}
+    BudDowngradeFree => {ok: 1, provider: "lume-sdk", model: "ollama-local", reason: "budget-downgrade-free", downgraded: 1}
+    BudAllow =>
+      if count(override_provider) > 0 and count(override_model) > 0 then
+        {ok: 1, provider: override_provider, model: override_model, reason: "manual-override", downgraded: 0}
+      else
+        match strategy
+          StratManual => {ok: 0, provider: "", model: "", reason: "manual-strategy-missing-target", downgraded: 0}
+          StratSpeedLocalFirst => {ok: 1, provider: "lume-sdk", model: "ollama-local", reason: "speed-local-first", downgraded: 0}
+          StratCostFirst => {ok: 1, provider: "lume-sdk", model: "deepseek-chat", reason: "cost-first", downgraded: 0}
+          StratQualityFirst => {ok: 1, provider: "claude", model: "claude-opus", reason: "quality-first", downgraded: 0}
+          StratSmartBalanced =>
+            let p = lc_rtr_pick_balanced(task) in
+            {ok: 1, provider: p.provider, model: p.model, reason: "smart-balanced:" + lc_cls_name(task), downgraded: 0}
+    BudWarn =>
+      if count(override_provider) > 0 and count(override_model) > 0 then
+        {ok: 1, provider: override_provider, model: override_model, reason: "manual-override:budget-warn", downgraded: 0}
+      else
+        let p = lc_rtr_pick_balanced(task) in
+        {ok: 1, provider: p.provider, model: p.model, reason: "budget-warn:" + lc_cls_name(task), downgraded: 0}
+
+## --- Tests ---
+
+fn test_lc_rtr_strategies_and_budget() =
+    let r_bal = lc_rtr_select(StratSmartBalanced, TaskCoding, "", "", BudAllow) in
+    let r_cost = lc_rtr_select(StratCostFirst, TaskCoding, "", "", BudAllow) in
+    let r_qual = lc_rtr_select(StratQualityFirst, TaskFastQa, "", "", BudAllow) in
+    let r_loc = lc_rtr_select(StratSpeedLocalFirst, TaskReasoning, "", "", BudAllow) in
+    let r_ovr = lc_rtr_select(StratCostFirst, TaskCoding, "claude", "claude-opus", BudAllow) in
+    let r_man_err = lc_rtr_select(StratManual, TaskCoding, "", "", BudAllow) in
+    let r_down = lc_rtr_select(StratQualityFirst, TaskReasoning, "", "", BudDowngradeFree) in
+    let r_blk = lc_rtr_select(StratQualityFirst, TaskReasoning, "claude", "claude-opus", BudBlock) in
+    r_bal.ok == 1 and r_bal.provider == "codex" and r_cost.model == "deepseek-chat" and r_qual.model == "claude-opus" and r_loc.model == "ollama-local" and r_ovr.reason == "manual-override" and r_ovr.model == "claude-opus" and r_man_err.ok == 0 and r_down.ok == 1 and r_down.downgraded == 1 and r_down.model == "ollama-local" and r_blk.ok == 0
+
+fn test_lc_rtr_failover_rules() = lc_rtr_can_failover(0, 429, 0, 3) == 1 and lc_rtr_can_failover(0, 503, 1, 3) == 1 and lc_rtr_can_failover(0, 0, 0, 2) == 1 and lc_rtr_can_failover(1, 503, 0, 3) == 0 and lc_rtr_can_failover(0, 400, 0, 3) == 0 and lc_rtr_can_failover(0, 503, 3, 3) == 0
