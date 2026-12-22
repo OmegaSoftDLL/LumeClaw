@@ -1,0 +1,169 @@
+## intelligence/code-intel/repo_scanner_engine.src -- Recursive pure-Lume
+## repository directory scanner classifying source files into architectural
+## layers with deterministic integer coupling/modularity metrics.
+use std/json
+use intelligence/code-intel/archmap_langs
+use intelligence/code-intel/repo_graph
+
+fn lc_rscan_depth_safe(d: int) -> int
+  requires d >= 0 and d <= 64
+  ensures result >= 1 and result <= 8
+= if d < 1 then 1 else if d > 8 then 8 else d
+
+fn lc_rscan_max_files_safe(n: int) -> int
+  requires n >= 0 and n <= 10000
+  ensures result >= 1 and result <= 500
+= if n < 1 then 1 else if n > 500 then 500 else n
+
+law lc_rscan_depth_floor() = lc_rscan_depth_safe(0) == 1
+law lc_rscan_depth_cap() = lc_rscan_depth_safe(20) == 8
+law lc_rscan_files_floor() = lc_rscan_max_files_safe(0) == 1
+law lc_rscan_files_cap() = lc_rscan_max_files_safe(999) == 500
+
+priv fn lc_rscan_count_lines(s: str, i: int, n: int, acc: int) -> int =
+    if i >= n then
+        (if n > 0 then acc + 1 else 0)
+    else
+        lc_rscan_count_lines(s, i + 1, n, if ord_at(s, i) == 10 then acc + 1 else acc)
+
+priv fn lc_rscan_count_pat(s: str, pat: str, pos: int, acc: int) -> int =
+    let idx = str_find(s, pat, pos) in
+    if idx < 0 then
+        acc
+    else
+        lc_rscan_count_pat(s, pat, idx + count(pat), acc + 1)
+
+priv fn lc_rscan_skip_name(name: str) -> int =
+    if count(name) == 0 or name == "." or name == ".." or name == ".git" or name == "build" or name == "node_modules" or name == "target" or name == "cache" then
+        1
+    else
+        0
+
+priv fn lc_rscan_is_source_file(name: str) -> int =
+    let n = count(name) in
+    if n >= 4 and slice(name, n - 4, n) == ".src" then
+        1
+    else if n >= 3 and (slice(name, n - 3, n) == ".ts" or slice(name, n - 3, n) == ".rs" or slice(name, n - 3, n) == ".py" or slice(name, n - 3, n) == ".go") then
+        1
+    else if n >= 4 and slice(name, n - 4, n) == ".tsx" then
+        1
+    else
+        0
+
+priv fn lc_rscan_split_lines(s: str, i: int, n: int, start: int, acc) =
+    if i >= n then
+        let seg = if i > start then slice(s, start, i) else "" in
+        if count(seg) > 0 then
+            Cons(seg, acc)
+        else
+            acc
+    else
+        let c = ord_at(s, i) in
+        if c == 10 or c == 13 then
+            let seg = if i > start then slice(s, start, i) else "" in
+            lc_rscan_split_lines(s, i + 1, n, i + 1, if count(seg) > 0 then Cons(seg, acc) else acc)
+        else
+            lc_rscan_split_lines(s, i + 1, n, start, acc)
+
+priv fn lc_rscan_add_layer_seen(seen: str, layer: str) =
+    let tag = "|" + layer + "|" in
+    if str_find(seen, tag, 0) >= 0 then
+        {seen: seen, added: 0}
+    else
+        {seen: seen + tag, added: 1}
+
+priv fn lc_rscan_bump_layer(st, layer: str) =
+  if layer == "core" then {st with c_core: st.c_core + 1}
+  else if layer == "runtime" then {st with c_runtime: st.c_runtime + 1}
+  else if layer == "protocols" then {st with c_protocols: st.c_protocols + 1}
+  else if layer == "intelligence" then {st with c_intel: st.c_intel + 1}
+  else if layer == "orchestration" then {st with c_orch: st.c_orch + 1}
+  else if layer == "desktop" then {st with c_desktop: st.c_desktop + 1}
+  else if layer == "mcp-servers" then {st with c_mcp: st.c_mcp + 1}
+  else if layer == "distribution" then {st with c_dist: st.c_dist + 1}
+  else if layer == "verification" then {st with c_verif: st.c_verif + 1}
+  else {st with c_other: st.c_other + 1}
+
+priv fn lc_rscan_empty_acc() = {files: 0, lines: 0, imports: 0, fns: 0, layers: 0, seen: "", c_core: 0, c_runtime: 0, c_protocols: 0, c_intel: 0, c_orch: 0, c_desktop: 0, c_mcp: 0, c_dist: 0, c_verif: 0, c_other: 0}
+
+priv fn lc_rscan_scan_file(path: str, acc) =
+  let src = fs_read_file(path) in
+  let n = count(src) in
+  let lines = lc_rscan_count_lines(src, 0, n, 0) in
+  let uses = lc_rscan_count_pat(src, "\nuse ", 0, if n >= 4 and slice(src, 0, 4) == "use " then 1 else 0) in
+  let fns = lc_rscan_count_pat(src, "\nfn ", 0, if n >= 3 and slice(src, 0, 3) == "fn " then 1 else 0) in
+  let layer = lc_rg_layer_of(path) in
+  let ls = lc_rscan_add_layer_seen(acc.seen, layer) in
+  let b = lc_rscan_bump_layer(acc, layer) in
+  {
+    b with
+    files: b.files + 1,
+    lines: b.lines + lines,
+    imports: b.imports + uses,
+    fns: b.fns + fns,
+    layers: b.layers + ls.added,
+    seen: ls.seen
+  }
+
+priv fn lc_rscan_walk_entries(dir: str, entries, depth: int, max_files: int, acc) = if acc.files >= max_files then acc else match entries
+    Nil              => acc
+    Cons(name, rest) => if lc_rscan_skip_name(name) == 1 then
+            lc_rscan_walk_entries(dir, rest, depth, max_files, acc)
+        else
+            let full = dir + "/" + name in
+            if lc_rscan_is_source_file(name) == 1 then
+                lc_rscan_walk_entries(dir, rest, depth, max_files, lc_rscan_scan_file(full, acc))
+            else if depth > 1 then
+                let sub = fs_read_dir(full) in
+                let next_acc = if count(sub) > 0 then lc_rscan_walk_entries(full, lc_rscan_split_lines(sub, 0, count(sub), 0, Nil), depth - 1, max_files, acc) else acc in
+                lc_rscan_walk_entries(dir, rest, depth, max_files, next_acc)
+            else
+                lc_rscan_walk_entries(dir, rest, depth, max_files, acc)
+
+fn lc_rscan_dir(root_dir: str, max_depth: int, max_files: int) =
+    let safe_d = lc_rscan_depth_safe(if max_depth < 0 then 0 else if max_depth > 64 then 64 else max_depth) in
+    let safe_m = lc_rscan_max_files_safe(if max_files < 0 then 0 else if max_files > 10000 then 10000 else max_files) in
+    if count(root_dir) == 0 or fs_path_exists(root_dir) != 1 then
+        {ok: 0, root: root_dir, err: "directory not found", acc: lc_rscan_empty_acc()}
+    else
+        let raw = fs_read_dir(root_dir) in
+        let entries = lc_rscan_split_lines(raw, 0, count(raw), 0, Nil) in
+        let acc = lc_rscan_walk_entries(root_dir, entries, safe_d, safe_m, lc_rscan_empty_acc()) in
+        {ok: 1, root: root_dir, err: "", acc: acc}
+
+fn lc_rscan_dir_json(root_dir: str, max_depth: int, max_files: int) -> str =
+  let r = lc_rscan_dir(root_dir, max_depth, max_files) in
+  let a = r.acc in
+  let avg_imp_x100 = if a.files > 0 then (a.imports * 100) / a.files else 0 in
+  let comm = jv_obj([
+    jv_field("core", jv_int(a.c_core)),
+    jv_field("runtime", jv_int(a.c_runtime)),
+    jv_field("protocols", jv_int(a.c_protocols)),
+    jv_field("intelligence", jv_int(a.c_intel)),
+    jv_field("orchestration", jv_int(a.c_orch)),
+    jv_field("desktop", jv_int(a.c_desktop)),
+    jv_field("mcp-servers", jv_int(a.c_mcp)),
+    jv_field("distribution", jv_int(a.c_dist)),
+    jv_field("verification", jv_int(a.c_verif)),
+    jv_field("other", jv_int(a.c_other))
+  ]) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(r.ok == 1)),
+    jv_field("root", jv_str(r.root)),
+    jv_field("files_scanned", jv_int(a.files)),
+    jv_field("total_lines", jv_int(a.lines)),
+    jv_field("total_imports", jv_int(a.imports)),
+    jv_field("total_fns", jv_int(a.fns)),
+    jv_field("distinct_layers", jv_int(a.layers)),
+    jv_field("avg_imports_x100", jv_int(avg_imp_x100)),
+    jv_field("communities", comm),
+    jv_field("err", jv_str(r.err))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_rscan_distribution_dir() =
+    let miss = lc_rscan_dir("does_not_exist_dir_xyz", 2, 10) in
+    let j = lc_rscan_dir_json("distribution", 4, 50) in
+    let p = json_parse(j) in
+    miss.ok == 0 and p.ok and json_bool(json_get(p.value, "ok")) and json_int(json_get(p.value, "files_scanned")) >= 5 and json_int(json_get(p.value, "total_fns")) > 0 and json_int(json_get(p.value, "distinct_layers")) >= 1

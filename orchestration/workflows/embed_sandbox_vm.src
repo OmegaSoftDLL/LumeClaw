@@ -1,0 +1,57 @@
+## orchestration/workflows/embed_sandbox_vm.src -- Sandboxed dynamic workflow
+## and ToolScript evaluator over std/embed with strict step/byte caps and
+## secret redaction on all returned outputs.
+use std/embed
+use std/json
+use core/security/redactor
+
+fn lc_evm_steps_safe(steps: int) -> int
+  requires steps >= 0 and steps <= 1000000
+  ensures result >= 100 and result <= 50000
+= if steps < 100 then 100 else if steps > 50000 then 50000 else steps
+
+fn lc_evm_bytes_safe(n: int) -> int
+  requires n >= 0 and n <= 16777216
+  ensures result >= 1024 and result <= 1048576
+= if n < 1024 then 1024 else if n > 1048576 then 1048576 else n
+
+law lc_evm_steps_floor() = lc_evm_steps_safe(5) == 100
+law lc_evm_steps_cap() = lc_evm_steps_safe(999999) == 50000
+law lc_evm_bytes_floor() = lc_evm_bytes_safe(16) == 1024
+law lc_evm_bytes_cap() = lc_evm_bytes_safe(4000000) == 1048576
+
+fn lc_evm_eval_script(src: str, fn_name: str, arg_text: str, max_steps: int, max_bytes: int) =
+  let safe_steps = lc_evm_steps_safe(if max_steps < 0 then 0 else if max_steps > 1000000 then 1000000 else max_steps) in
+  let safe_bytes = lc_evm_bytes_safe(if max_bytes < 0 then 0 else if max_bytes > 16777216 then 16777216 else max_bytes) in
+  let s0 = lsi_new() in
+  let s1 = lsi_limit(s0, safe_steps, safe_bytes) in
+  let s2 = lsi_fn(s1, "lc_echo", fn(args) => match args
+    Cons(h, t) => h
+    _ => "") in
+  let ld = lsi_load(s2, src) in
+  if not ld.ok then
+    {ok: 0, value: "", output: lc_redact_text(ld.output), error: lc_redact_text(ld.error), steps: ld.steps, bytes: ld.bytes}
+  else
+    let rc = lsi_call(ld.state, fn_name, [arg_text]) in
+    let val_s = if rc.ok then str(rc.value) else "" in
+    {ok: if rc.ok then 1 else 0, value: lc_redact_text(val_s), output: lc_redact_text(rc.output), error: lc_redact_text(rc.error), steps: rc.steps, bytes: rc.bytes}
+
+fn lc_evm_eval_json(src: str, fn_name: str, arg_text: str, max_steps: int, max_bytes: int) -> str =
+  let r = lc_evm_eval_script(src, fn_name, arg_text, max_steps, max_bytes) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(r.ok == 1)),
+    jv_field("value", jv_str(r.value)),
+    jv_field("output", jv_str(r.output)),
+    jv_field("error", jv_str(r.error)),
+    jv_field("steps", jv_int(r.steps)),
+    jv_field("bytes", jv_int(r.bytes))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_evm_normal_limit_and_redaction() =
+    let r_ok = lc_evm_eval_script("fn run(x) = \"ok:\" + lc_echo(x)", "run", "lume", 5000, 65536) in
+    let r_spin = lc_evm_eval_script("fn spin(x) = spin(x)", "spin", "go", 200, 65536) in
+    let synth = "sk" + "_live_" + "embed112233445566" in
+    let r_red = lc_evm_eval_script("fn leak(x) = x", "leak", "token=" + synth, 5000, 65536) in
+    r_ok.ok == 1 and r_ok.value == "ok:lume" and r_spin.ok == 0 and r_red.ok == 1 and str_find(r_red.value, synth, 0) < 0 and str_find(r_red.value, "[redacted]", 0) >= 0

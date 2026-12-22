@@ -5,6 +5,7 @@ use std/text
 use intelligence/code-intel/archmap_langs
 use intelligence/code-intel/repo_graph
 use intelligence/code-intel/archmap_engine
+use intelligence/code-intel/repo_scanner_engine
 
 fn lc_amcli_loc_nonneg(lines: int) -> int
   requires lines >= 0 and lines <= 1000000
@@ -63,14 +64,28 @@ fn lc_amcli_self_test_json() -> str =
     let sample = "use std/json\nfn hello() -> int = 1\nfn world() -> int = 2\n" in
     lc_amcli_scan_text_json("core/sample.src", sample)
 
+fn lc_amcli_help_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-archmap")),
+    jv_field("commands", jv_arr([
+      jv_str("--version"),
+      jv_str("--help"),
+      jv_str("--self-test"),
+      jv_str("--scan-file <path>"),
+      jv_str("--scan-dir <dir>")
+    ]))
+  ]))
+
 fn lc_amcli_dispatch() -> str =
   let argc = os_arg_count() in
   if argc <= 1 then lc_amcli_version_json()
   else
     let cmd = os_arg_at(1) in
     if cmd == "--version" then lc_amcli_version_json()
+    else if cmd == "--help" then lc_amcli_help_json()
     else if cmd == "--self-test" then lc_amcli_self_test_json()
     else if cmd == "--scan-file" and argc >= 3 then lc_amcli_scan_file_json(os_arg_at(2))
+    else if cmd == "--scan-dir" and argc >= 3 then lc_rscan_dir_json(os_arg_at(2), 6, 300)
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -78,6 +93,7 @@ fn lc_amcli_dispatch() -> str =
 fn test_lc_amcli_scanner() =
     let st = lc_amcli_self_test_json() in
     let p = json_parse(st) in
-    p.ok and json_str(json_get(p.value, "layer")) == "core" and json_int(json_get(p.value, "imports")) == 1 and json_int(json_get(p.value, "fns")) == 2 and json_valid(lc_amcli_version_json())
+    let sd = json_parse(lc_rscan_dir_json("distribution", 4, 50)) in
+    p.ok and json_str(json_get(p.value, "layer")) == "core" and json_int(json_get(p.value, "imports")) == 1 and json_int(json_get(p.value, "fns")) == 2 and json_valid(lc_amcli_version_json()) and json_valid(lc_amcli_help_json()) and sd.ok and json_bool(json_get(sd.value, "ok"))
 
 print lc_amcli_dispatch()
