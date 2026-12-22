@@ -1,0 +1,385 @@
+## desktop/gui/views_auth_shell.src -- Real Argon2id AuthPage (NO bypass!),
+## OmegaClaw v7.1.0 Sidebar (pinned pages, WorkspaceSwitcher popover, open Lanes
+## w/ streaming indicators, recent SQLite sessions, pending badges), and full
+## searchable Command Palette (Ctrl+K).
+use std/uikit
+use std/uiparts
+use std/uitext
+use desktop/gui/desk_theme_and_db
+
+## --- Real AuthPage (Setup / Login / Lock -- zero bypass!) ---
+
+fn lc_view_auth_gate(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let is_setup = st.auth_has_pw == 0 in
+  ui_row([
+    ui_width(ui_pct(100)),
+    ui_height(ui_pct(100)),
+    ui_bg(tk_bg()),
+    ui_fg(tk_text()),
+    ui_align("center"),
+    ui_justify("center")
+  ], [
+    ui_card([ui_width(440), ui_pad(24), ui_gap(12), ui_bg(tk_surface()), ui_border(tk_accent(), 1), ui_radius(14), ui_shadow(18)], [
+      ui_row([ui_gap(10), ui_align("center")], [
+        ui_row([ui_width(34), ui_height(34), ui_bg(tk_accent()), ui_radius(8), ui_align("center"), ui_justify("center")], [
+          ui_icon([ui_width(20), ui_height(20), ui_fg(tk_on_accent())], lc_desk_brand_icon())
+        ]),
+        ui_col([ui_gap(1)], [
+          ui_label([ui_bold(), ui_size(20), ui_fg(tk_focus())], "LUMECLAW"),
+          ui_label([ui_size(11), ui_fg(tk_muted())], if is_setup then "Configuração inicial soberana (Argon2id)" else "Sessão protegida (Argon2id RFC 9106)")
+        ])
+      ]),
+      ui_rule(),
+      if is_setup then
+        ui_col([ui_gap(8)], [
+          ui_text("Defina a senha mestra local (mínimo 8 caracteres). Armazenada como hash Argon2id em SQLite v178."),
+          ui_field_box("Senha mestra", ui_input([ui_id("auth-pw"), ui_self("stretch"), ui_submit(act("auth-setup"))], "Mínimo 8 caracteres...", st.auth_pw_draft, fn(s) => inp("auth-pw", s))),
+          ui_field_box("Confirmar senha", ui_input([ui_id("auth-pw2"), ui_self("stretch"), ui_submit(act("auth-setup"))], "Repita a senha...", st.auth_pw2_draft, fn(s) => inp("auth-pw2", s))),
+          if count(st.auth_err) > 0 then ui_badge("danger", st.auth_err) else ui_none(),
+          ui_button_main([ui_self("stretch"), ui_click(act("auth-setup"))], "Criar Senha & Entrar")
+        ])
+      else
+        ui_col([ui_gap(8)], [
+          ui_text("Digite sua senha mestra para desbloquear o LUMECLAW."),
+          ui_field_box("Senha", ui_input([ui_id("auth-pw"), ui_self("stretch"), ui_submit(act("auth-login"))], "Sua senha mestra...", st.auth_pw_draft, fn(s) => inp("auth-pw", s))),
+          if count(st.auth_err) > 0 then ui_badge("danger", st.auth_err) else ui_none(),
+          ui_button_main([ui_self("stretch"), ui_click(act("auth-login"))], "Entrar")
+        ]),
+      ui_rule(),
+      ui_quiet("100% Pure Lume | Zero Electron | Lockout exponencial ativo")
+    ])
+  ])
+
+## --- Sidebar Helpers ---
+
+priv fn lc_sh_nav_item(st, id: str, label: str, icon_name: str, badge_txt: str, nav) =
+  let active = st.view == id in
+  let collapsed = st.sidebar_collapsed == 1 in
+  ui_row([
+    ui_role("button"),
+    ui_name(label),
+    ui_click(nav(id)),
+    ui_focusable(),
+    ui_pad2(if collapsed then 0 else 10, 3),
+    ui_radius(8),
+    ui_gap(8),
+    ui_align("center"),
+    ui_justify(if collapsed then "center" else "start"),
+    ui_bg(if active then tk_raised() else tk_surface()),
+    ui_fg(if active then tk_focus() else tk_muted()),
+    ui_hover([ui_bg(tk_raised()), ui_fg(tk_text())])
+  ], if collapsed then [
+    ui_icon([ui_width(15), ui_height(15)], ui_ic(icon_name))
+  ] else [
+    ui_icon([ui_width(14), ui_height(14), ui_shrink(0)], ui_ic(icon_name)),
+    ui_label([ui_size(12), ui_bold(), ui_nowrap(), ui_grow(1)], label),
+    if count(badge_txt) > 0 then ui_badge("warn", badge_txt) else ui_none()
+  ])
+
+priv fn lc_sh_grp_hdr(collapsed: int, label: str, is_open: int, act_id: str, act) =
+  if collapsed == 1 then ui_rule()
+  else
+    ui_row([
+      ui_role("button"),
+      ui_click(act(act_id)),
+      ui_pad4(8, 6, 6, 2),
+      ui_justify("between"),
+      ui_align("center"),
+      ui_hover([ui_fg(tk_text())])
+    ], [
+      ui_label([ui_size(10), ui_bold(), ui_fg(tk_muted())], label),
+      ui_icon([ui_width(11), ui_height(11), ui_fg(tk_muted())], ui_ic(if is_open == 1 then "down" else "right"))
+    ])
+
+priv fn lc_sh_ws_rows(rows, active_dir: str, act) = match rows
+  Nil => Nil
+  Cons(r, rest) => match r
+    Cons(id, Cons(nm, Cons(rp, more))) =>
+      let on = rp == active_dir in
+      Cons(
+        ui_row([ui_gap(6), ui_align("center"), ui_pad2(6, 3), ui_radius(6), ui_bg(if on then tk_raised() else tk_sunken())], [
+          ui_row([ui_role("button"), ui_click(act("ws-pick:" + rp)), ui_grow(1), ui_align("center"), ui_gap(4)], [
+            ui_icon([ui_width(12), ui_height(12), ui_fg(if on then tk_focus() else tk_muted())], ui_ic("folder")),
+            ui_label([ui_size(11), ui_nowrap(), ui_fg(if on then tk_focus() else tk_text())], nm)
+          ]),
+          ui_button_quiet([ui_click(act("ws-del:" + id))], "x")
+        ]),
+        lc_sh_ws_rows(rest, active_dir, act)
+      )
+    _ => lc_sh_ws_rows(rest, active_dir, act)
+
+priv fn lc_sh_session_rows(rows, cur_sid: str, act) = match rows
+  Nil => Nil
+  Cons(r, rest) => match r
+    Cons(sid, Cons(title, more)) =>
+      let on = sid == cur_sid in
+      Cons(
+        ui_row([
+          ui_role("button"),
+          ui_click(act("sess-open:" + sid)),
+          ui_pad2(8, 3),
+          ui_radius(6),
+          ui_bg(if on then tk_raised() else tk_surface()),
+          ui_align("center"),
+          ui_gap(4)
+        ], [
+          ui_label([ui_size(11), ui_nowrap(), ui_grow(1), ui_fg(if on then tk_focus() else tk_muted())], if count(title) > 18 then slice(title, 0, 18) + "..." else title)
+        ]),
+        lc_sh_session_rows(rest, cur_sid, act)
+      )
+    _ => lc_sh_session_rows(rest, cur_sid, act)
+
+fn lc_view_sidebar_full(st, cb) =
+  let nav = cb.nav in
+  let act = cb.act in
+  let inp = cb.inp in
+  let col = st.sidebar_collapsed == 1 in
+  let pend_txt = if st.task_pending + st.schedule_count > 0 then str(st.task_pending) else "" in
+  let cur_sid = "desktop-lane-" + str(st.active_lane) in
+  ui_col([
+    ui_width(if col then 60 else 238),
+    ui_shrink(0),
+    ui_bg(tk_surface()),
+    ui_border(tk_border(), 1),
+    ui_pad(6),
+    ui_gap(2),
+    ui_scrolls("y")
+  ], [
+    ui_row([ui_gap(8), ui_align("center"), ui_pad2(4, 4)], if col then [
+      ui_icon_button([ui_click(act("toggle-sidebar"))], ui_ic("menu"), "Expandir")
+    ] else [
+      ui_row([ui_width(24), ui_height(24), ui_bg(tk_accent()), ui_radius(6), ui_align("center"), ui_justify("center")], [
+        ui_icon([ui_width(15), ui_height(15), ui_fg(tk_on_accent())], lc_desk_brand_icon())
+      ]),
+      ui_label([ui_bold(), ui_size(15), ui_fg(tk_focus())], "LUMECLAW"),
+      ui_spacer(),
+      ui_icon_button([ui_click(act("toggle-sidebar"))], ui_ic("left"), "Recolher")
+    ]),
+    if col then
+      ui_icon_button([ui_bg(tk_accent()), ui_fg(tk_on_accent()), ui_click(nav("chat"))], ui_ic("plus"), "Novo Chat")
+    else
+      ui_col([ui_gap(4)], [
+        ui_row([
+          ui_role("button"),
+          ui_name("Novo Chat"),
+          ui_click(act("new-chat")),
+          ui_focusable(),
+          ui_pad2(10, 7),
+          ui_radius(8),
+          ui_gap(8),
+          ui_align("center"),
+          ui_bg(tk_accent()),
+          ui_fg(tk_on_accent())
+        ], [
+          ui_icon([ui_width(14), ui_height(14)], ui_ic("plus")),
+          ui_label([ui_size(12), ui_bold()], "Novo Chat")
+        ]),
+        ui_row([
+          ui_role("button"),
+          ui_name("Buscar Ctrl+K"),
+          ui_click(act("palette")),
+          ui_focusable(),
+          ui_pad2(10, 5),
+          ui_radius(8),
+          ui_gap(6),
+          ui_align("center"),
+          ui_bg(tk_sunken()),
+          ui_border(tk_border(), 1),
+          ui_fg(tk_muted())
+        ], [
+          ui_icon([ui_width(13), ui_height(13)], ui_ic("search")),
+          ui_label([ui_size(11)], "Buscar..."),
+          ui_spacer(),
+          ui_label([ui_size(10), ui_mono()], "Ctrl+K")
+        ]),
+        ui_row([
+          ui_role("button"),
+          ui_name("Workspace Switcher"),
+          ui_click(act("ws-popover-toggle")),
+          ui_pad2(8, 4),
+          ui_radius(6),
+          ui_gap(6),
+          ui_align("center"),
+          ui_bg(tk_sunken()),
+          ui_border(tk_border(), 1)
+        ], [
+          ui_icon([ui_width(12), ui_height(12), ui_fg(tk_ok())], ui_ic("folder")),
+          ui_label([ui_size(11), ui_nowrap(), ui_grow(1), ui_fg(tk_text())], if count(st.ws_active_name) > 0 then st.ws_active_name else "Workspace Global"),
+          ui_icon([ui_width(10), ui_height(10), ui_fg(tk_muted())], ui_ic("down"))
+        ]),
+        if st.ws_popover_open == 1 then
+          ui_col([ui_gap(4), ui_pad(6), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_radius(8)], [
+            ui_row([ui_gap(4)], [
+              ui_input([ui_id("ws-add-in"), ui_grow(1), ui_submit(act("ws-add"))], "Caminho pasta...", st.ws_add_draft, fn(s) => inp("ws-add", s)),
+              ui_button_main([ui_click(act("ws-add"))], "+")
+            ]),
+            ui_col([ui_gap(2)], lc_sh_ws_rows(st.ws_rows, st.repo_scan_dir, act))
+          ])
+        else ui_none()
+      ]),
+    lc_sh_grp_hdr(st.sidebar_collapsed, "OPERAÇÃO (7)", st.grp_ops_open, "grp-ops", act),
+    if st.grp_ops_open == 1 or col then ui_col([ui_gap(1)], [
+      lc_sh_nav_item(st, "hoje", "Hoje", "star", "", nav),
+      lc_sh_nav_item(st, "chat", "Chat", "send", if st.chat_job.active == 1 then "..." else "", nav),
+      lc_sh_nav_item(st, "meetings", "Reuniões", "play", "", nav),
+      lc_sh_nav_item(st, "pipeline", "Pipeline", "branch", "", nav),
+      lc_sh_nav_item(st, "dynamic-workflow", "Workflows", "settings", "", nav),
+      lc_sh_nav_item(st, "kanban", "Kanban", "pin", "", nav),
+      lc_sh_nav_item(st, "tasks", "Tasks", "check", pend_txt, nav)
+    ]) else ui_none(),
+    lc_sh_grp_hdr(st.sidebar_collapsed, "INTELIGÊNCIA (12)", st.grp_intel_open, "grp-intel", act),
+    if st.grp_intel_open == 1 or col then ui_col([ui_gap(1)], [
+      lc_sh_nav_item(st, "arena", "Arena 2x-4x", "star", "", nav),
+      lc_sh_nav_item(st, "war-room", "War-Room Canvas", "branch", "", nav),
+      lc_sh_nav_item(st, "cognitive-os", "Cognitive OS v7", "settings", "", nav),
+      lc_sh_nav_item(st, "a2a", "Federação A2A", "upload", "", nav),
+      lc_sh_nav_item(st, "agents", "SubAgentes", "user", "", nav),
+      lc_sh_nav_item(st, "skills", "Skills", "file", "", nav),
+      lc_sh_nav_item(st, "knowledge", "Conhecimento", "search", "", nav),
+      lc_sh_nav_item(st, "memory", "Cérebro", "star", "", nav),
+      lc_sh_nav_item(st, "graph", "Memory Graph", "branch", "", nav),
+      lc_sh_nav_item(st, "repositories", "Repositórios", "folder", "", nav),
+      lc_sh_nav_item(st, "flight-recorder", "Flight Recorder", "refresh", "", nav),
+      lc_sh_nav_item(st, "eval-lab", "Eval Lab", "check", "", nav)
+    ]) else ui_none(),
+    lc_sh_grp_hdr(st.sidebar_collapsed, "FERRAMENTAS (5)", st.grp_tools_open, "grp-tools", act),
+    if st.grp_tools_open == 1 or col then ui_col([ui_gap(1)], [
+      lc_sh_nav_item(st, "mcp", "MCP Servers", "terminal", "", nav),
+      lc_sh_nav_item(st, "browser", "Browser & Apps", "search", "", nav),
+      lc_sh_nav_item(st, "design", "LumeDesign", "edit", "", nav),
+      lc_sh_nav_item(st, "usage", "Codeburn", "star", "", nav),
+      lc_sh_nav_item(st, "scheduler", "Agendador", "refresh", pend_txt, nav)
+    ]) else ui_none(),
+    lc_sh_grp_hdr(st.sidebar_collapsed, "SISTEMA (5)", st.grp_sys_open, "grp-sys", act),
+    if st.grp_sys_open == 1 or col then ui_col([ui_gap(1)], [
+      lc_sh_nav_item(st, "vault", "Vault", "lock", "", nav),
+      lc_sh_nav_item(st, "permissions", "Permissões", "warn", "", nav),
+      lc_sh_nav_item(st, "logs", "Logs", "refresh", "", nav),
+      lc_sh_nav_item(st, "settings", "Configurações", "settings", "", nav),
+      lc_sh_nav_item(st, "help", "Ajuda (F1)", "info", "", nav)
+    ]) else ui_none(),
+    if st.view == "chat" and not col then
+      ui_col([ui_gap(2), ui_pad4(0, 6, 0, 2)], [
+        ui_rule(),
+        ui_label([ui_size(10), ui_bold(), ui_fg(tk_muted())], "LANES PARALELAS"),
+        ui_row([ui_gap(4)], [
+          lc_ui_tab_btn(str(st.active_lane), "1", "L1", act("lane-1")),
+          lc_ui_tab_btn(str(st.active_lane), "2", "L2", act("lane-2")),
+          lc_ui_tab_btn(str(st.active_lane), "3", "L3", act("lane-3")),
+          lc_ui_tab_btn(str(st.active_lane), "4", "L4", act("lane-4"))
+        ]),
+        ui_label([ui_size(10), ui_bold(), ui_fg(tk_muted())], "SESSÕES RECENTES"),
+        ui_col([ui_gap(1)], lc_sh_session_rows(st.session_rows, cur_sid, act))
+      ])
+    else ui_none(),
+    ui_spacer(),
+    ui_rule(),
+    if col then ui_none() else ui_row([ui_gap(4), ui_align("center"), ui_wrap()], [
+      ui_badge(if st.db_ok == 1 then "ok" else "danger", if st.db_ok == 1 then "v178" else "DB!"),
+      ui_badge(if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "PANIC" else "ARMED"),
+      ui_button_quiet([ui_click(act("toggle-lock"))], "Lock"),
+      ui_quiet("v1.0.0")
+    ])
+  ])
+
+## --- Full Searchable Command Palette (Ctrl+K) ---
+
+priv fn lc_sh_pal_items() = [
+  {id: "hoje", lbl: "Hoje"},
+  {id: "chat", lbl: "Chat"},
+  {id: "meetings", lbl: "Reuniões"},
+  {id: "pipeline", lbl: "Pipeline"},
+  {id: "dynamic-workflow", lbl: "Workflows"},
+  {id: "kanban", lbl: "Kanban"},
+  {id: "tasks", lbl: "Tasks"},
+  {id: "arena", lbl: "Arena 2x-4x"},
+  {id: "war-room", lbl: "War-Room"},
+  {id: "cognitive-os", lbl: "Cognitive OS"},
+  {id: "a2a", lbl: "Federação A2A"},
+  {id: "agents", lbl: "SubAgentes (107)"},
+  {id: "skills", lbl: "Skills"},
+  {id: "knowledge", lbl: "Conhecimento"},
+  {id: "memory", lbl: "Cérebro"},
+  {id: "graph", lbl: "Memory Graph"},
+  {id: "repositories", lbl: "Repositórios"},
+  {id: "flight-recorder", lbl: "Flight Recorder"},
+  {id: "eval-lab", lbl: "Eval Lab"},
+  {id: "mcp", lbl: "MCP Servers"},
+  {id: "browser", lbl: "Browser & Apps"},
+  {id: "design", lbl: "LumeDesign"},
+  {id: "usage", lbl: "Codeburn"},
+  {id: "scheduler", lbl: "Agendador"},
+  {id: "vault", lbl: "Vault"},
+  {id: "permissions", lbl: "Permissões"},
+  {id: "logs", lbl: "Logs"},
+  {id: "settings", lbl: "Configurações"},
+  {id: "help", lbl: "Ajuda (F1)"}
+]
+
+priv fn lc_sh_pal_btns(items, q: str, nav) = match items
+  Nil => Nil
+  Cons(h, t) =>
+    if count(q) == 0 or str_find(h.id, q, 0) >= 0 or str_find(h.lbl, q, 0) >= 0 then
+      Cons(ui_button([ui_click(nav(h.id))], h.lbl), lc_sh_pal_btns(t, q, nav))
+    else
+      lc_sh_pal_btns(t, q, nav)
+
+priv fn lc_sh_pal_ws_btns(rows, q: str, act) = match rows
+  Nil => Nil
+  Cons(r, rest) => match r
+    Cons(id, Cons(nm, Cons(rp, more))) =>
+      if count(q) > 0 and (str_find(nm, q, 0) >= 0 or str_find(rp, q, 0) >= 0) then
+        Cons(ui_button_quiet([ui_click(act("ws-pick:" + rp))], "WS: " + nm), lc_sh_pal_ws_btns(rest, q, act))
+      else lc_sh_pal_ws_btns(rest, q, act)
+    _ => lc_sh_pal_ws_btns(rest, q, act)
+
+priv fn lc_sh_pal_sess_btns(rows, q: str, act) = match rows
+  Nil => Nil
+  Cons(r, rest) => match r
+    Cons(sid, Cons(title, more)) =>
+      if count(q) > 0 and (str_find(sid, q, 0) >= 0 or str_find(title, q, 0) >= 0) then
+        Cons(ui_button_quiet([ui_click(act("sess-open:" + sid))], "Chat: " + title), lc_sh_pal_sess_btns(rest, q, act))
+      else lc_sh_pal_sess_btns(rest, q, act)
+    _ => lc_sh_pal_sess_btns(rest, q, act)
+
+priv fn lc_sh_pal_skill_btns(q: str, act) =
+  let sks = ["frontend-design", "dreaming", "mcp-builder", "skill-creator", "webapp-testing", "pdf", "pptx", "xlsx", "reverse-engineer-anything", "context-cleanup"] in
+  lc_sh_pal_skill_go(sks, q, act)
+
+priv fn lc_sh_pal_skill_go(xs, q: str, act) = match xs
+  Nil => Nil
+  Cons(s, rest) =>
+    if count(q) > 0 and str_find(s, q, 0) >= 0 then
+      Cons(ui_button_quiet([ui_click(act("skill:" + s))], "Skill: " + s), lc_sh_pal_skill_go(rest, q, act))
+    else lc_sh_pal_skill_go(rest, q, act)
+
+fn lc_view_palette_full(st, cb) =
+  let nav = cb.nav in
+  let act = cb.act in
+  let inp = cb.inp in
+  if st.palette_open != 1 then ui_none()
+  else ui_layer("modal", [ui_close(act("palette"))], [
+    ui_card([ui_width(600), ui_gap(8), ui_shadow(16), ui_bg(tk_raised()), ui_border(tk_focus(), 1)], [
+      ui_heading(3, "Command Palette (Ctrl+K)"),
+      ui_input([ui_id("pal-in"), ui_self("stretch")], "Buscar rota, workspace, sessão ou skill...", st.palette_filter, fn(s) => inp("palette", s)),
+      ui_row([ui_gap(6), ui_wrap()], lc_sh_pal_btns(lc_sh_pal_items(), st.palette_filter, nav)),
+      if count(st.palette_filter) > 0 then
+        ui_col([ui_gap(4)], [
+          ui_row([ui_gap(6), ui_wrap()], lc_sh_pal_ws_btns(st.ws_rows, st.palette_filter, act)),
+          ui_row([ui_gap(6), ui_wrap()], lc_sh_pal_sess_btns(st.session_rows, st.palette_filter, act)),
+          ui_row([ui_gap(6), ui_wrap()], lc_sh_pal_skill_btns(st.palette_filter, act))
+        ])
+      else ui_none(),
+      ui_rule(),
+      ui_row([ui_gap(6), ui_wrap()], [
+        ui_button_main([ui_click(act("new-chat"))], "+ Novo Chat"),
+        ui_button([ui_click(act("quick-ask"))], "Quick-Ask"),
+        ui_button([ui_click(act("discover-clis-async"))], "Re-escanear CLIs"),
+        ui_button([ui_click(act("toggle-ks"))], "Kill Switch"),
+        ui_button([ui_click(act("toggle-lock"))], "Bloquear (Ctrl+L)"),
+        ui_button_quiet([ui_click(act("palette"))], "Fechar")
+      ])
+    ])
+  ])

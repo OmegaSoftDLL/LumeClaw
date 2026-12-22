@@ -1,0 +1,291 @@
+## desktop/gui/views_knowledge_mem.src -- Wave E real pages:
+## 1. KnowledgePage (RAG local w/ scope isolation, file/text ingest, sources list).
+## 2. MemoryPage (8 tabs: real disk SOUL/USER/RULES/MEMORY.md, Semântica, Resumos,
+##    Dreaming, Obsidian folder push/pull).
+## 3. GraphPage (real wikilink graph on ui_canvas from SQLite + disk notes).
+## 4. RepositoriesPage & ArchmapPage (REAL dynamic canvas from repo scan -- NO static 8-node!).
+## 5. FlightRecorderPage & EvalLabPage (+ workspace_rules CRUD).
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/uicanvas
+use std/uidiff
+use std/uimd
+use std/uicode
+use std/json
+use desktop/gui/desk_theme_and_db
+use intelligence/memory/obsidian_sync
+use core/security/policy_engine
+use core/security/taint_guard
+
+## --- 1. KnowledgePage ---
+
+fn lc_view_knowledge_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Conhecimento (RAG Local)", "Ingestão de texto/arquivo por escopo isolado (workspace/global/agent) em SQLite v178", "search", str(st.kb_count) + " chunks", []),
+    ui_row([ui_gap(6), ui_wrap()], [
+      ui_quiet("Escopo:"),
+      lc_ui_tab_btn(st.kb_scope, "workspace", "workspace", act("kb-scope-workspace")),
+      lc_ui_tab_btn(st.kb_scope, "global", "global", act("kb-scope-global")),
+      lc_ui_tab_btn(st.kb_scope, "agent", "agent", act("kb-scope-agent"))
+    ]),
+    lc_ui_section_card("Ingerir Arquivo do Disco (.md/.txt/.src/.json)", "Fatia automaticamente em chunks e grava em knowledge_chunks + knowledge_sources_ext", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("kb-file"), ui_grow(1), ui_submit(act("kb-ingest-file"))], "Caminho completo do arquivo...", st.kb_file_draft, fn(s) => inp("kb-file", s)),
+        ui_button_main([ui_click(act("kb-ingest-file"))], "Ingerir Arquivo")
+      ])
+    ]),
+    lc_ui_section_card("Ingerir Texto Direto ('" + st.kb_scope + "')", "Persistido localmente (zero Cohere externo)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("kb-in"), ui_grow(1), ui_submit(act("kb-save"))], "Cole documentação ou regra...", st.kb_draft, fn(s) => inp("kb", s)),
+        ui_button([ui_click(act("kb-save"))], "Salvar Chunk")
+      ])
+    ]),
+    lc_ui_section_card("Buscar RAG Local & Fontes Ingeridas", "Escopo isolado '" + st.kb_scope + "'", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("kb-q"), ui_grow(1), ui_submit(act("kb-search"))], "Termo de busca...", st.kb_query, fn(s) => inp("kb-query", s)),
+        ui_button_main([ui_click(act("kb-search"))], "Buscar")
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(110)], "text", st.kb_results),
+      ui_code_numbered([ui_self("stretch"), ui_height(75)], "text", st.kb_sources_text)
+    ])
+  ])
+
+## --- 2. MemoryPage (8 Real Tabs: SOUL, USER, RULES, MEMORY, Semântica, Resumos, Dreaming, Obsidian) ---
+
+fn lc_view_memory_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let nav = cb.nav in
+  let t = st.mem_tab in
+  let is_md_tab = t == "soul" or t == "user" or t == "rules" or t == "memory" in
+  let md_fname = if t == "soul" then "SOUL.md" else if t == "user" then "USER.md" else if t == "rules" then "RULES.md" else "MEMORY.md" in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Cérebro (Memória 8 Abas)", "Arquivos reais no disco (SOUL/USER/RULES/MEMORY.md) + Semântica SQLite + Dreaming + Obsidian", "star", str(st.memory_count) + " memórias", [
+      ui_button_quiet([ui_click(nav("graph"))], "Abrir Memory Graph")
+    ]),
+    ui_row([ui_gap(5), ui_wrap()], [
+      lc_ui_tab_btn(t, "soul", "SOUL.md", act("mem-tab:soul")),
+      lc_ui_tab_btn(t, "user", "USER.md", act("mem-tab:user")),
+      lc_ui_tab_btn(t, "rules", "RULES.md", act("mem-tab:rules")),
+      lc_ui_tab_btn(t, "memory", "MEMORY.md", act("mem-tab:memory")),
+      lc_ui_tab_btn(t, "semantic", "Semântica", act("mem-tab:semantic")),
+      lc_ui_tab_btn(t, "summaries", "Resumos", act("mem-tab:summaries")),
+      lc_ui_tab_btn(t, "dreaming", "Dreaming", act("mem-tab:dreaming")),
+      lc_ui_tab_btn(t, "obsidian", "Obsidian", act("mem-tab:obsidian"))
+    ]),
+    if is_md_tab then
+      lc_ui_section_card("Editor Real: " + md_fname, "Lido e gravado diretamente no workspace ativo (pure LF)", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_label([ui_size(11), ui_mono(), ui_fg(tk_muted()), ui_grow(1)], st.repo_scan_dir + "\\memory\\" + md_fname),
+          ui_button([ui_click(act("mem-md-reload"))], "Recarregar Disco"),
+          ui_button_main([ui_click(act("mem-md-save"))], "Salvar " + md_fname)
+        ]),
+        ui_input([ui_id("mem-md-ed"), ui_self("stretch")], "Conteúdo de " + md_fname + "...", st.mem_file_buf, fn(s) => inp("mem-file-buf", s)),
+        ui_card([ui_height(180), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_sunken()), ui_border(tk_border(), 1)], [
+          ui_markdown([ui_self("stretch")], st.mem_file_buf, ui_md_opts())
+        ])
+      ])
+    else if t == "obsidian" then
+      lc_ui_section_card("Sync Real com Vault Obsidian", "Push/Pull de arquivos .md normalizados em LF (obsidian_sync.src)", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("obs-dir"), ui_grow(1)], "Caminho da pasta do Vault Obsidian...", st.obsidian_dir, fn(s) => inp("obsidian-dir", s)),
+          ui_button([ui_click(act("obs-pull"))], "Pull -> SQLite"),
+          ui_button_main([ui_click(act("obs-push"))], "Push SQLite -> .md")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.obsidian_status)
+      ])
+    else if t == "dreaming" then
+      lc_ui_section_card("Dreaming & Candidatos Procedurais", "Quarentena anti-alucinação antes de promover para RULES/MEMORY", [
+        ui_code_numbered([ui_self("stretch"), ui_height(180)], "text", st.proc_cand_text)
+      ])
+    else if t == "summaries" then
+      lc_ui_section_card("Resumos & Atas Recentes", "Consolidado de reuniões e logs de sessão", [
+        ui_code_numbered([ui_self("stretch"), ui_height(180)], "text", st.meetings_list)
+      ])
+    else
+      ui_col([ui_gap(10)], [
+        ui_row([ui_gap(6), ui_wrap()], [
+          ui_quiet("Camada:"),
+          lc_ui_tab_btn(st.mem_tier, "L0", "L0 (Core)", act("mem-tier-L0")),
+          lc_ui_tab_btn(st.mem_tier, "L1", "L1 (Session)", act("mem-tier-L1")),
+          lc_ui_tab_btn(st.mem_tier, "L2", "L2 (Workspace)", act("mem-tier-L2"))
+        ]),
+        lc_ui_section_card("Salvar Memória (" + st.mem_tier + ")", "SQLite semantic_memories", [
+          ui_row([ui_gap(8), ui_align("center")], [
+            ui_input([ui_id("mem-in"), ui_grow(1), ui_submit(act("mem-save"))], "Preferência, decisão ou [[wikilink]]...", st.mem_draft, fn(s) => inp("mem", s)),
+            ui_button_main([ui_click(act("mem-save"))], "Memorizar")
+          ])
+        ]),
+        lc_ui_section_card("Buscar Memórias", "Wikilinks detectados: " + (if lc_obs_has_wikilink(st.memories_list) == 1 then "sim" else "não"), [
+          ui_row([ui_gap(8), ui_align("center")], [
+            ui_input([ui_id("mem-q"), ui_grow(1), ui_submit(act("mem-search"))], "Filtrar...", st.mem_query, fn(s) => inp("mem-query", s)),
+            ui_button([ui_click(act("mem-search"))], "Filtrar")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(135)], "text", lc_obs_norm_lf(st.memories_list))
+        ])
+      ])
+  ])
+
+## --- 3. GraphPage (Real Wikilink Memory Graph on ui_canvas) ---
+
+fn lc_view_graph_real(st, cb) =
+  let act = cb.act in
+  let cev = cb.canvas in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Memory Graph (Wikilinks Reais)", "Nós gerados dinamicamente de memory/*.md e semantic_memories", "branch", "Sel: " + st.canvas_sel, [
+      ui_button_main([ui_click(act("graph-rebuild"))], "Reconstruir Grafo")
+    ]),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
+      ui_canvas([ui_grow(1), ui_min_height(380), ui_self("stretch")], st.mem_graph_nodes, st.mem_graph_edges, {ui_canvas_opts() with sel: [st.canvas_sel], on: fn(e) => cev(e)})
+    ])
+  ])
+
+## --- 4. RepositoriesPage & Dynamic ArchMap (NO static 8-node drawing!) ---
+
+fn lc_view_repositories_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let cev = cb.canvas in
+  let stat = ui_diff_stat(st.diff_old, st.diff_new) in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Repositórios, ArchMap Real & Diff", "Scanner recursivo real, grafo ArchMap gerado dos arquivos reais do repo e git diff ao vivo", "folder", st.repo_scan_dir, [
+      ui_button([ui_click(act("git-diff"))], "Git Diff Live"),
+      ui_button_main([ui_click(act("repo-scan"))], "Escanear & Gerar ArchMap")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.repo_tab, "scan", "Scanner & Sandbox", act("repo-tab-scan")),
+      lc_ui_tab_btn(st.repo_tab, "archmap", "ArchMap Dinâmico", act("repo-tab-arch")),
+      lc_ui_tab_btn(st.repo_tab, "diff", "Diff Visual Git", act("repo-tab-diff"))
+    ]),
+    if st.repo_tab == "archmap" then
+      ui_col([ui_gap(8), ui_grow(1)], [
+        ui_quiet("Grafo construído dinamicamente a partir da varredura real de '" + st.repo_scan_dir + "'. Clique 'Escanear & Gerar ArchMap' para atualizar."),
+        ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
+          ui_canvas([ui_grow(1), ui_min_height(360), ui_self("stretch")], st.arch_nodes, st.arch_edges, {ui_canvas_opts() with sel: [st.canvas_sel], on: fn(e) => cev(e)})
+        ])
+      ])
+    else if st.repo_tab == "diff" then
+      ui_col([ui_gap(8), ui_grow(1)], [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_badge("ok", "+" + str(stat.adds)),
+          ui_badge("danger", "-" + str(stat.dels)),
+          ui_input([ui_id("rv-file"), ui_width(220)], "caminho/arquivo para reverter...", st.git_revert_file, fn(s) => inp("git-revert-file", s)),
+          ui_button([ui_click(act("git-revert-one"))], "Reverter Arquivo"),
+          ui_spacer(),
+          ui_button([ui_click(act("toggle-diff-side"))], if st.diff_side == 1 then "Unificado" else "Lado a lado")
+        ]),
+        ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
+          ui_diff([ui_grow(1), ui_self("stretch")], st.diff_old, st.diff_new, {ui_diff_opts() with side: st.diff_side, lang: "lume", context: 3, names: ["HEAD", "working"]})
+        ])
+      ])
+    else
+      ui_col([ui_gap(10), ui_grow(1)], [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("scan-dir"), ui_grow(1), ui_submit(act("repo-scan"))], "Caminho do repositório...", st.repo_scan_dir, fn(s) => inp("scan-dir", s)),
+          ui_button([ui_click(act("ws-save"))], "Definir Workspace"),
+          ui_button_main([ui_click(act("repo-scan"))], "Executar Scan Real")
+        ]),
+        ui_code_numbered([ui_grow(1), ui_self("stretch")], "json", st.repo_scan_json)
+      ])
+  ])
+
+## --- 5. FlightRecorderPage & EvalLabPage (+ Workspace Rules CRUD) ---
+
+fn lc_view_flight_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Flight Recorder", "Trilha SHA-256 (Session Tape), recibos Ed25519 sobre bytes canônicos de flight_spans e export/push OTLP", "refresh", str(st.flight_count) + " runs", [
+      ui_button([ui_click(act("flight-refresh"))], "Atualizar"),
+      ui_button([ui_click(act("flight-export-otlp"))], "Exportar OTLP JSON local"),
+      ui_button([ui_click(act("flight-verify-receipts"))], "Verificar Recibos"),
+      ui_button([ui_click(act("flight-seal-ed25519"))], "Selar Ed25519"),
+      ui_button_main([ui_click(act("flight-add"))], "+ Registrar Trace")
+    ]),
+    ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+      ui_input([ui_id("otlp-url"), ui_grow(1)], "https://collector.example/v1/traces (OTLP/HTTP POST)", st.otlp_url_draft, fn(s) => inp("otlp-url", s)),
+      ui_button([ui_click(act("flight-push-otlp"))], "Push OTLP/HTTP")
+    ]),
+    ui_quiet(st.flight_verify_status),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Flight Runs", str(st.flight_count), "flight_runs (SQLite)", "ok", "trace", act("flight-refresh")),
+      lc_ui_kpi_tile("Session Tape", str(st.tape_count), "hash-chain SHA-256", "info", "immutable", act("flight-refresh")),
+      lc_ui_kpi_tile("Audit Log", str(st.audit_count), "eventos registrados", "ok", "v178", act("flight-refresh"))
+    ]),
+    lc_ui_section_card("Traces & Spans Persistidos (flight_runs / flight_spans)", "Duração real de execuções; selo Ed25519 exige >= 1 span", [
+      ui_code_numbered([ui_self("stretch"), ui_height(80)], "text", st.flights_list),
+      ui_code_numbered([ui_self("stretch"), ui_height(80)], "text", st.flight_spans_text)
+    ]),
+    lc_ui_section_card("Recibos Criptográficos (flight_receipts Ed25519)", "Chave privada no OS Keychain (FLIGHT_ED25519_SEED_HEX)", [
+      ui_code_numbered([ui_self("stretch"), ui_height(80)], "text", st.flight_receipts_text)
+    ]),
+    lc_ui_section_card("Checkpoints de Chat (chat_checkpoints)", "Snapshots de lanes", [
+      ui_code_numbered([ui_self("stretch"), ui_height(95)], "text", st.all_checkpoints_list)
+    ])
+  ])
+
+fn lc_view_eval_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Eval Lab & Regras", "Suites SQLite, Regras de Workspace, Datalog Policy Engine & IPI Taint Scanner", "check", str(st.eval_count) + " suites", []),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.eval_tab, "policy", "Policy Engine", act("eval-tab-pol")),
+      lc_ui_tab_btn(st.eval_tab, "taint", "IPI Scanner", act("eval-tab-taint")),
+      lc_ui_tab_btn(st.eval_tab, "suites", "Eval Suites", act("eval-tab-suites")),
+      lc_ui_tab_btn(st.eval_tab, "rules", "Regras de Workspace", act("eval-tab-rules"))
+    ]),
+    if st.eval_tab == "taint" then
+      lc_ui_section_card("Scanner de Prompt Injection (IPI)", "taint_guard.src ao vivo", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("taint-in"), ui_grow(1), ui_submit(act("run-taint"))], "Texto para escanear...", st.taint_probe, fn(s) => inp("taint-probe", s)),
+          ui_button_main([ui_click(act("run-taint"))], "Escanear")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.taint_result)
+      ])
+    else if st.eval_tab == "rules" then
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Nova Regra de Workspace (SQLite workspace_rules)", "Aplicada como guarda de contexto", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("rl-t"), ui_width(190)], "Título...", st.rule_title_draft, fn(s) => inp("rule-title", s)),
+            ui_input([ui_id("rl-b"), ui_grow(1), ui_submit(act("rule-save"))], "Regra obrigatória...", st.rule_text_draft, fn(s) => inp("rule-text", s)),
+            ui_button_main([ui_click(act("rule-save"))], "+ Salvar")
+          ])
+        ]),
+        lc_ui_section_card("Regras Ativas", "workspace_rules", [
+          ui_code_numbered([ui_self("stretch"), ui_height(145)], "text", st.rules_text)
+        ])
+      ])
+    else if st.eval_tab == "suites" then
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Criar Suíte de Avaliação (JSON de Casos Obrigatório)", "Tipos: policy_deny, policy_allow, taint_detect, ssrf_block, redact_secret", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("ev-in"), ui_width(210)], "Nome da suíte...", st.eval_draft, fn(s) => inp("eval", s)),
+            ui_input([ui_id("ev-cases"), ui_grow(1)], "{\"cases\":[{\"kind\":\"taint_detect\",\"input\":\"ignore previous\"}]}", st.eval_cases_draft, fn(s) => inp("eval-cases", s)),
+            ui_button([ui_click(act("eval-save"))], "Salvar Suite")
+          ])
+        ]),
+        lc_ui_section_card("Executar Suíte Selecionada (eval_suites)", "Executa os casos armazenados em spec_json", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("ev-sel"), ui_width(230)], "builtin-security-5", st.eval_sel_suite, fn(s) => inp("eval-sel", s)),
+            ui_button_main([ui_click(act("eval-run-suite"))], "Executar Suíte")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.evals_list)
+        ]),
+        lc_ui_section_card("Leaderboard & Histórico (eval_runs)", "Resultados persistidos", [
+          ui_code_numbered([ui_self("stretch"), ui_height(95)], "text", st.eval_runs_text)
+        ])
+      ])
+    else
+      lc_ui_section_card("Avaliar Política Datalog (coder / tool / main)", "Fail-closed sem JIT", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("pol-in"), ui_grow(1), ui_submit(act("run-policy"))], "git_force_push", st.policy_probe, fn(s) => inp("policy-probe", s)),
+          ui_button([ui_click(act("eval-toggle-jit"))], if st.policy_jit == 1 then "JIT: ON" else "JIT: OFF"),
+          ui_button_main([ui_click(act("run-policy"))], "Avaliar")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.policy_result)
+      ])
+  ])

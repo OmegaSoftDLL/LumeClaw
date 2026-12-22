@@ -1,5 +1,6 @@
 ## orchestration/workflows/lumeclaw_daemon.src -- Native cron/heartbeat runner
-## with fail-closed SQLite v178 Kill Switch coordination and std/observe metrics.
+## with fail-closed SQLite v178 Kill Switch coordination, due-cron evaluation,
+## prompt execution via ai_live_exec, and std/observe metrics.
 use std/json
 use std/cron
 use std/sqlite
@@ -7,11 +8,15 @@ use core/db/schema_v178
 use core/db/repos
 use core/db/state_repo
 use core/security/kill_switch
+use core/security/redactor
 use intelligence/memory/heartbeat_and_import
 use intelligence/cognitive-os/event_triggers
 use intelligence/cognitive-os/night_shift_live_context
 use core/telemetry/otel_genai
 use core/telemetry/observe_bridge
+use orchestration/workflows/recipes
+use runtime/providers/ai_live_exec
+use desktop/gui/async_jobs
 
 fn lc_dmn_tick_allowed(kill_engaged: int, paused: int) -> int
   requires kill_engaged == 0 or kill_engaged == 1
@@ -38,7 +43,54 @@ fn lc_dmn_cron_check_json(expr: str) -> str =
     jv_field("err", jv_str(c.err))
   ]))
 
-fn lc_dmn_tick_db(db) -> str =
+priv fn lc_dmn_ensure_meta(db) -> int =
+  (sqlite_exec(db, "CREATE TABLE IF NOT EXISTS scheduled_task_meta (task_id TEXT PRIMARY KEY, prompt TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'ollama', model TEXT NOT NULL DEFAULT 'qwen2.5:7b', last_output TEXT NOT NULL DEFAULT '', last_status TEXT NOT NULL DEFAULT 'pending', updated_at TEXT NOT NULL);")).ok
+
+priv fn lc_dmn_save_meta_status(db, tid: str, prompt: str, prov: str, mdl: str, out_s: str, st_s: str) -> int =
+  (sqlite_query(db, "INSERT OR REPLACE INTO scheduled_task_meta (task_id, prompt, provider, model, last_output, last_status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [tid, prompt, prov, mdl, out_s, st_s])).ok
+
+priv fn lc_dmn_eval_due_task(db, tid: str, name: str, cron_expr: str, prompt: str, prov: str, mdl: str, now_u: int, dry_run: int) =
+  let cv = lc_rec_next_cron_run(cron_expr, "UTC", now_u - 60) in
+  if cv.ok != 1 then
+    let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, cv.err, "invalid-cron") in
+    {due: 0, ran: 0, invalid: 1, skipped: 0, failed: 0}
+  else if cv.next_unix > now_u then
+    {due: 0, ran: 0, invalid: 0, skipped: 0, failed: 0}
+  else if count(prompt) == 0 then
+    let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, "sem prompt configurado", "no-prompt-skipped") in
+    let au = lc_repo_audit_append(db, "daemon", "cron-skipped", "lumeclaw-daemon", tid + ":no-prompt") in
+    {due: 1, ran: 0, invalid: 0, skipped: 1, failed: 0}
+  else if dry_run == 1 then
+    let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, "due-dry-run", "due-dry-run") in
+    {due: 1, ran: 0, invalid: 0, skipped: 1, failed: 0}
+  else
+    let pf = lc_ajob_write_tmp_prompt("dmn-" + tid, prompt) in
+    if count(pf) == 0 then
+      let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, "falha ao gravar arquivo privado de prompt", "failed") in
+      {due: 1, ran: 0, invalid: 0, skipped: 0, failed: 1}
+    else
+      let raw_j = lc_aie_chat_exec(prov, mdl, "", "", pf) in
+      let sh = lc_ajob_shred_remove(pf) in
+      let p = json_parse(raw_j) in
+      let ok = p.ok and json_bool(json_get(p.value, "ok")) in
+      let txt = lc_redact_text(if p.ok then json_str(json_get(p.value, "text")) else raw_j) in
+      let er = lc_redact_text(if p.ok then json_str(json_get(p.value, "err")) else "invalid json") in
+      let out_s = slice(if ok then txt else er, 0, 500) in
+      let st_s = if ok then "executed" else "failed" in
+      let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, out_s, st_s) in
+      let u = sqlite_query(db, "UPDATE scheduled_tasks SET last_run_at = datetime('now'), updated_at = datetime('now') WHERE id = ?1;", [tid]) in
+      let au = lc_repo_audit_append(db, "daemon", "cron-run", "lumeclaw-daemon", tid + ":" + st_s) in
+      {due: 1, ran: if ok then 1 else 0, invalid: 0, skipped: 0, failed: if ok then 0 else 1}
+
+priv fn lc_dmn_run_tasks_go(db, rows, now_u: int, dry_run: int, checked: int, due_n: int, ran_n: int, inv_n: int, skip_n: int, fail_n: int) = match rows
+  Nil => {checked: checked, due: due_n, ran: ran_n, invalid: inv_n, skipped: skip_n, failed: fail_n}
+  Cons(r, rest) => match r
+    Cons(tid, Cons(nm, Cons(cex, Cons(pr, Cons(pv, Cons(md, m)))))) =>
+      let res = lc_dmn_eval_due_task(db, tid, nm, cex, pr, pv, md, now_u, dry_run) in
+      lc_dmn_run_tasks_go(db, rest, now_u, dry_run, checked + 1, due_n + res.due, ran_n + res.ran, inv_n + res.invalid, skip_n + res.skipped, fail_n + res.failed)
+    _ => lc_dmn_run_tasks_go(db, rest, now_u, dry_run, checked, due_n, ran_n, inv_n, skip_n, fail_n)
+
+fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
   let ks = lc_srepo_kill_switch_get(db) in
   if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
     json_write(jv_obj([
@@ -49,16 +101,27 @@ fn lc_dmn_tick_db(db) -> str =
       jv_field("reason", jv_str(ks.reason))
     ]))
   else
+    let em = lc_dmn_ensure_meta(db) in
     let au = lc_repo_audit_append(db, "daemon", "heartbeat-tick", "lumeclaw-daemon", "ok") in
     let acnt = lc_repo_audit_count(db) in
+    let q = sqlite_query(db, "SELECT s.id, s.name, s.cron_expr, COALESCE(m.prompt,''), COALESCE(m.provider,'ollama'), COALESCE(m.model,'qwen2.5:7b') FROM scheduled_tasks s LEFT JOIN scheduled_task_meta m ON m.task_id = s.id WHERE s.enabled = 1;", Nil) in
+    let stats = if q.ok == 1 then lc_dmn_run_tasks_go(db, q.rows, now_u, dry_run, 0, 0, 0, 0, 0, 0) else {checked: 0, due: 0, ran: 0, invalid: 0, skipped: 0, failed: 0} in
     let prom = lc_obs_record_genai_metrics("lumeclaw-daemon", OpBuildVerify, "local", "heartbeat", 0, 0, 0, 100) in
     json_write(jv_obj([
-      jv_field("ok", jv_bool(au == 1)),
+      jv_field("ok", jv_bool(em == 1 and au == 1 and q.ok == 1)),
       jv_field("executed", jv_bool(true)),
       jv_field("kill_switch_engaged", jv_bool(false)),
+      jv_field("enabled_scheduled_tasks", jv_int(stats.checked)),
+      jv_field("due_tasks", jv_int(stats.due)),
+      jv_field("ran_tasks", jv_int(stats.ran)),
+      jv_field("invalid_cron_tasks", jv_int(stats.invalid)),
+      jv_field("skipped_tasks", jv_int(stats.skipped)),
+      jv_field("failed_tasks", jv_int(stats.failed)),
       jv_field("audit_count", jv_int(acnt)),
       jv_field("metrics_bytes", jv_int(count(prom)))
     ]))
+
+fn lc_dmn_tick_db(db) -> str = lc_dmn_tick_db_at(db, os_unix_time(), 0)
 
 fn lc_dmn_tick_path_json(db_path: str) -> str =
   let o = lc_db_open(db_path) in
@@ -161,5 +224,39 @@ fn test_lc_dmn_cron_and_kill_switch() =
   lp.ok and json_int(json_get(lp.value, "ticks_executed")) == 2 and
   json_valid(lc_dmn_help_json()) and
   lc_hb_notify_user(0, 0) == 0
+
+fn test_lc_dmn_due_cron_evaluation() =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then false
+  else
+    let s1 = lc_db_apply_schema(o.db) in
+    let s2 = lc_dmn_ensure_meta(o.db) in
+    let t_bad = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-bad', 'Bad', '99 99 * * *', 1, datetime('now'));", Nil) in
+    let t_not = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-future', 'Future', '0 0 1 1 *', 1, datetime('now'));", Nil) in
+    let t_due = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-due', 'DueNoPrompt', '* * * * *', 1, datetime('now'));", Nil) in
+    let out = lc_dmn_tick_db_at(o.db, 1735000020, 1) in
+    let p = json_parse(out) in
+    let q_st = sqlite_query(o.db, "SELECT last_status FROM scheduled_task_meta WHERE task_id = 't-bad' LIMIT 1;", Nil) in
+    let q_du = sqlite_query(o.db, "SELECT last_status FROM scheduled_task_meta WHERE task_id = 't-due' LIMIT 1;", Nil) in
+    let q_lr = sqlite_query(o.db, "SELECT COALESCE(last_run_at,'NULL') FROM scheduled_tasks WHERE id = 't-bad' LIMIT 1;", Nil) in
+    let st_bad = if q_st.ok == 1 then match q_st.rows
+      Cons(Cons(c, _), _) => c
+      _ => ""
+    else "" in
+    let st_due = if q_du.ok == 1 then match q_du.rows
+      Cons(Cons(c, _), _) => c
+      _ => ""
+    else "" in
+    let lr_bad = if q_lr.ok == 1 then match q_lr.rows
+      Cons(Cons(c, _), _) => c
+      _ => ""
+    else "" in
+    let cl = sqlite_close(o.db) in
+    s1.ok == 1 and s2 == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and cl == 1 and
+    p.ok and json_int(json_get(p.value, "enabled_scheduled_tasks")) == 3 and
+    json_int(json_get(p.value, "invalid_cron_tasks")) == 1 and
+    json_int(json_get(p.value, "due_tasks")) == 1 and
+    json_int(json_get(p.value, "skipped_tasks")) == 1 and
+    st_bad == "invalid-cron" and st_due == "no-prompt-skipped" and lr_bad == "NULL"
 
 print lc_dmn_dispatch()

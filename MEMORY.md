@@ -1,9 +1,10 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_FORENSIC_AUDIT_REAL_PARITY_BASELINE_2026_12_22`
+> **Phase Marker:** `LUMECLAW_WAVES_A_TO_F_AUDIT_REMEDIATED_2026_12_22`
 > **Master Tracking Document:** [MASTER_TRACKING.md](MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
+> **Audit Remediation Report:** [docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -22,7 +23,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, **`2026.51.26`**, `C:\Lume\DELIVERY.txt = 2d58656a`, `lume self verify` PASS: `386` files, `manifest_verified: true`, `zero_c_required: true`).
    - Note: `2026.51.26` upgraded from `36922f4e`, fixing items `410`, `418`, `419`, `420`, `421`, `422` (partial), `424`, `437`, `438`–`441`. Minor observations noted: `[L0002]` `\u` escape misattributed to `json.src:5:54`, `lume run file.src -- <args>` does not forward args to `os_arg_at(1)`, and `lume verify` notes `not proven in imported modules: ui_min, ui_max, ui_abs`.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Reality (2026-12-22 Forensic Audit):** Backend pure-Lume building blocks (`167/167` `.src`, `10` PE64 `.exe`, `18` skills, `LUMECLAW-Setup-1.0.0.exe` `4,079,318` B) are verified, **HOWEVER** the interactive Desktop GUI (`lumeclaw-desktop.exe`) is **NOT yet real OmegaClaw `v7.1.0` parity**: it suffers from synchronous main-thread freezes (`DISCOVER_CLIS_MS=3995`, 32+ SQLite open/DDL/close cycles per boot/click, blocking HTTP/PTY/scan calls in `uikit_run`) and contains `15` `MOCK`, `11` `PARTIAL`, and `6` `MISSING` pages/tabs (`0` full `REAL`). Full item-by-item, page-by-page spec of all **32 OmegaClaw `v7.1.0` pages + 73 preload IPC namespaces / 740 methods** and the **6-Wave Anti-Mock Plan (Waves A–F)** are recorded in [docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md).
+4. **Current Reality (2026-12-22 Audit-Remediated Build):** Waves A–F and ALL defects from `docs/11` + the second independent audit are now implemented, tested (`14/14` `lume check --full`, `6/6` focused `lume test` `test_lc_*` OK, `lumeclaw-desktop.exe --p0-self-test` `{"ok":true}`, `--headless-check` `pages:29, agents_seeded:107, boot_ms:643`), rebuilt across **all 10 PE64 executables** (`lumeclaw-archmap.exe` certified `badge: "verified"`), and packaged into **`release/LUMECLAW-Setup-1.0.0.exe` (`4,354,602` B, SHA-256 `bc686fb248917be027d85716cf3463ae7f3ba33714fb563f89dae5885678e049`)** with silent install/uninstall E2E PASS (`10` `.exe`, `18` `SKILL.md`, `command_count: 36`, `--agy-status` `remaining_pct: 77`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`). Remaining honest gaps: `codex`/`kimi-cli`/`grok-cli` stream raw PTY output without token usage; `agy` `--conversation` auto-persistence across restarts is not yet wired in the UI; only `lumeclaw-archmap.exe` has `--cert`; older gate scripts print static historical counters.
 5. **Session Isolation Split (2026-12-21):** This terminal/session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** runs in a separate terminal with its own isolated `.git` repo (`main`, `0` remotes) and self-contained `memory/`. Never mix tasks, commits, or memory entries between the two projects.
 
 ---

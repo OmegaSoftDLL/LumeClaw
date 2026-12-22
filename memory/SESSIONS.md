@@ -1,5 +1,17 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-22
+
+1. **Audit Remediation (`docs/11` P0.1–P0.12 + 2nd-Audit 9 Defects) & Setup `1.0.0` Rebuild:**
+   - Removed duplicate dead views (`views_intel.src`, `views_tools_sys.src`) and modularized Waves A–F (`async_jobs`, `desk_db_persist`, `desk_db_ext`, `desk_graph_builder`, `desk_state_init`, `desk_tick_and_helpers`, `seed_agents_data`, `views_*`, `ai_live_exec`).
+   - Upgraded `runtime/providers/ai_live_exec.src`: live `std/pty` streaming (`pty_read_max` + `emit`/`flush`) for `agy`, `codex`, `kimi-cli`, and `grok-cli`; `--conversation` builder; `pty_write` NDJSON prompt (no temp files for `agy`); early stop on `event=="result"`; `lc_aie_shred_remove`; `"mode":"binary-version-check"` on CLI tests; switched `agy` quota probe to `agy usage --json` (verified live on `agy 1.6.2`: `remaining_pct: 77`).
+   - Cleaned dead token-estimate helper (`desk_theme_and_db.src:489`), leftover `"ZERO ..."`/`"Zero mocks"` headers, and updated `"CLI 29 comandos"` -> `"CLI 36 comandos"`.
+   - Hardened `desktop/lumeclaw_desktop.src`: `toggle-lock` always locks; `lc_desk_perm_allow` runs `lc_pol_is_dangerous_cmd` + `lc_pol_evaluate` for ALL tools; deferred hardware/env/archmap probes to `boot-hydrate`; canonical `flight_spans` Ed25519 seal + `flight-verify-receipts` + `startTimeUnixNano`/`endTimeUnixNano` + OTLP/HTTP push; War-Room executes Kahn + RAG + taint gate + async `--ai-stream` worker (`running` until done); async `--git-revert`; added `--p0-self-test`.
+   - Upgraded `orchestration/workflows/lumeclaw_daemon.src` with due-cron evaluation (`lc_rec_next_cron_run` at `now_unix - 60`), `scheduled_task_meta` statuses (`invalid-cron`, `no-prompt-skipped`, `executed`, `failed`), private temp prompt + shred, and per-task `last_run_at` updates (`test_lc_dmn_due_cron_evaluation` OK).
+   - Verified: `14/14` `lume check --full`, `6/6` focused `lume test` (`test_lc_*` all OK; 5–6 unrelated stdlib failures noted), `10/10` PE64 binaries rebuilt (`BUILD_ALL_FAIL=0`), `lumeclaw-archmap.exe` certified (`badge: "verified"`, SHA-256 `68e928c3...`), `4/4` gates exit `0` (legacy static counters noted), `--p0-self-test` `{"ok":true}`, `--headless-check` `pages:29, agents_seeded:107, boot_ms:643, window_icon_large:true, window_icon_small:true`, 4 PNG screenshots visually inspected (`v7_hoje`, `v7_chat`, `v7_flight-recorder`, `v7_scheduler`).
+   - Packaged `release/LUMECLAW-Setup-1.0.0.exe` (**`4,354,602` B**, SHA-256 `bc686fb248917be027d85716cf3463ae7f3ba33714fb563f89dae5885678e049`) + pure-LF `build/SHA256SUMS`; silent install/uninstall E2E PASS (`10` `.exe`, `18` `SKILL.md`, `command_count: 36`, `--agy-status` `remaining_pct: 77`, `--vault-audit` `ok:true`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`).
+   - Honest gaps recorded: `codex`/`kimi-cli`/`grok-cli` raw PTY chunks carry no token usage; `conversation_id` auto-persistence not wired in UI; only `lumeclaw-archmap.exe` built with `--cert`; minor Scheduler `id (ex.: sc-101)` placeholder clipping.
+
 ## 2026-12-21
 
 1. **Initial Blueprint & Structure:** Inventoried OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`, read-only) and created 4 root docs, 9 technical specs in `docs/`, and 31 subsystem `README.md` blueprints (`44` `.md` files total, pure LF, `0` broken links).

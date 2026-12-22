@@ -1,0 +1,348 @@
+## desktop/gui/desk_db_persist.src -- Single persistent SQLite v178 handle layer
+## for LUMECLAW Desktop (avoids repeated open/DDL/close per click).
+## Adds real persistent tables for Tasks, Meetings, Arena, Recipes, War-Room,
+## Event Triggers, Workspace Rules, Vault custom metadata, Kanban Card details/
+## events/attachments, Procedural Candidates, Ambient Frames, and Custom MCPs.
+use std/sqlite
+use std/json
+use std/uiboard
+use std/lcrypto_tls
+use core/db/schema_v178
+use core/db/repos
+use core/db/state_repo
+
+fn lc_pdb_default_path() -> str =
+    let la = os_getenv("LOCALAPPDATA") in
+    if count(la) > 0 then
+        let dir = la + "\\LUMECLAW" in
+        let mk = if fs_path_exists(dir) == 1 then 1 else fs_mkdir(dir) in
+        if mk == 1 then
+            dir + "\\lumeclaw.db"
+        else
+            "lumeclaw.db"
+    else
+        "lumeclaw.db"
+
+fn lc_pdb_data_dir() -> str =
+    let la = os_getenv("LOCALAPPDATA") in
+    if count(la) > 0 then
+        let dir = la + "\\LUMECLAW" in
+        let mk = if fs_path_exists(dir) == 1 then 1 else fs_mkdir(dir) in
+        if mk == 1 then
+            dir
+        else
+            "."
+    else
+        "."
+
+priv fn lc_pdb_ext_ddl_1() -> str = "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Geral', priority TEXT NOT NULL DEFAULT 'normal', status TEXT NOT NULL DEFAULT 'pending', due_date TEXT NOT NULL DEFAULT '', done_comment TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, done_at TEXT);" + "CREATE TABLE IF NOT EXISTS meeting_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_id TEXT NOT NULL DEFAULT '', audio_path TEXT NOT NULL DEFAULT '', duration_sec INTEGER NOT NULL DEFAULT 0, language TEXT NOT NULL DEFAULT 'pt', transcript TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', decisions_json TEXT NOT NULL DEFAULT '[]', key_points_json TEXT NOT NULL DEFAULT '[]', action_items_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'draft', memory_file_path TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS arena_runs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, system_prompt TEXT NOT NULL DEFAULT '', participants_json TEXT NOT NULL DEFAULT '[]', outputs_json TEXT NOT NULL DEFAULT '[]', winner TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS workflow_recipes (id TEXT PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL DEFAULT 'yaml', raw_source TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS war_room_topologies (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', nodes_json TEXT NOT NULL, edges_json TEXT NOT NULL, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS event_triggers (id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger_type TEXT NOT NULL, target_pattern TEXT NOT NULL, action_type TEXT NOT NULL, action_text TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, cooldown_sec INTEGER NOT NULL DEFAULT 60, last_fired_at TEXT, created_at TEXT NOT NULL);"
+
+priv fn lc_pdb_ext_ddl_2() -> str = "CREATE TABLE IF NOT EXISTS workspace_rules (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, rule_text TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS vault_custom_keys (key_name TEXT PRIMARY KEY, label TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', service TEXT NOT NULL DEFAULT 'custom', created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS kanban_card_meta (card_id TEXT PRIMARY KEY, card_type TEXT NOT NULL DEFAULT 'Feature', priority TEXT NOT NULL DEFAULT 'Média', severity TEXT NOT NULL DEFAULT 'S3', due_date TEXT NOT NULL DEFAULT '', commit_ref TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', acceptance TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS kanban_card_events (id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS kanban_card_attachments (id TEXT PRIMARY KEY, card_id TEXT NOT NULL, file_name TEXT NOT NULL, file_path TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS procedural_candidates (id TEXT PRIMARY KEY, category TEXT NOT NULL, rule_text TEXT NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS ambient_frames (id TEXT PRIMARY KEY, app_name TEXT NOT NULL, window_title TEXT NOT NULL, text_excerpt TEXT NOT NULL, sha256_hash TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS mcp_custom_servers (id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL DEFAULT 'stdio', command TEXT NOT NULL, args_text TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', env_keys TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, description TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS knowledge_sources_ext (id TEXT PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'workspace', scope_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, file_path TEXT NOT NULL DEFAULT '', strategy TEXT NOT NULL DEFAULT 'recursive', chunk_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS pipeline_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, phase INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS a2a_task_history (id TEXT PRIMARY KEY, direction TEXT NOT NULL, peer_name TEXT NOT NULL, skill_id TEXT NOT NULL, status TEXT NOT NULL, prompt TEXT NOT NULL, response TEXT NOT NULL, created_at TEXT NOT NULL);" + "CREATE TABLE IF NOT EXISTS scheduled_task_meta (task_id TEXT PRIMARY KEY, prompt TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'ollama', model TEXT NOT NULL DEFAULT 'qwen2.5:7b', last_output TEXT NOT NULL DEFAULT '', last_status TEXT NOT NULL DEFAULT 'pending', updated_at TEXT NOT NULL);"
+
+fn lc_pdb_apply_ext_schema(db) -> int =
+    let r1 = sqlite_exec(db, lc_pdb_ext_ddl_1()) in
+    let r2 = sqlite_exec(db, lc_pdb_ext_ddl_2()) in
+    if r1.ok == 1 and r2.ok == 1 then
+        1
+    else
+        0
+
+## Opens SQLite ONCE and applies base v178 + extended schema ONCE.
+fn lc_pdb_open_ready(db_path: str) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        {ok: 0, db: o.db, err: o.err}
+    else
+        let s1 = lc_db_apply_schema(o.db) in
+        let s2 = lc_pdb_apply_ext_schema(o.db) in
+        let sb = lc_repo_kanban_board_create(o.db, "main", "ws-desktop", "LUMECLAW Main") in
+        let ss = lc_repo_session_create(o.db, "desktop-lane-1", "Lane 1", "ws-desktop", "ollama") in
+        if s1.ok == 1 and s2 == 1 and sb == 1 and ss == 1 then
+            {ok: 1, db: o.db, err: ""}
+        else
+            {ok: 0, db: o.db, err: "schema apply failed"}
+
+fn lc_pdb_count(db, sql: str, args) -> int = let q = sqlite_query(db, sql, args) in if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+fn lc_pdb_str1(db, sql: str, args, fallback: str) -> str = let q = sqlite_query(db, sql, args) in if q.ok != 1 then fallback else match q.rows
+    Nil             => fallback
+    Cons(row, rest) => match row
+        Nil              => fallback
+        Cons(cell, more) => cell
+
+priv fn lc_pdb_join_cells(cells, acc: str) -> str = match cells
+    Nil        => acc
+    Cons(h, t) => lc_pdb_join_cells(t, if count(acc) == 0 then h else acc + " | " + h)
+
+priv fn lc_pdb_join_rows(rows, acc: str) -> str = match rows
+    Nil             => acc
+    Cons(row, rest) => let line = lc_pdb_join_cells(row, "") in
+        lc_pdb_join_rows(rest, if count(acc) == 0 then line else acc + "\n" + line)
+
+fn lc_pdb_list_text(db, sql: str, args, empty_msg: str) -> str =
+    let q = sqlite_query(db, sql, args) in
+    if q.ok != 1 then
+        empty_msg
+    else
+        let t = lc_pdb_join_rows(q.rows, "") in
+        if count(t) == 0 then
+            empty_msg
+        else
+            t
+
+## --- Settings & Permissions ---
+
+fn lc_pdb_get_setting(db, key: str, fallback: str) -> str =
+  let v = lc_pdb_str1(db, "SELECT value FROM settings WHERE key = ?1 LIMIT 1;", [key], "") in
+  if count(v) > 0 then v else fallback
+
+fn lc_pdb_set_setting(db, key: str, val: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'));", [key, val]) in
+  r.ok
+
+fn lc_pdb_tool_enabled(db, tool_id: str) -> int =
+    let def_v = if tool_id == "WebSearch" or tool_id == "WebFetch" or tool_id == "NotebookEdit" then "0" else "1" in
+    let v = lc_pdb_get_setting(db, "tool:" + tool_id, def_v) in
+    if v == "1" or v == "true" then
+        1
+    else
+        0
+
+fn lc_pdb_set_tool_enabled(db, tool_id: str, on: int) -> int = lc_pdb_set_setting(db, "tool:" + tool_id, if on == 1 then "1" else "0")
+
+## --- Auth (Argon2id via auth table) ---
+
+fn lc_pdb_has_password(db) -> int =
+    if lc_pdb_count(db, "SELECT COUNT(*) FROM auth WHERE id = 1;", Nil) > 0 then
+        1
+    else
+        0
+
+fn lc_pdb_get_password_hash(db) -> str = lc_pdb_str1(db, "SELECT password_hash FROM auth WHERE id = 1 LIMIT 1;", Nil, "")
+
+fn lc_pdb_set_password_hash(db, pw_hash: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO auth (id, password_hash, updated_at) VALUES (1, ?1, datetime('now'));", [pw_hash]) in
+  r.ok
+
+## --- Workspaces ---
+
+fn lc_pdb_ws_upsert(db, id: str, name: str, root_path: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO workspaces (id, name, root_path, sandbox_profile, created_at) VALUES (?1, ?2, ?3, 'isolated-worktree', datetime('now'));", [id, name, root_path]) in
+  r.ok
+
+fn lc_pdb_ws_remove(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM workspaces WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_pdb_ws_rows(db) =
+    let q = sqlite_query(db, "SELECT id, name, root_path, sandbox_profile FROM workspaces ORDER BY created_at DESC LIMIT 30;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        q.rows
+
+## --- Sessions & Messages ---
+
+fn lc_pdb_session_rows(db) =
+    let q = sqlite_query(db, "SELECT id, title, COALESCE(model, ''), status, updated_at FROM sessions ORDER BY updated_at DESC LIMIT 30;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        q.rows
+
+fn lc_pdb_session_delete(db, sid: str) -> int =
+  let r1 = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1;", [sid]) in
+  let r2 = sqlite_query(db, "DELETE FROM sessions WHERE id = ?1;", [sid]) in
+  if r1.ok == 1 and r2.ok == 1 then 1 else 0
+
+fn lc_pdb_append_msg(db, id: str, sid: str, role: str, content: str, tin: int, tout: int) -> int =
+    let s1 = lc_repo_session_create(db, sid, sid, "ws-desktop", "live") in
+    let m1 = lc_repo_message_append(db, id, sid, role, content, tin, tout) in
+    if s1 == 1 and m1 == 1 then
+        1
+    else
+        0
+
+priv fn lc_pdb_fmt_msgs(rows, acc: str) -> str = match rows
+    Nil             => acc
+    Cons(row, rest) => let line = match row
+        Cons(role, Cons(content, more)) => (if role == "user" then "**Você:** " else "**LUMECLAW:** ") + content
+        _                               => "" in lc_pdb_fmt_msgs(rest, if count(acc) == 0 then line else acc + "\n\n---\n\n" + line)
+
+fn lc_pdb_load_chat_md(db, sid: str, empty_md: str) -> str =
+  let q = sqlite_query(db, "SELECT role, content FROM messages WHERE session_id = ?1 ORDER BY rowid ASC LIMIT 60;", [sid]) in
+  if q.ok != 1 then empty_md
+  else
+    let body = lc_pdb_fmt_msgs(q.rows, "") in
+    if count(body) == 0 then empty_md else body
+
+fn lc_pdb_rewind_session(db, sid: str, keep_count: int) -> int =
+  let r = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid ASC LIMIT ?2);", [sid, str(if keep_count < 0 then 0 else keep_count)]) in
+  r.ok
+
+## --- Kanban (Multi-Board + Full Card Metadata + Events + Attachments) ---
+
+fn lc_pdb_board_rows(db) =
+    let q = sqlite_query(db, "SELECT id, name, COALESCE(workspace_id, '') FROM kanban_boards ORDER BY created_at ASC;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        q.rows
+
+fn lc_pdb_board_create(db, id: str, name: str, ws_id: str) -> int = lc_repo_kanban_board_create(db, id, ws_id, name)
+
+fn lc_pdb_board_delete(db, id: str) -> int =
+  let r1 = sqlite_query(db, "DELETE FROM kanban_cards WHERE board_id = ?1;", [id]) in
+  let r2 = sqlite_query(db, "DELETE FROM kanban_boards WHERE id = ?1;", [id]) in
+  if r1.ok == 1 and r2.ok == 1 then 1 else 0
+
+priv fn lc_pdb_cards_for_col(rows, col_id: str) = match rows
+  Nil => Nil
+  Cons(row, rest) => match row
+    Cons(cid, Cons(title, Cons(cname, Cons(prio, Cons(ctype, more))))) =>
+      if cname == col_id then
+        Cons(ui_bcard_tags(ui_bcard_note(ui_bcard(cid, title), prio + " | " + ctype), [cid, prio]), lc_pdb_cards_for_col(rest, col_id))
+      else
+        lc_pdb_cards_for_col(rest, col_id)
+    _ => lc_pdb_cards_for_col(rest, col_id)
+
+fn lc_pdb_load_board_cols(db, board_id: str, include_archived: int) =
+  let sql = if include_archived == 1 then
+    "SELECT c.id, c.title, c.col_name, COALESCE(m.priority,'Média'), COALESCE(m.card_type,'Feature') FROM kanban_cards c LEFT JOIN kanban_card_meta m ON m.card_id = c.id WHERE c.board_id = ?1 ORDER BY c.updated_at ASC;"
+  else
+    "SELECT c.id, c.title, c.col_name, COALESCE(m.priority,'Média'), COALESCE(m.card_type,'Feature') FROM kanban_cards c LEFT JOIN kanban_card_meta m ON m.card_id = c.id WHERE c.board_id = ?1 AND COALESCE(m.archived, 0) = 0 ORDER BY c.updated_at ASC;" in
+  let q = sqlite_query(db, sql, [board_id]) in
+  let rows = if q.ok == 1 then q.rows else Nil in
+  [
+    ui_bcol("backlog", "Backlog", lc_pdb_cards_for_col(rows, "backlog")),
+    ui_bcol("doing", "Desenvolvimento", lc_pdb_cards_for_col(rows, "doing")),
+    ui_bcol("review", "Testes", lc_pdb_cards_for_col(rows, "review")),
+    ui_bcol("done", "Concluído", lc_pdb_cards_for_col(rows, "done"))
+  ]
+
+fn lc_pdb_card_event(db, card_id: str, kind: str, actor: str, detail: str) -> int =
+  let r = sqlite_query(db, "INSERT INTO kanban_card_events (card_id, kind, actor, detail, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [card_id, kind, actor, detail]) in
+  r.ok
+
+fn lc_pdb_card_meta_upsert(db, card_id: str, board_id: str, title: str, col_name: str, ctype: str, prio: str, sev: str, due: str, commit_ref: str, problem: str, accept: str, body: str, archived: int) -> int =
+  let c1 = sqlite_query(db, "INSERT OR REPLACE INTO kanban_cards (id, board_id, title, col_name, position, receipt_hash, updated_at) VALUES (?1, ?2, ?3, ?4, 0, ?5, datetime('now'));", [card_id, board_id, title, col_name, commit_ref]) in
+  let c2 = sqlite_query(db, "INSERT OR REPLACE INTO kanban_card_meta (card_id, card_type, priority, severity, due_date, commit_ref, problem, acceptance, body, archived, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'));", [card_id, ctype, prio, sev, due, commit_ref, problem, accept, body, str(archived)]) in
+  if c1.ok == 1 and c2.ok == 1 then 1 else 0
+
+fn lc_pdb_card_get(db, card_id: str) =
+  let q = sqlite_query(db, "SELECT c.id, c.board_id, c.title, c.col_name, COALESCE(m.card_type,'Feature'), COALESCE(m.priority,'Média'), COALESCE(m.severity,'S3'), COALESCE(m.due_date,''), COALESCE(m.commit_ref,''), COALESCE(m.problem,''), COALESCE(m.acceptance,''), COALESCE(m.body,''), COALESCE(m.archived,0) FROM kanban_cards c LEFT JOIN kanban_card_meta m ON m.card_id = c.id WHERE c.id = ?1 LIMIT 1;", [card_id]) in
+  if q.ok != 1 then {ok: 0, id: "", board_id: "main", title: "", col: "backlog", ctype: "Feature", prio: "Média", sev: "S3", due: "", commit_ref: "", problem: "", accept: "", body: "", archived: 0}
+  else match q.rows
+    Nil => {ok: 0, id: "", board_id: "main", title: "", col: "backlog", ctype: "Feature", prio: "Média", sev: "S3", due: "", commit_ref: "", problem: "", accept: "", body: "", archived: 0}
+    Cons(row, rest) => match row
+      Cons(id, Cons(bid, Cons(t, Cons(cl, Cons(ct, Cons(pr, Cons(sv, Cons(du, Cons(cm, Cons(pb, Cons(ac, Cons(bd, Cons(ar, m))))))))))))) =>
+        {ok: 1, id: id, board_id: bid, title: t, col: cl, ctype: ct, prio: pr, sev: sv, due: du, commit_ref: cm, problem: pb, accept: ac, body: bd, archived: toint(ar)}
+      _ => {ok: 0, id: "", board_id: "main", title: "", col: "backlog", ctype: "Feature", prio: "Média", sev: "S3", due: "", commit_ref: "", problem: "", accept: "", body: "", archived: 0}
+
+fn lc_pdb_card_attach(db, att_id: str, card_id: str, fname: str, fpath: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO kanban_card_attachments (id, card_id, file_name, file_path, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [att_id, card_id, fname, fpath]) in
+  let e = lc_pdb_card_event(db, card_id, "attachment-added", "user", fname) in
+  if r.ok == 1 and e == 1 then 1 else 0
+
+## --- Personal Tasks ---
+
+fn lc_pdb_task_upsert(db, id: str, title: str, desc: str, cat: str, prio: str, status: str, due: str, done_comment: str) -> int =
+  let done_at = if status == "done" then "datetime('now')" else "NULL" in
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO tasks (id, title, description, category, priority, status, due_date, done_comment, created_at, updated_at, done_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE((SELECT created_at FROM tasks WHERE id = ?1), datetime('now')), datetime('now'), " + done_at + ");", [id, title, desc, cat, prio, status, due, done_comment]) in
+  r.ok
+
+fn lc_pdb_task_delete(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM tasks WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_pdb_task_rows(db, status_f: str, cat_f: str, prio_f: str) =
+    let q = sqlite_query(db, "SELECT id, title, category, priority, status, due_date, description, done_comment FROM tasks ORDER BY updated_at DESC LIMIT 80;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        lc_pdb_filter_tasks(q.rows, status_f, cat_f, prio_f)
+
+priv fn lc_pdb_filter_tasks(rows, sf: str, cf: str, pf: str) = match rows
+    Nil           => Nil
+    Cons(r, rest) => match r
+        Cons(id, Cons(t, Cons(cat, Cons(pr, Cons(st, more))))) => let ok_s = sf == "all" or st == sf in
+            let ok_c = cf == "all" or cat == cf in
+            let ok_p = pf == "all" or pr == pf in
+            if ok_s and ok_c and ok_p then
+                Cons(r, lc_pdb_filter_tasks(rest, sf, cf, pf))
+            else
+                lc_pdb_filter_tasks(rest, sf, cf, pf)
+        _                                                      => lc_pdb_filter_tasks(rest, sf, cf, pf)
+
+## --- Spend Ledger (Real Multi-Period Codeburn Analytics) ---
+
+fn lc_pdb_spend_sum(db, period: str, provider: str) -> int =
+  let dt_clause =
+    if period == "today" then "created_at >= datetime('now', 'start of day')"
+    else if period == "7d" then "created_at >= datetime('now', '-7 days')"
+    else if period == "30d" then "created_at >= datetime('now', '-30 days')"
+    else if period == "month" then "created_at >= datetime('now', 'start of month')"
+    else "1=1" in
+  if provider == "all" or count(provider) == 0 then
+    lc_pdb_count(db, "SELECT COALESCE(SUM(cost_micro_usd), 0) FROM ai_spend_ledger WHERE " + dt_clause + ";", Nil)
+  else
+    lc_pdb_count(db, "SELECT COALESCE(SUM(cost_micro_usd), 0) FROM ai_spend_ledger WHERE " + dt_clause + " AND provider = ?1;", [provider])
+
+fn lc_pdb_spend_tokens(db, period: str, provider: str) =
+  let dt_clause =
+    if period == "today" then "created_at >= datetime('now', 'start of day')"
+    else if period == "7d" then "created_at >= datetime('now', '-7 days')"
+    else if period == "30d" then "created_at >= datetime('now', '-30 days')"
+    else if period == "month" then "created_at >= datetime('now', 'start of month')"
+    else "1=1" in
+  let calls = if provider == "all" or count(provider) == 0 then
+    lc_pdb_count(db, "SELECT COUNT(*) FROM ai_spend_ledger WHERE " + dt_clause + ";", Nil)
+  else
+    lc_pdb_count(db, "SELECT COUNT(*) FROM ai_spend_ledger WHERE " + dt_clause + " AND provider = ?1;", [provider]) in
+  let tin = if provider == "all" or count(provider) == 0 then
+    lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_in), 0) FROM ai_spend_ledger WHERE " + dt_clause + ";", Nil)
+  else
+    lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_in), 0) FROM ai_spend_ledger WHERE " + dt_clause + " AND provider = ?1;", [provider]) in
+  let tout = if provider == "all" or count(provider) == 0 then
+    lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_out), 0) FROM ai_spend_ledger WHERE " + dt_clause + ";", Nil)
+  else
+    lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_out), 0) FROM ai_spend_ledger WHERE " + dt_clause + " AND provider = ?1;", [provider]) in
+  {calls: calls, tin: tin, tout: tout, cost_micro: lc_pdb_spend_sum(db, period, provider)}
+
+fn lc_pdb_record_turn_usage(db, id: str, provider: str, model: str, sid: str, tin: int, tout: int, cost_micro: int) -> int = lc_repo_spend_record(db, id, provider, model, sid, cost_micro, tin, tout)
+
+## --- Fast Single-Handle Dashboard Snapshot ---
+
+fn lc_pdb_snapshot(db) =
+    let ks = lc_srepo_kill_switch_get(db) in
+    {ok: 1, ks_engaged: ks.engaged, decisions: lc_srepo_decision_count(db), tape_count: lc_srepo_tape_count(db, "desktop-lane-1"), card_count: lc_pdb_count(db, "SELECT COUNT(*) FROM kanban_cards;", Nil), audit_count: lc_pdb_count(db, "SELECT COUNT(*) FROM audit_log;", Nil), activity_count: lc_pdb_count(db, "SELECT COUNT(*) FROM activity_log;", Nil), pipeline_count: lc_pdb_count(db, "SELECT COUNT(*) FROM harness_projects;", Nil), workflow_count: lc_pdb_count(db, "SELECT COUNT(*) FROM dynamic_workflow_definitions;", Nil), agent_count: lc_pdb_count(db, "SELECT COUNT(*) FROM agents;", Nil), memory_count: lc_pdb_count(db, "SELECT COUNT(*) FROM semantic_memories;", Nil), kb_count: lc_pdb_count(db, "SELECT COUNT(*) FROM knowledge_chunks;", Nil), schedule_count: lc_pdb_count(db, "SELECT COUNT(*) FROM scheduled_tasks;", Nil), task_pending: lc_pdb_count(db, "SELECT COUNT(*) FROM tasks WHERE status != 'done';", Nil), eval_count: lc_pdb_count(db, "SELECT COUNT(*) FROM eval_suites;", Nil), flight_count: lc_pdb_count(db, "SELECT COUNT(*) FROM flight_runs;", Nil), meeting_count: lc_pdb_count(db, "SELECT COUNT(*) FROM meeting_notes;", Nil), spend_today: lc_pdb_spend_sum(db, "today", "all"), spend_total: lc_pdb_spend_sum(db, "all", "all")}
+
+## --- Tests ---
+
+fn test_lc_pdb_single_handle_all_tables() =
+    let o = lc_pdb_open_ready(":memory:") in
+    if o.ok != 1 then
+        false
+    else
+        let db = o.db in
+        let w = lc_pdb_ws_upsert(db, "ws-1", "LUMECLAW", "D:\\LUMECLAW") in
+        let s = lc_pdb_set_setting(db, "k1", "v1") in
+        let g = lc_pdb_get_setting(db, "k1", "no") in
+        let pw = lc_pdb_set_password_hash(db, "hash-placeholder-unit") in
+        let hp = lc_pdb_has_password(db) in
+        let t1 = lc_pdb_task_upsert(db, "t-1", "Ship Wave A", "Fast DB", "Dev", "high", "pending", "2026-12-30", "") in
+        let tr = lc_pdb_task_rows(db, "pending", "all", "high") in
+        let kc = lc_pdb_card_meta_upsert(db, "c-1", "main", "Real Card", "backlog", "Feature", "Alta", "S2", "2026-12-31", "", "prob", "acc", "body", 0) in
+        let cg = lc_pdb_card_get(db, "c-1") in
+        let ca = lc_pdb_card_attach(db, "a-1", "c-1", "spec.md", "docs/spec.md") in
+        let sp = lc_pdb_record_turn_usage(db, "sp-1", "ollama", "qwen2.5:7b", "s1", 100, 200, 0) in
+        let st = lc_pdb_spend_tokens(db, "today", "all") in
+        let tp = lc_pdb_set_tool_enabled(db, "WebSearch", 1) in
+        let te = lc_pdb_tool_enabled(db, "WebSearch") in
+        let sn = lc_pdb_snapshot(db) in
+        let cl = sqlite_close(db) in
+        w == 1 and s == 1 and g == "v1" and pw == 1 and hp == 1 and t1 == 1 and tr != Nil and kc == 1 and cg.ok == 1 and cg.prio == "Alta" and ca == 1 and sp == 1 and st.calls == 1 and st.tout == 200 and tp == 1 and te == 1 and sn.task_pending == 1 and sn.card_count == 1 and cl == 1

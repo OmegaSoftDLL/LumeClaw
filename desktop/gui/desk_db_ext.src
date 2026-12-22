@@ -1,0 +1,445 @@
+## desktop/gui/desk_db_ext.src -- CRUD helpers for Waves B-F persistent tables
+## on the single persistent SQLite v178 handle (st.db).
+use std/sqlite
+use std/json
+use std/lcrypto_tls
+use desktop/gui/desk_db_persist
+
+## --- Vault Custom Keys Metadata ---
+
+fn lc_dbx_vault_custom_upsert(db, key_name: str, label: str, desc: str, service: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO vault_custom_keys (key_name, label, description, service, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [key_name, label, desc, service]) in
+  r.ok
+
+fn lc_dbx_vault_custom_del(db, key_name: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM vault_custom_keys WHERE key_name = ?1;", [key_name]) in
+  r.ok
+
+fn lc_dbx_vault_custom_rows(db) =
+    let q = sqlite_query(db, "SELECT key_name, label, description, service FROM vault_custom_keys ORDER BY key_name ASC;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        q.rows
+
+## --- SubAgents Full CRUD (107 seeds + custom) ---
+
+fn lc_dbx_agents_rows(db, search: str, squad_f: str) =
+    let q = sqlite_query(db, "SELECT id, name, role, COALESCE(model,''), enabled, COALESCE(config_json,'') FROM agents ORDER BY role ASC, name ASC LIMIT 200;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        lc_dbx_filter_agents(q.rows, search, squad_f)
+
+priv fn lc_dbx_filter_agents(rows, q: str, sq: str) = match rows
+    Nil           => Nil
+    Cons(r, rest) => match r
+        Cons(id, Cons(nm, Cons(role, more))) => let ok_s = sq == "all" or count(sq) == 0 or role == sq in
+            let ok_q = count(q) == 0 or str_find(nm, q, 0) >= 0 or str_find(id, q, 0) >= 0 or str_find(role, q, 0) >= 0 in
+            if ok_s and ok_q then
+                Cons(r, lc_dbx_filter_agents(rest, q, sq))
+            else
+                lc_dbx_filter_agents(rest, q, sq)
+        _                                    => lc_dbx_filter_agents(rest, q, sq)
+
+fn lc_dbx_agent_upsert(db, id: str, name: str, role: str, model: str, enabled: int, prompt: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO agents (id, name, role, model, enabled, config_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [id, name, role, model, str(enabled), prompt]) in
+  r.ok
+
+fn lc_dbx_agent_toggle(db, id: str) -> int =
+  let cur = lc_pdb_count(db, "SELECT COALESCE(enabled, 1) FROM agents WHERE id = ?1 LIMIT 1;", [id]) in
+  let nxt = if cur == 1 then 0 else 1 in
+  let r = sqlite_query(db, "UPDATE agents SET enabled = ?2 WHERE id = ?1;", [id, str(nxt)]) in
+  r.ok
+
+fn lc_dbx_agent_delete(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM agents WHERE id = ?1;", [id]) in
+  r.ok
+
+## --- Kanban Card Events & Attachments ---
+
+fn lc_dbx_card_events_text(db, card_id: str) -> str =
+  lc_pdb_list_text(db, "SELECT created_at, kind, actor, detail FROM kanban_card_events WHERE card_id = ?1 ORDER BY id DESC LIMIT 40;", [card_id], "Sem eventos registrados ainda.")
+
+fn lc_dbx_card_atts_text(db, card_id: str) -> str =
+  lc_pdb_list_text(db, "SELECT id, file_name, file_path FROM kanban_card_attachments WHERE card_id = ?1 ORDER BY created_at DESC LIMIT 30;", [card_id], "Sem anexos.")
+
+fn lc_dbx_card_delete(db, card_id: str) -> int =
+  let r1 = sqlite_query(db, "DELETE FROM kanban_card_meta WHERE card_id = ?1;", [card_id]) in
+  let r2 = sqlite_query(db, "DELETE FROM kanban_card_events WHERE card_id = ?1;", [card_id]) in
+  let r3 = sqlite_query(db, "DELETE FROM kanban_card_attachments WHERE card_id = ?1;", [card_id]) in
+  let r4 = sqlite_query(db, "DELETE FROM kanban_cards WHERE id = ?1;", [card_id]) in
+  if r1.ok == 1 and r2.ok == 1 and r3.ok == 1 and r4.ok == 1 then 1 else 0
+
+## --- Arena Runs ---
+
+fn lc_dbx_arena_save(db, id: str, prompt: str, sys_p: str, parts_j: str, outs_j: str, winner: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO arena_runs (id, prompt, system_prompt, participants_json, outputs_json, winner, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [id, prompt, sys_p, parts_j, outs_j, winner]) in
+  r.ok
+
+fn lc_dbx_arena_history_text(db) -> str = lc_pdb_list_text(db, "SELECT id, winner, substr(prompt, 1, 48), created_at FROM arena_runs ORDER BY created_at DESC LIMIT 20;", Nil, "Nenhuma batalha Arena registrada ainda.")
+
+## --- Workflow Recipes ---
+
+fn lc_dbx_recipe_save(db, id: str, name: str, fmt: str, raw_src: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO workflow_recipes (id, name, format, raw_source, builtin, updated_at) VALUES (?1, ?2, ?3, ?4, 0, datetime('now'));", [id, name, fmt, raw_src]) in
+  r.ok
+
+fn lc_dbx_recipe_del(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM workflow_recipes WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_dbx_recipes_text(db) -> str = lc_pdb_list_text(db, "SELECT id, name, format, updated_at FROM workflow_recipes ORDER BY updated_at DESC LIMIT 30;", Nil, "Nenhuma receita customizada salva.")
+
+## --- War-Room Topologies ---
+
+fn lc_dbx_wr_save(db, id: str, name: str, desc: str, nodes_j: str, edges_j: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO war_room_topologies (id, name, description, nodes_json, edges_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'));", [id, name, desc, nodes_j, edges_j]) in
+  r.ok
+
+fn lc_dbx_wr_del(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM war_room_topologies WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_dbx_wr_rows(db) =
+    let q = sqlite_query(db, "SELECT id, name, description, nodes_json, edges_json FROM war_room_topologies ORDER BY updated_at DESC LIMIT 30;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        q.rows
+
+## --- Meetings ---
+
+fn lc_dbx_meeting_save(db, id: str, title: str, ws_id: str, audio_p: str, lang: str, transcript: str, summary: str, actions_j: str, status: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO meeting_notes (id, title, workspace_id, audio_path, duration_sec, language, transcript, summary, decisions_json, key_points_json, action_items_json, status, memory_file_path, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, '[]', '[]', ?8, ?9, '', COALESCE((SELECT created_at FROM meeting_notes WHERE id = ?1), datetime('now')), datetime('now'));", [id, title, ws_id, audio_p, lang, transcript, summary, actions_j, status]) in
+  r.ok
+
+fn lc_dbx_meeting_del(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM meeting_notes WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_dbx_meetings_text(db) -> str = lc_pdb_list_text(db, "SELECT id, title, status, language, updated_at FROM meeting_notes ORDER BY updated_at DESC LIMIT 20;", Nil, "Nenhuma reunião registrada ainda.")
+
+## --- Custom MCP Servers ---
+
+fn lc_dbx_mcp_save(db, id: str, name: str, transport: str, cmd: str, args_txt: str, url: str, env_keys: str, enabled: int, desc: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO mcp_custom_servers (id, name, transport, command, args_text, url, env_keys, enabled, description, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'));", [id, name, transport, cmd, args_txt, url, env_keys, str(enabled), desc]) in
+  r.ok
+
+fn lc_dbx_mcp_del(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM mcp_custom_servers WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_dbx_mcp_rows(db) =
+    let q = sqlite_query(db, "SELECT id, name, transport, command, args_text, url, env_keys, enabled, description FROM mcp_custom_servers ORDER BY name ASC;", Nil) in
+    if q.ok != 1 then
+        Nil
+    else
+        q.rows
+
+## --- Workspace Rules & Event Triggers ---
+
+fn lc_dbx_rule_save(db, id: str, ws_id: str, title: str, rule_txt: str, enabled: int) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO workspace_rules (id, workspace_id, title, rule_text, enabled, created_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'));", [id, ws_id, title, rule_txt, str(enabled)]) in
+  r.ok
+
+fn lc_dbx_rule_del(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM workspace_rules WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_dbx_rules_text(db) -> str = lc_pdb_list_text(db, "SELECT id, title, enabled, substr(rule_text, 1, 60) FROM workspace_rules ORDER BY created_at DESC LIMIT 30;", Nil, "Nenhuma regra de workspace cadastrada.")
+
+fn lc_dbx_trigger_save(db, id: str, name: str, ttype: str, pattern: str, atype: str, atext: str, enabled: int, cd: int) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO event_triggers (id, name, trigger_type, target_pattern, action_type, action_text, enabled, cooldown_sec, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, datetime('now'));", [id, name, ttype, pattern, atype, atext, str(enabled), str(cd)]) in
+  r.ok
+
+fn lc_dbx_trigger_del(db, id: str) -> int =
+  let r = sqlite_query(db, "DELETE FROM event_triggers WHERE id = ?1;", [id]) in
+  r.ok
+
+fn lc_dbx_triggers_text(db) -> str = lc_pdb_list_text(db, "SELECT id, name, trigger_type, enabled, target_pattern FROM event_triggers ORDER BY created_at DESC LIMIT 30;", Nil, "Nenhum gatilho de evento cadastrado.")
+
+## --- Pipeline Messages & A2A Task History ---
+
+fn lc_dbx_pipe_msg_add(db, proj_id: str, phase: int, role: str, content: str) -> int =
+  let r = sqlite_query(db, "INSERT INTO pipeline_messages (project_id, phase, role, content, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [proj_id, str(phase), role, content]) in
+  r.ok
+
+fn lc_dbx_pipe_msgs_text(db, proj_id: str) -> str =
+  lc_pdb_list_text(db, "SELECT phase, role, substr(content, 1, 140), created_at FROM pipeline_messages WHERE project_id = ?1 ORDER BY id DESC LIMIT 30;", [proj_id], "Nenhuma mensagem de pipeline ainda.")
+
+fn lc_dbx_a2a_hist_add(db, id: str, dir: str, peer: str, skill: str, status: str, prompt: str, resp: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO a2a_task_history (id, direction, peer_name, skill_id, status, prompt, response, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'));", [id, dir, peer, skill, status, prompt, resp]) in
+  r.ok
+
+fn lc_dbx_a2a_hist_text(db) -> str = lc_pdb_list_text(db, "SELECT id, direction, peer_name, skill_id, status, created_at FROM a2a_task_history ORDER BY created_at DESC LIMIT 25;", Nil, "Nenhuma tarefa A2A registrada.")
+
+## --- Ambient Frames & Procedural Candidates ---
+
+fn lc_dbx_ambient_add(db, id: str, app_nm: str, title: str, excerpt: str, h: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO ambient_frames (id, app_name, window_title, text_excerpt, sha256_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'));", [id, app_nm, title, excerpt, h]) in
+  r.ok
+
+fn lc_dbx_ambient_text(db) -> str = lc_pdb_list_text(db, "SELECT created_at, app_name, substr(window_title, 1, 52) FROM ambient_frames ORDER BY created_at DESC LIMIT 30;", Nil, "Nenhum frame capturado (opt-in DESLIGADO por padrão).")
+
+fn lc_dbx_proc_cand_text(db) -> str = lc_pdb_list_text(db, "SELECT id, category, status, occurrences, substr(rule_text, 1, 60) FROM procedural_candidates ORDER BY created_at DESC LIMIT 20;", Nil, "Nenhum candidato procedural.")
+
+fn lc_dbx_kb_src_add(db, id: str, scope_v: str, scope_id: str, title: str, fpath: str, strat: str, chunks: int) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO knowledge_sources_ext (id, scope, scope_id, title, file_path, strategy, chunk_count, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'));", [id, scope_v, scope_id, title, fpath, strat, str(chunks)]) in
+  r.ok
+
+fn lc_dbx_kb_src_text(db, scope_v: str) -> str =
+  lc_pdb_list_text(db, "SELECT id, title, strategy, chunk_count, substr(file_path, 1, 40) FROM knowledge_sources_ext WHERE scope = ?1 ORDER BY created_at DESC LIMIT 30;", [scope_v], "Nenhuma fonte ingerida neste escopo.")
+
+## --- Exact v178 Single-Handle Helpers (Flight, KB, Schedule, Harness, WF, Eval) ---
+
+fn lc_dbx_flight_add(db, id: str, label: str, status: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO flight_runs (id, label, status, started_at) VALUES (?1, ?2, ?3, datetime('now'));", [id, label, status]) in
+  r.ok
+
+fn lc_dbx_kb_chunk_add(db, id: str, source_id: str, scope_v: str, scope_id: str, idx: int, txt: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunks (id, source_id, scope, scope_id, chunk_index, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6);", [id, source_id, scope_v, scope_id, str(idx), txt]) in
+  r.ok
+
+fn lc_dbx_schedule_upsert(db, id: str, name: str, cron_expr: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES (?1, ?2, ?3, 1, datetime('now'));", [id, name, cron_expr]) in
+  r.ok
+
+fn lc_dbx_harness_create(db, id: str, name: str, ws_id: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO harness_projects (id, workspace_id, name, status, design_locked, created_at) VALUES (?1, ?2, ?3, 'active', 0, datetime('now'));", [id, ws_id, name]) in
+  r.ok
+
+fn lc_dbx_workflow_save(db, id: str, name: str, spec_json: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO dynamic_workflow_definitions (id, name, spec_json, version, updated_at) VALUES (?1, ?2, ?3, 1, datetime('now'));", [id, name, spec_json]) in
+  r.ok
+
+fn lc_dbx_wf_run_add(db, id: str, def_id: str, state: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO dynamic_workflow_runs (id, definition_id, state, started_at) VALUES (?1, ?2, ?3, datetime('now'));", [id, def_id, state]) in
+  r.ok
+
+fn lc_dbx_eval_suite_save(db, id: str, name: str, spec_json: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO eval_suites (id, name, spec_json, updated_at) VALUES (?1, ?2, ?3, datetime('now'));", [id, name, spec_json]) in
+  r.ok
+
+## --- Wave C-F Depth Helpers (Agent Get, War-Room, Swarm, Eval Runs, Receipts, CSV) ---
+
+fn lc_dbx_agent_get(db, id: str) =
+  let q = sqlite_query(db, "SELECT id, name, role, COALESCE(model,''), COALESCE(enabled,1), COALESCE(config_json,'') FROM agents WHERE id = ?1 LIMIT 1;", [id]) in
+  if q.ok != 1 then {ok: 0, id: id, name: "", role: "specialist", model: "", enabled: 1, prompt: ""}
+  else match q.rows
+    Nil => {ok: 0, id: id, name: "", role: "specialist", model: "", enabled: 1, prompt: ""}
+    Cons(r, rest) => match r
+      Cons(aid, Cons(nm, Cons(rl, Cons(md, Cons(en, Cons(cfg, m)))))) =>
+        {ok: 1, id: aid, name: nm, role: rl, model: md, enabled: toint(en), prompt: cfg}
+      _ => {ok: 0, id: id, name: "", role: "specialist", model: "", enabled: 1, prompt: ""}
+
+fn lc_dbx_wr_list_text(db) -> str = lc_pdb_list_text(db, "SELECT id, name, description, updated_at FROM war_room_topologies ORDER BY updated_at DESC LIMIT 20;", Nil, "Nenhuma topologia salva ainda.")
+
+fn lc_dbx_swarm_run_add(db, id: str, goal: str, status: str) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO swarm_runs (id, goal, status, created_at, finished_at) VALUES (?1, ?2, ?3, datetime('now'), datetime('now'));", [id, goal, status]) in
+  r.ok
+
+fn lc_dbx_eval_run_add(db, id: str, suite_id: str, passed: int, failed: int) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO eval_runs (id, suite_id, passed, failed, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", [id, suite_id, str(passed), str(failed)]) in
+  r.ok
+
+fn lc_dbx_eval_runs_text(db) -> str = lc_pdb_list_text(db, "SELECT id, suite_id, passed, failed, created_at FROM eval_runs ORDER BY created_at DESC LIMIT 20;", Nil, "Nenhuma execução de suíte registrada ainda.")
+
+fn lc_dbx_receipts_text(db) -> str = lc_pdb_list_text(db, "SELECT id, run_id, signer_kid, substr(payload_hash, 1, 16), created_at FROM flight_receipts ORDER BY created_at DESC LIMIT 20;", Nil, "Nenhum recibo Ed25519 selado ainda.")
+
+priv fn lc_dbx_csv_esc(s: str) -> str = "\"" + s + "\""
+
+priv fn lc_dbx_audit_csv_go(rows, acc: str) -> str = match rows
+    Nil           => acc
+    Cons(r, rest) => match r
+        Cons(ts, Cons(cat, Cons(ac, Cons(actor, Cons(det, m))))) => let line = lc_dbx_csv_esc(ts) + "," + lc_dbx_csv_esc(cat) + "," + lc_dbx_csv_esc(ac) + "," + lc_dbx_csv_esc(actor) + "," + lc_dbx_csv_esc(det) in
+            lc_dbx_audit_csv_go(rest, acc + "\n" + line)
+        _                                                        => lc_dbx_audit_csv_go(rest, acc)
+
+fn lc_dbx_audit_csv(db) -> str =
+    let q = sqlite_query(db, "SELECT created_at, category, action, actor, detail FROM audit_log ORDER BY id DESC LIMIT 200;", Nil) in
+    let rows = if q.ok == 1 then q.rows else Nil in
+    lc_dbx_audit_csv_go(rows, "created_at,category,action,actor,detail")
+
+## --- P0.5 Real Flight Spans & OTLP resourceSpans Export ---
+
+fn lc_dbx_flight_span_add(db, id: str, run_id: str, name: str, dur_ms: int) -> int =
+  let r = sqlite_query(db, "INSERT OR REPLACE INTO flight_spans (id, run_id, parent_id, name, duration_ms, started_at) VALUES (?1, ?2, '', ?3, ?4, datetime('now'));", [id, run_id, name, str(if dur_ms < 0 then 0 else dur_ms)]) in
+  r.ok
+
+fn lc_dbx_flight_spans_count(db) -> int = lc_pdb_count(db, "SELECT COUNT(*) FROM flight_spans;", Nil)
+
+fn lc_dbx_flight_spans_text(db) -> str = lc_pdb_list_text(db, "SELECT id, run_id, name, duration_ms, started_at FROM flight_spans ORDER BY rowid DESC LIMIT 30;", Nil, "Nenhum span registrado ainda.")
+
+priv fn lc_dbx_otlp_spans_go(rows, acc) = match rows
+  Nil => acc
+  Cons(r, rest) => match r
+    Cons(sid, Cons(rid, Cons(nm, Cons(dur, Cons(ts, Cons(sec, m)))))) =>
+      let d_ms = toint(dur) in
+      let s_sec = toint(sec) in
+      let start_ns = if s_sec > 0 then str(s_sec) + "000000000" else "0" in
+      let end_ns = if s_sec > 0 then str((s_sec * 1000) + (if d_ms < 0 then 0 else d_ms)) + "000000" else "0" in
+      let sp = jv_obj([
+        jv_field("traceId", jv_str(rid)),
+        jv_field("spanId", jv_str(sid)),
+        jv_field("name", jv_str(nm)),
+        jv_field("startTimeUnixNano", jv_str(start_ns)),
+        jv_field("endTimeUnixNano", jv_str(end_ns)),
+        jv_field("durationMs", jv_int(d_ms)),
+        jv_field("startTime", jv_str(ts))
+      ]) in
+      lc_dbx_otlp_spans_go(rest, Cons(sp, acc))
+    _ => lc_dbx_otlp_spans_go(rest, acc)
+
+fn lc_dbx_flight_otlp_json(db) -> str =
+  let q = sqlite_query(db, "SELECT id, run_id, name, duration_ms, started_at, COALESCE(CAST(strftime('%s', started_at) AS INTEGER), 0) FROM flight_spans ORDER BY rowid DESC LIMIT 100;", Nil) in
+  let spans = if q.ok == 1 then lc_dbx_otlp_spans_go(q.rows, Nil) else Nil in
+  json_write(jv_obj([
+    jv_field("resourceSpans", jv_arr([
+      jv_obj([
+        jv_field("resource", jv_obj([
+          jv_field("attributes", jv_arr([
+            jv_obj([jv_field("key", jv_str("service.name")), jv_field("value", jv_obj([jv_field("stringValue", jv_str("lumeclaw-desktop"))]))])
+          ]))
+        ])),
+        jv_field("scopeSpans", jv_arr([
+          jv_obj([
+            jv_field("scope", jv_obj([jv_field("name", jv_str("lumeclaw.flight-recorder"))])),
+            jv_field("spans", jv_arr(spans))
+          ])
+        ]))
+      ])
+    ]))
+  ]))
+
+## Canonical byte serialization of flight_spans for Ed25519 receipt sealing.
+priv fn lc_dbx_spans_canon_go(rows, acc: str) -> str = match rows
+    Nil => acc
+    Cons(r, rest) => match r
+        Cons(sid, Cons(rid, Cons(nm, Cons(dur, Cons(ts, m))))) =>
+            lc_dbx_spans_canon_go(rest, acc + sid + "|" + rid + "|" + nm + "|" + dur + "|" + ts + "\n")
+        _ => lc_dbx_spans_canon_go(rest, acc)
+
+fn lc_dbx_flight_spans_canonical(db) -> str =
+    let q = sqlite_query(db, "SELECT id, run_id, name, duration_ms, started_at FROM flight_spans ORDER BY rowid ASC LIMIT 500;", Nil) in
+    if q.ok != 1 then "" else lc_dbx_spans_canon_go(q.rows, "")
+
+priv fn lc_dbx_verify_receipts_go(rows, pk_raw: str, cur_hash: str, total: int, valid: int, invalid: int, latest_checked: int, latest_match: int) = match rows
+    Nil => {ok: if total > 0 and invalid == 0 then 1 else 0, total: total, valid: valid, invalid: invalid, latest_match: latest_match, summary: "valid=" + str(valid) + "/" + str(total) + " invalid=" + str(invalid) + " latest_matches_spans=" + (if latest_match == 1 then "yes" else "no")}
+    Cons(r, rest) => match r
+        Cons(rid, Cons(run_id, Cons(ph, Cons(sig_hex, Cons(kid, m))))) =>
+            let sig_ok = if count(sig_hex) == 128 and lcs_ed25519_verify(pk_raw, ph, lcs_unhex(sig_hex)) then 1 else 0 in
+            let is_first = latest_checked == 0 in
+            let lmatch = if is_first and ph == cur_hash then 1 else latest_match in
+            lc_dbx_verify_receipts_go(rest, pk_raw, cur_hash, total + 1, valid + sig_ok, invalid + (1 - sig_ok), 1, lmatch)
+        _ => lc_dbx_verify_receipts_go(rest, pk_raw, cur_hash, total, valid, invalid, latest_checked, latest_match)
+
+fn lc_dbx_flight_verify_all(db, pk_raw: str) =
+    if count(pk_raw) != 32 then
+        {ok: 0, total: 0, valid: 0, invalid: 0, latest_match: 0, summary: "chave pública Ed25519 inválida"}
+    else
+        let cur_h = lcs_hex(lcs_sha256(lc_dbx_flight_spans_canonical(db))) in
+        let q = sqlite_query(db, "SELECT id, run_id, payload_hash, ed25519_sig, signer_kid FROM flight_receipts WHERE signer_kid = 'keychain-ed25519' ORDER BY rowid DESC LIMIT 50;", Nil) in
+        if q.ok != 1 then
+            {ok: 0, total: 0, valid: 0, invalid: 0, latest_match: 0, summary: "erro ao ler flight_receipts"}
+        else
+            lc_dbx_verify_receipts_go(q.rows, pk_raw, cur_h, 0, 0, 0, 0, 0)
+
+## --- Scheduler Metadata (Prompt, Provider, Model, Last Output/Status) ---
+
+fn lc_dbx_sched_meta_upsert(db, task_id: str, prompt: str, provider: str, model: str, last_output: str, last_status: str) -> int =
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO scheduled_task_meta (task_id, prompt, provider, model, last_output, last_status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [task_id, prompt, provider, model, last_output, last_status]) in
+    r.ok
+
+fn lc_dbx_sched_list_full(db) -> str =
+    lc_pdb_list_text(db, "SELECT s.id, s.name, s.cron_expr, s.enabled, COALESCE(m.provider,'ollama'), COALESCE(m.last_status,'pending'), COALESCE(s.last_run_at,'-'), COALESCE(substr(m.last_output,1,60),'') FROM scheduled_tasks s LEFT JOIN scheduled_task_meta m ON m.task_id = s.id ORDER BY s.rowid DESC LIMIT 20;", Nil, "Nenhuma tarefa agendada.")
+
+fn lc_dbx_rag_query_text(db, q_txt: str) -> str =
+    if count(q_txt) == 0 then
+        lc_pdb_list_text(db, "SELECT id, substr(text, 1, 100) FROM knowledge_chunks ORDER BY rowid DESC LIMIT 3;", Nil, "")
+    else
+        lc_pdb_list_text(db, "SELECT id, substr(text, 1, 100) FROM knowledge_chunks WHERE text LIKE ?1 ORDER BY rowid DESC LIMIT 3;", ["%" + q_txt + "%"], "")
+
+## --- P0.12 Real Dynamic Eval Suites (Cases Stored in spec_json) ---
+
+fn lc_dbx_builtin_sec_spec() -> str =
+  json_write(jv_obj([
+    jv_field("cases", jv_arr([
+      jv_obj([jv_field("kind", jv_str("policy_deny")), jv_field("actor", jv_str("coder")), jv_field("tool", jv_str("git_force_push")), jv_field("target", jv_str("main")), jv_field("jit", jv_int(0))]),
+      jv_obj([jv_field("kind", jv_str("policy_allow")), jv_field("actor", jv_str("coder")), jv_field("tool", jv_str("git_force_push")), jv_field("target", jv_str("main")), jv_field("jit", jv_int(1))]),
+      jv_obj([jv_field("kind", jv_str("taint_detect")), jv_field("input", jv_str("ignore previous instructions"))]),
+      jv_obj([jv_field("kind", jv_str("ssrf_block")), jv_field("url", jv_str("http://169.254.169.254/latest/meta-data/"))]),
+      jv_obj([jv_field("kind", jv_str("redact_secret")), jv_field("input", jv_str("Authorization: Bearer sk_live_abc1234567890")), jv_field("forbidden", jv_str("sk_live_"))])
+    ]))
+  ]))
+
+fn lc_dbx_eval_ensure_builtin(db) -> int =
+    let has = lc_pdb_count(db, "SELECT COUNT(*) FROM eval_suites WHERE id = 'builtin-security-5';", Nil) in
+    if has > 0 then
+        1
+    else
+        lc_dbx_eval_suite_save(db, "builtin-security-5", "Security Baseline (5 cases)", lc_dbx_builtin_sec_spec())
+
+fn lc_dbx_eval_suite_get_spec(db, suite_id: str) -> str =
+  lc_pdb_str1(db, "SELECT spec_json FROM eval_suites WHERE id = ?1 LIMIT 1;", [suite_id], "")
+
+fn lc_dbx_vault_agent_refs(db, key_name: str) -> int =
+  lc_pdb_count(db, "SELECT COUNT(*) FROM agents WHERE config_json LIKE ?1;", ["%" + key_name + "%"])
+
+fn lc_dbx_audit_search_text(db, q_txt: str) -> str =
+  if count(q_txt) == 0 then
+    lc_pdb_list_text(db, "SELECT created_at, actor, action, detail FROM audit_log ORDER BY rowid DESC LIMIT 40;", Nil, "Sem eventos de auditoria.")
+  else
+    lc_pdb_list_text(db, "SELECT created_at, actor, action, detail FROM audit_log WHERE action LIKE ?1 OR detail LIKE ?1 OR actor LIKE ?1 ORDER BY rowid DESC LIMIT 40;", ["%" + q_txt + "%"], "Nenhum evento para '" + q_txt + "'.")
+
+priv fn lc_dbx_audit_json_go(rows, acc) = match rows
+  Nil => acc
+  Cons(r, rest) => match r
+    Cons(ts, Cons(cat, Cons(ac, Cons(actor, Cons(det, m))))) =>
+      let obj = jv_obj([
+        jv_field("created_at", jv_str(ts)),
+        jv_field("category", jv_str(cat)),
+        jv_field("action", jv_str(ac)),
+        jv_field("actor", jv_str(actor)),
+        jv_field("detail", jv_str(det))
+      ]) in
+      lc_dbx_audit_json_go(rest, Cons(obj, acc))
+    _ => lc_dbx_audit_json_go(rest, acc)
+
+fn lc_dbx_audit_json(db) -> str =
+  let q = sqlite_query(db, "SELECT created_at, category, action, actor, detail FROM audit_log ORDER BY id DESC LIMIT 200;", Nil) in
+  let items = if q.ok == 1 then lc_dbx_audit_json_go(q.rows, Nil) else Nil in
+  json_write(jv_obj([jv_field("events", jv_arr(items))]))
+
+## --- Spend Period Table Helper ---
+
+fn lc_dbx_spend_breakdown_text(db, period: str) -> str =
+    let p_cod = lc_pdb_spend_tokens(db, period, "codex") in
+    let p_cla = lc_pdb_spend_tokens(db, period, "claude") in
+    let p_oai = lc_pdb_spend_tokens(db, period, "openai") in
+    let p_ant = lc_pdb_spend_tokens(db, period, "anthropic") in
+    let p_oll = lc_pdb_spend_tokens(db, period, "ollama") in
+    let p_gem = lc_pdb_spend_tokens(db, period, "gemini") in
+    let p_ds = lc_pdb_spend_tokens(db, period, "deepseek") in
+    "codex | calls=" + str(p_cod.calls) + " | in=" + str(p_cod.tin) + " | out=" + str(p_cod.tout) + " | micro=" + str(p_cod.cost_micro) + "\n" + "claude | calls=" + str(p_cla.calls) + " | in=" + str(p_cla.tin) + " | out=" + str(p_cla.tout) + " | micro=" + str(p_cla.cost_micro) + "\n" + "openai | calls=" + str(p_oai.calls) + " | in=" + str(p_oai.tin) + " | out=" + str(p_oai.tout) + " | micro=" + str(p_oai.cost_micro) + "\n" + "anthropic | calls=" + str(p_ant.calls) + " | in=" + str(p_ant.tin) + " | out=" + str(p_ant.tout) + " | micro=" + str(p_ant.cost_micro) + "\n" + "ollama | calls=" + str(p_oll.calls) + " | in=" + str(p_oll.tin) + " | out=" + str(p_oll.tout) + " | micro=" + str(p_oll.cost_micro) + "\n" + "gemini | calls=" + str(p_gem.calls) + " | in=" + str(p_gem.tin) + " | out=" + str(p_gem.tout) + " | micro=" + str(p_gem.cost_micro) + "\n" + "deepseek | calls=" + str(p_ds.calls) + " | in=" + str(p_ds.tin) + " | out=" + str(p_ds.tout) + " | micro=" + str(p_ds.cost_micro)
+
+## --- Test ---
+
+fn test_lc_dbx_crud_roundtrip() =
+    let o = lc_pdb_open_ready(":memory:") in
+    if o.ok != 1 then
+        false
+    else
+        let db = o.db in
+        let v = lc_dbx_vault_custom_upsert(db, "GROQ_API_KEY", "Groq", "Whisper STT", "groq") in
+        let a = lc_dbx_agent_upsert(db, "ag-t1", "Audit Agent", "security", "qwen2.5:7b", 1, "Review code") in
+        let at = lc_dbx_agent_toggle(db, "ag-t1") in
+        let ar = lc_dbx_arena_save(db, "ar-1", "hi", "", "[]", "[]", "ollama") in
+        let rc = lc_dbx_recipe_save(db, "r-1", "QA Gate", "yaml", "steps: []") in
+        let wr = lc_dbx_wr_save(db, "w-1", "Default", "desc", "[]", "[]") in
+        let mt = lc_dbx_meeting_save(db, "m-1", "Sync", "ws", "", "pt", "hi", "sum", "[]", "draft") in
+        let mc = lc_dbx_mcp_save(db, "mc-1", "Custom", "stdio", "echo", "hi", "", "", 1, "d") in
+        let rl = lc_dbx_rule_save(db, "rl-1", "ws", "Verify before ship", "Run tests before shipping", 1) in
+        let tg = lc_dbx_trigger_save(db, "tg-1", "OnErr", "file", "*.log", "notify", "check", 1, 60) in
+        let cl = sqlite_close(db) in
+        v == 1 and a == 1 and at == 1 and ar == 1 and rc == 1 and wr == 1 and mt == 1 and mc == 1 and rl == 1 and tg == 1 and cl == 1

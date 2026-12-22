@@ -1,0 +1,332 @@
+## desktop/gui/desk_tick_and_helpers.src -- Non-blocking async job poller
+## (60ms DeskTick), live delta streaming (P0.1), real provider usage parsing
+## (P0.2), real flight_spans timing (P0.5), private-only prompt spawn (P0.11),
+## and async workers for scan/git/worktree/ambient/A2A (P0.7).
+use std/sqlite
+use std/json
+use std/uiterm
+use desktop/gui/async_jobs
+use desktop/gui/desk_db_persist
+use desktop/gui/desk_db_ext
+use desktop/gui/desk_state_init
+use desktop/gui/desk_graph_builder
+use core/security/redactor
+
+priv fn lc_dth_find_last(s: str, needle: str, pos: int, last: int) -> int =
+    let idx = str_find(s, needle, pos) in
+    if idx < 0 then
+        last
+    else
+        lc_dth_find_last(s, needle, idx + 1, idx)
+
+## Split streamed stdout into (body_text, usage_record).
+## Never invents tokens from string length.
+fn lc_dth_split_usage(raw: str) =
+  let marker = "__LC_USAGE__:" in
+  let idx = lc_dth_find_last(raw, marker, 0, 0 - 1) in
+  if idx < 0 then
+    {text: raw, ok: 1, tin: 0, tout: 0, reported: 0, err: ""}
+  else
+    let body = slice(raw, 0, idx) in
+    let jpart = slice(raw, idx + count(marker), count(raw)) in
+    let p = json_parse(jpart) in
+    if not p.ok then
+      {text: body, ok: 1, tin: 0, tout: 0, reported: 0, err: ""}
+    else
+      {
+        text: body,
+        ok: if json_bool(json_get(p.value, "ok")) then 1 else 0,
+        tin: json_int(json_get(p.value, "tokens_in")),
+        tout: json_int(json_get(p.value, "tokens_out")),
+        reported: if json_bool(json_get(p.value, "usage_reported")) then 1 else 0,
+        err: json_str(json_get(p.value, "err"))
+      }
+
+priv fn lc_dth_strip_marker_preview(s: str) -> str =
+    let idx = str_find(s, "__LC_USAGE__:", 0) in
+    if idx >= 0 then
+        slice(s, 0, idx)
+    else
+        s
+
+priv fn lc_dth_count_clis(j: str) -> int =
+  let p = json_parse(j) in
+  if not p.ok then 0
+  else
+    let arr = json_get(p.value, "clis") in
+    lc_dth_count_clis_go(arr, 0, json_len(arr), 0)
+
+priv fn lc_dth_count_clis_go(arr, i: int, n: int, acc: int) -> int =
+    if i >= n then
+        acc
+    else
+        let hit = if json_bool(json_get(json_at(arr, i), "available")) then 1 else 0 in
+        lc_dth_count_clis_go(arr, i + 1, n, acc + hit)
+
+fn lc_dth_poll_all(st) =
+  let s1 =
+    if st.cli_job.active != 1 then st
+    else
+      let r = lc_ajob_poll(st.cli_job) in
+      if r.done != 1 then {st with cli_job: r.job}
+      else
+        let out = r.job.buf in
+        let cnt = lc_dth_count_clis(out) in
+        {st with cli_job: r.job, cli_discovery_json: if count(out) > 0 then out else "{\"clis\":[]}", providers_found: cnt, status_note: "CLIs detectados: " + str(cnt)} in
+  let s2 =
+    if s1.chat_job.active != 1 then s1
+    else
+      let r = lc_ajob_poll(s1.chat_job) in
+      if r.done != 1 then
+        let preview = lc_redact_text(lc_dth_strip_marker_preview(r.job.buf)) in
+        {s1 with chat_job: r.job, chat_stream_buf: preview}
+      else
+        let sp = lc_dth_split_usage(r.job.buf) in
+        let body = lc_redact_text(sp.text) in
+        let final_reply = if sp.ok == 1 and count(body) > 0 then body
+          else if count(sp.err) > 0 then "[ERRO] " + lc_redact_text(sp.err)
+          else if count(body) > 0 then body
+          else "[Sem resposta do provedor]" in
+        let lane = s1.chat_job_lane in
+        let sid = "desktop-lane-" + str(lane) in
+        let tin = if sp.reported == 1 then sp.tin else 0 in
+        let tout = if sp.reported == 1 then sp.tout else 0 in
+        let dur_ms = (os_monotonic_ns() / 1000000) - s1.chat_job_started_ms in
+        let seq = s1.seq_counter + 1 in
+        let wr = if s1.db_ok == 1 then lc_pdb_append_msg(s1.db, "m-" + str(seq), sid, "assistant", final_reply, tin, tout) else 0 in
+        let su = if s1.db_ok == 1 and sp.reported == 1 then lc_pdb_record_turn_usage(s1.db, "sp-" + str(seq), s1.chat_provider, s1.ollama_model, sid, tin, tout, 0) else 0 in
+        let fl = if s1.db_ok == 1 then lc_dbx_flight_add(s1.db, "fl-" + str(seq), sid, if sp.ok == 1 then "ok" else "err") else 0 in
+        let fs = if s1.db_ok == 1 then lc_dbx_flight_span_add(s1.db, "spn-" + str(seq), "fl-" + str(seq), "chat:" + s1.chat_provider, dur_ms) else 0 in
+        let blk = "\n\n**LUMECLAW (" + s1.chat_provider + "):** " + final_reply in
+        let unote = if sp.reported == 1 then "tokens in=" + str(tin) + " out=" + str(tout) + " (" + str(dur_ms) + "ms)" else "sem uso informado (" + str(dur_ms) + "ms)" in
+        let s2b = {
+          s1 with
+          chat_job: r.job,
+          chat_stream_buf: "",
+          chat_usage_note: unote,
+          seq_counter: seq,
+          chat_md: if lane == 1 then s1.chat_md + blk else s1.chat_md,
+          lane2_md: if lane == 2 then s1.lane2_md + blk else s1.lane2_md,
+          lane3_md: if lane == 3 then s1.lane3_md + blk else s1.lane3_md,
+          lane4_md: if lane == 4 then s1.lane4_md + blk else s1.lane4_md,
+          tape_count: s1.tape_count + 1,
+          flight_count: s1.flight_count + (if fl == 1 then 1 else 0),
+          flights_list: if s1.db_ok == 1 then lc_pdb_list_text(s1.db, "SELECT id, label, status, started_at FROM flight_runs ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhum trace.") else s1.flights_list,
+          flight_spans_text: if s1.db_ok == 1 then lc_dbx_flight_spans_text(s1.db) else s1.flight_spans_text,
+          status_note: "Turno concluído (" + s1.chat_provider + ") | " + unote
+        } in
+        if s1.db_ok == 1 and su == 1 and wr == 1 and fs == 1 then lc_dsi_refresh_spend_fields(s2b) else s2b in
+  let s3 =
+    if s2.term_job.active != 1 then s2
+    else
+      let r = lc_ajob_poll(s2.term_job) in
+      let z = if count(r.chunk) > 0 then ui_term_feed(s2.term, r.chunk) else 0 in
+      let z2 = if r.done == 1 then ui_term_feed(s2.term, "\r\nlumeclaw> ") else 0 in
+      {s2 with term_job: r.job, status_note: if r.done == 1 then "Terminal exit=" + str(r.exit_code) else s2.status_note} in
+  let s4 =
+    if s3.arena_job_a.active != 1 then s3
+    else
+      let r = lc_ajob_poll(s3.arena_job_a) in
+      let p = lc_dth_strip_marker_preview(r.job.buf) in
+      {s3 with arena_job_a: r.job, arena_out_a: if count(p) > 0 then lc_redact_text(p) else "executando " + s3.arena_prov_a + "..."} in
+  let s5 =
+    if s4.arena_job_b.active != 1 then s4
+    else
+      let r = lc_ajob_poll(s4.arena_job_b) in
+      let p = lc_dth_strip_marker_preview(r.job.buf) in
+      {s4 with arena_job_b: r.job, arena_out_b: if count(p) > 0 then lc_redact_text(p) else "executando " + s4.arena_prov_b + "..."} in
+  let s6 =
+    if s5.arena_job_c.active != 1 then s5
+    else
+      let r = lc_ajob_poll(s5.arena_job_c) in
+      let p = lc_dth_strip_marker_preview(r.job.buf) in
+      {s5 with arena_job_c: r.job, arena_out_c: if count(p) > 0 then lc_redact_text(p) else "executando " + s5.arena_prov_c + "..."} in
+  let s7 =
+    if s6.prov_test_job.active != 1 then s6
+    else
+      let r = lc_ajob_poll(s6.prov_test_job) in
+      if r.done != 1 then {s6 with prov_test_job: r.job}
+      else {s6 with prov_test_job: r.job, vault_audit_json: r.job.buf, status_note: "Teste de provedor concluído"} in
+  let s8 =
+    if s7.vault_audit_job.active != 1 then s7
+    else
+      let r = lc_ajob_poll(s7.vault_audit_job) in
+      if r.done != 1 then {s7 with vault_audit_job: r.job}
+      else {s7 with vault_audit_job: r.job, vault_audit_json: r.job.buf, status_note: "Auditoria do Vault concluída"} in
+  let s9 =
+    if s8.mesh_job.active != 1 then s8
+    else
+      let r = lc_ajob_poll(s8.mesh_job) in
+      if r.done != 1 then {s8 with mesh_job: r.job}
+      else {s8 with mesh_job: r.job, mesh_status_json: if count(r.job.buf) > 0 then r.job.buf else "{\"ok\":false,\"err\":\"tailscale não encontrado\"}", status_note: "Sondagem Tailscale concluída"} in
+  let s10 =
+    if s9.scan_job.active != 1 then s9
+    else
+      let r = lc_ajob_poll(s9.scan_job) in
+      if r.done != 1 then {s9 with scan_job: r.job}
+      else
+        let j = r.job.buf in
+        let p = json_parse(j) in
+        let ag = lc_dgb_build_arch(s9.repo_scan_dir, j) in
+        let summary = if p.ok and json_bool(json_get(p.value, "ok")) then
+          "Scan '" + s9.repo_scan_dir + "': " + str(json_int(json_get(p.value, "files_scanned"))) + " arquivos, " + str(json_int(json_get(p.value, "total_lines"))) + " linhas, " + str(json_int(json_get(p.value, "total_fns"))) + " funções."
+        else "Falha no scan de " + s9.repo_scan_dir in
+        {s9 with scan_job: r.job, repo_scan_json: j, night_briefing: summary, arch_nodes: ag.nodes, arch_edges: ag.edges, status_note: summary} in
+  let s11 =
+    if s10.git_job.active != 1 then s10
+    else
+      let r = lc_ajob_poll(s10.git_job) in
+      if r.done != 1 then {s10 with git_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        let sm = if p.ok then json_str(json_get(p.value, "summary")) else r.job.buf in
+        let df = if p.ok then json_str(json_get(p.value, "diff")) else r.job.buf in
+        {s10 with git_job: r.job, repo_scan_json: sm, diff_old: "## HEAD\n", diff_new: df, status_note: "git diff atualizado"} in
+  let s12 =
+    if s11.wt_job.active != 1 then s11
+    else
+      let r = lc_ajob_poll(s11.wt_job) in
+      if r.done != 1 then {s11 with wt_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        let txt = if p.ok and count(json_str(json_get(p.value, "out"))) > 0 then json_str(json_get(p.value, "out")) else "Nenhum worktree ou diretório não é repo Git." in
+        {s11 with wt_job: r.job, race_status: txt, status_note: "Worktrees atualizados"} in
+  let s13 =
+    if s12.ambient_job.active != 1 then s12
+    else
+      let r = lc_ajob_poll(s12.ambient_job) in
+      if r.done != 1 then {s12 with ambient_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        let clean = lc_redact_text(if p.ok then json_str(json_get(p.value, "text")) else r.job.buf) in
+        let ok = if s12.db_ok == 1 then lc_dbx_ambient_add(s12.db, "af-" + str(s12.seq_counter + 1), "windows", clean, clean, "") else 0 in
+        {s12 with ambient_job: r.job, seq_counter: s12.seq_counter + 1, ambient_text: if s12.db_ok == 1 then lc_dbx_ambient_text(s12.db) else clean, status_note: if ok == 1 then "Snapshot salvo" else "Snapshot capturado"} in
+  let s14 =
+    if s13.a2a_job.active != 1 then s13
+    else
+      let r = lc_ajob_poll(s13.a2a_job) in
+      if r.done != 1 then {s13 with a2a_job: r.job}
+      else {s13 with a2a_job: r.job, a2a_result: r.job.buf, status_note: "Operação A2A concluída"} in
+  let s15 =
+    if s14.companion_job.active != 1 then s14
+    else
+      let r = lc_ajob_poll(s14.companion_job) in
+      {s14 with companion_job: r.job} in
+  let s16 =
+    if s15.revert_job.active != 1 then s15
+    else
+      let r = lc_ajob_poll(s15.revert_job) in
+      if r.done != 1 then {s15 with revert_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        let ok_rv = p.ok and json_bool(json_get(p.value, "ok")) in
+        let err_rv = if p.ok then json_str(json_get(p.value, "err")) else r.job.buf in
+        let dj = lc_ajob_start("git", "diff", lc_ajob_q(lc_ajob_cli_exe()) + " --git-diff " + lc_ajob_q(s15.repo_scan_dir), "", 120, 30) in
+        {s15 with revert_job: r.job, git_job: dj, status_note: if ok_rv then "Revertido em background via git checkout" else "Erro revert: " + err_rv} in
+  if s16.wr_job.active != 1 then s16
+  else
+    let r = lc_ajob_poll(s16.wr_job) in
+    if r.done != 1 then
+      let preview = lc_redact_text(lc_dth_strip_marker_preview(r.job.buf)) in
+      {s16 with wr_job: r.job, status_note: "War-Room executando nó agent... (" + str(count(preview)) + " bytes)"}
+    else
+      let sp = lc_dth_split_usage(r.job.buf) in
+      let body = lc_redact_text(sp.text) in
+      let ok_w = sp.ok == 1 and count(body) > 0 in
+      let st_lbl = if ok_w then "completed" else "failed" in
+      let snip = slice(if count(body) > 0 then body else sp.err, 0, 120) in
+      let u = if s16.db_ok == 1 and count(s16.wr_run_id) > 0 then
+        sqlite_query(s16.db, "UPDATE swarm_runs SET status = ?2, goal = goal || ' | out=' || ?3, finished_at = datetime('now') WHERE id = ?1;", [s16.wr_run_id, st_lbl, snip])
+      else {ok: 0, rows: Nil} in
+      let log_t = if s16.db_ok == 1 then lc_pdb_list_text(s16.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s16.wr_wave_log in
+      {s16 with wr_job: r.job, wr_wave_log: log_t, status_note: "War-Room run " + s16.wr_run_id + ": " + st_lbl}
+
+fn lc_dth_ingest_file_chunks(db, scope_v: str, fpath: str, seq_start: int) -> int =
+    if fs_path_exists(fpath) != 1 then
+        0
+    else
+        let txt = fs_read_file(fpath) in
+        let n = count(txt) in
+        if n == 0 then
+            0
+        else
+            lc_dth_chunk_go(db, scope_v, fpath, txt, 0, n, 1200, seq_start, 0)
+
+priv fn lc_dth_chunk_go(db, scope_v: str, fpath: str, txt: str, pos: int, n: int, sz: int, seq: int, done_n: int) -> int =
+    if pos >= n or done_n >= 40 then
+        done_n
+    else
+        let end_p = if pos + sz > n then n else pos + sz in
+        let piece = slice(txt, pos, end_p) in
+        let cid = "kbf-" + str(seq + done_n) in
+        let ok = lc_dbx_kb_chunk_add(db, cid, fpath, scope_v, "ws-desktop", done_n, piece) in
+        lc_dth_chunk_go(db, scope_v, fpath, txt, end_p, n, sz, seq, done_n + (if ok == 1 then 1 else 0))
+
+fn lc_dth_export_diagnostics(st) -> str =
+  let out_p = lc_pdb_data_dir() + "\\diagnostics.json" in
+  let body = json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("version", jv_str("1.0.0")),
+    jv_field("db_ok", jv_bool(st.db_ok == 1)),
+    jv_field("db_path", jv_str(st.db_path)),
+    jv_field("avail_mb", jv_int(st.avail_mb)),
+    jv_field("total_mb", jv_int(st.total_mb)),
+    jv_field("cores", jv_int(st.cores)),
+    jv_field("agents", jv_int(st.agent_count)),
+    jv_field("cards", jv_int(st.card_count)),
+    jv_field("tasks_pending", jv_int(st.task_pending)),
+    jv_field("memories", jv_int(st.memory_count)),
+    jv_field("kb_chunks", jv_int(st.kb_count)),
+    jv_field("spend_today_micro", jv_int(st.spend_today)),
+    jv_field("spend_total_micro", jv_int(st.spend_total))
+  ])) in
+  let ok = fs_write_sync(out_p, body) in
+  if ok == 1 then out_p else ""
+
+fn lc_dth_default_model_for(prov: str) -> str =
+    if prov == "agy" then
+        "auto"
+    else if prov == "ollama" then
+        "qwen2.5:7b"
+    else if prov == "lmstudio" then
+        "local-model"
+    else if prov == "openai" then
+        "gpt-4o-mini"
+    else if prov == "anthropic" then
+        "claude-sonnet-4-20250514"
+    else if prov == "openrouter" then
+        "anthropic/claude-sonnet-4"
+    else if prov == "gemini" then
+        "gemini-2.5-flash"
+    else if prov == "deepseek" then
+        "deepseek-chat"
+    else if prov == "qwen" then
+        "qwen-plus"
+    else if prov == "kimi" then
+        "kimi-k2-0711-preview"
+    else if prov == "kimi-cli" then
+        "kimi-k2"
+    else if prov == "grok" then
+        "grok-3-mini"
+    else if prov == "grok-cli" then
+        "grok-3"
+    else if prov == "zai" then
+        "glm-4.5"
+    else if prov == "minimax" then
+        "MiniMax-M1"
+    else
+        "gpt-4o-mini"
+
+## Private-only prompt file (P0.11) + live streaming via --ai-stream (P0.1 + P0.8).
+fn lc_dth_spawn_ai(provider: str, model: str, base_url: str, prompt: str, tag: str, workdir: str, effort: str, mode: str, conv_id: str) =
+    let tmp = lc_ajob_write_tmp_prompt(tag, prompt) in
+    if count(tmp) == 0 then
+        {active: 0, kind: "ai", tag: tag, pty: (lc_ajob_idle()).pty, buf: "__LC_USAGE__:{\"ok\":false,\"tokens_in\":0,\"tokens_out\":0,\"usage_reported\":false,\"err\":\"Falha ao gravar arquivo privado de prompt (P0.11)\"}", exit_code: 0 - 1, tmp_file: "", started_ms: 0}
+    else
+        let bu = if count(base_url) > 0 then base_url else "-" in
+        let wd = if count(workdir) > 0 then workdir else "-" in
+        let eff = if count(effort) > 0 then effort else "medium" in
+        let md = if count(mode) > 0 then mode else "auto" in
+        let cid = if count(conv_id) > 0 then conv_id else "-" in
+        let cmd = lc_ajob_q(lc_ajob_cli_exe()) + " --ai-stream " + lc_ajob_q(provider) + " " + lc_ajob_q(model) + " " + lc_ajob_q(bu) + " - " + lc_ajob_q(tmp) + " " + lc_ajob_q(wd) + " " + lc_ajob_q(eff) + " " + lc_ajob_q(md) + " " + lc_ajob_q(cid) in
+        lc_ajob_start("ai", tag, cmd, tmp, 120, 30)

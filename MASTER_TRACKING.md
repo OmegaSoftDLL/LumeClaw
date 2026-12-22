@@ -1,8 +1,9 @@
 # LUMECLAW — Master Tracking Document (Planned, Completed & Remaining)
 
 > **Last Updated:** 2026-12-22
-> **Release Marker:** `LUMECLAW_FORENSIC_AUDIT_REAL_PARITY_BASELINE_2026_12_22`
+> **Release Marker:** `LUMECLAW_WAVES_A_TO_F_AUDIT_REMEDIATED_2026_12_22`
 > **Honest Parity Spec (Item-by-Item, Page-by-Page):** **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** — full audit of ALL **32 OmegaClaw `v7.1.0` pages**, **73 IPC namespaces / 740 methods**, root-cause analysis of UI freezes/mocks, and 6-Wave Anti-Mock Plan (Waves A–F).
+> **Independent Audit Report Remediated:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — P0.1–P0.12 + second-audit 9 defects fixed, rebuilt, tested, and packaged into `release/LUMECLAW-Setup-1.0.0.exe`.
 > **Project Root (Isolated):** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` (`main`, `0` remotes, pure LF `\n`)
 > **Parity Reference (Read-Only):** OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`)
 > **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, `2026.51.26`, delivery `2d58656a` (`lume self verify`: `386` files, `manifest_verified: true`, `zero_c_required: true`)
@@ -15,32 +16,42 @@
 
 | Metric | Planned | Completed / Verified | Status |
 | :--- | :--- | :--- | :--- |
-| Pure Lume source modules (`.src`) | 167 | **167 / 167** (0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
-| Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all with embedded `assets/lumeclaw.ico`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,079,318` B / ~3.89 MB) | DONE |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **26 UI shells built; REAL interactive parity incomplete** (see [docs/10](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md) — `0` full `REAL`, `11` `PARTIAL`, `15` `MOCK`, `6` `MISSING` pages/tabs) | NEEDS WAVES A–F |
-| SQLite schema (`System32\winsqlite3.dll`) | v178 (37 tables) | **v178** (`37` tables, WAL, FK, zero bundled DLL) | DONE |
+| Pure Lume source modules (`.src`) | 167+ | **180 `.src` on disk** (modular Wave A–F architecture; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
+| Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `BUILD_ALL_FAIL=0`) | DONE |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,354,602` B / ~4.15 MB, SHA-256 `bc686fb2...`) | DONE |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:643`, `--p0-self-test` `{"ok":true}`); Waves A–F implemented; partial gaps remain (see honest caveats below) | PARTIAL (Honest) |
+| SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `18` ext tables incl. `scheduled_task_meta`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
 | Seed agents catalog | 107 | **107 / 107** (17 groups, INSERT-ONLY reconciliation) | DONE |
 | MCP servers (catalog / live SQLite+FS) | 29 / 18 live | **29 catalog / 18 live** (10 Core + 8 Memory; 11 external Vault-gated) | CORE DONE |
-| Native CLI commands (`lumeclaw-cli.exe`) | 26 | **26 / 26** (all live-tested) | DONE |
+| Native CLI commands (`lumeclaw-cli.exe`) | 36 | **36 / 36** (incl. `--ai-stream [conv_id]`, `--agy-status` via `agy usage --json`, `--git-revert`) | DONE |
 | Companion HTTP/SSE/A2A routes | 18 | **18 / 18** (port `18130`, Bearer CT, Prometheus) | DONE |
-| Verification gates (`master`, `wave27`, `wave26`, `phase3`) | 4 | **4 / 4 PASS** (`master 10/10`, `wave27 7/7`, `wave26 8/8`, `phase3 ready`) | DONE |
-| Binary formal certificate (`lume verify-binary`) | 10 | **1 / 10 `source_bound`** (`lumeclaw-archmap.exe`); 9 pending Lume stdlib fixes | PARTIAL (Lume-blocked) |
+| Verification gates (`master`, `wave27`, `wave26`, `phase3`) | 4 | **4 / 4 EXIT 0** (note: older gate scripts still print static historical counters `cli_commands:26`, `desktop_pages:26`, `total_verified_files:167`) | DONE |
+| Binary formal certificate (`lume verify-binary`) | 10 | **1 / 10 `badge: "verified"`** (`lumeclaw-archmap.exe`, SHA-256 `68e928c3...`); other 9 built without `--cert` | PARTIAL (Lume-blocked) |
 | Production Ed25519 release signing (`kid 1494178398f756ce`) | 1 | Pending signing run on release host | PENDING |
 | Tri-machine live deployment (`Dell-G3`, `NOTACER`, `950NBK`) | 3 | Silent install/uninstall E2E verified locally on `Dell-G3` | PENDING (rollout) |
 | Post-Quantum & Quantum (`ADR-009`, Ledger `426`–`436`) | 3 phases | `qasm3-quantum` shipped; `std/pqc` & linear `qubit` pending Lume | BLOCKED (Lume roadmap) |
 
-### Release `1.0.0` Artifact Summary
+### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-22)
 
 - **Single-File Installer:** `release/LUMECLAW-Setup-1.0.0.exe`
-  - Size: **`4,079,318` bytes (~3.89 MB)**
-  - SHA-256: `dc20fe586849fc9ee3c63bbea86a65f718d73306f49eab76818217289f7322c6`
+  - Size: **`4,354,602` bytes (~4.15 MB)**
+  - SHA-256: `bc686fb248917be027d85716cf3463ae7f3ba33714fb563f89dae5885678e049`
   - Languages: **Brazilian Portuguese (`pt-BR`)** + **English**
-  - Contents: All **10** icon-embedded PE64 binaries, `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
-  - Silent Install/Uninstall E2E: **PASS** (`INSTALLED_EXES=10`, `INSTALLED_SKILLS=18`, `INSTALLED_HC ok:true, pages:26, window_icon_large:true, window_icon_small:true`, `INSTALLED_MF 10/10 complete:true`, `DIR_STILL_EXISTS=False`)
+  - Contents: All **10** icon-embedded PE64 binaries, `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
+  - Silent Install/Uninstall E2E: **PASS** (`INSTALL_EXIT=0`, `E2E_EXE_COUNT=10`, `E2E_SKILL_COUNT=18`, `E2E_HAS_SHA256SUMS=True`, `E2E_HC_EXIT=0 ok:true, pages:29, agents_seeded:107, boot_ms:803, window_icon_large:true, window_icon_small:true`, `E2E_P0_EXIT=0 {"ok":true}`, `E2E_CLI_VERSION command_count:36`, `E2E_CLI_AGY_STATUS ok:true, remaining_pct:77`, `E2E_CLI_VAULT_AUDIT ok:true`, `UNINSTALL_EXIT=0`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`)
 - **Ready-to-Run Launcher:** `C:\Users\ricar\.omega\install-lumeclaw.ps1` (`ParseErrors=0`, `NonAscii=0`)
 - **Official Brand Assets (`assets/`):** `lumeclaw.ico` (`67,864` B, 16–256 px), `lumeclaw-256.png` (`24,779` B), `lumeclaw.manifest.xml` (`PerMonitorV2`), `wizard-sidebar.bmp`, `wizard-small.bmp`
+
+### Honest Remaining Limitations (Verified 2026-12-22)
+
+- **CLI Chat Streaming (`ai_live_exec.src`):** `agy`, `codex`, `kimi-cli`, and `grok-cli` now stream live over `std/pty` (`pty_read_max` + `emit`/`flush`, zero temp files for `agy`, early exit on `event=="result"`). However, `codex`, `kimi-cli`, and `grok-cli` return raw PTY chunks with no structured token usage (`usage_reported: false`).
+- **AGY Conversation Resume:** `--conversation <id>` is wired in `ai_live_exec.src`, `lumeclaw_cli.src` (`--ai-stream` 10th arg), and `desk_tick_and_helpers.src`; `st.chat_conv_id` exists in state, though automatic capture/persistence of `conversation_id` across turns/restarts in the desktop UI is not yet wired.
+- **AGY Quota Probe:** Fixed to use `agy usage --json` (verified live on `agy 1.6.2`: `remaining_pct: 77`).
+- **Binary Formal Certs:** Only `build/lumeclaw-archmap.exe` is certified (`badge: "verified"`, `kernel_verified: true`, `source_bound: true`). The other 9 PE64 binaries were built without `--cert`.
+- **Visual Polish:** 4 screenshots (`v7_hoje.png`, `v7_chat.png`, `v7_flight-recorder.png`, `v7_scheduler.png`) verified clean with zero tofu `□` glyphs; minor cosmetic note: Scheduler `id (ex.: sc-101)` placeholder clips the closing `)` at `width(140)`.
+- **Historical Gate Counters:** `phase_wave26_gate`, `phase_wave27_gate`, and `lumeclaw_master_gate` exit `0` but still print hardcoded legacy counters (`cli_commands: 26`, `desktop_pages: 26`, `total_verified_files: 167`).
+- **Unrelated Lume Stdlib Tests:** `lume test` reports 5–6 unrelated stdlib failures (`std/confine`, `std/capture`, `test_stack_limit`) while all `test_lc_*` project tests pass.
 
 ---
 

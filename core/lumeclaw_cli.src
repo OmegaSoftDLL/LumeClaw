@@ -19,11 +19,13 @@ use core/db/state_repo
 use runtime/providers/live_drivers
 use runtime/providers/live_stream_client
 use runtime/providers/live_chat_runner
+use runtime/providers/ai_live_exec
 use desktop/os-bridge/conpty_runner
 use desktop/os-bridge/win32_live_bridge
 use runtime/router/hardware_fit
 use core/security/kill_switch
 use core/security/policy_engine
+use core/security/path_guard
 use core/security/taint_guard
 use core/telemetry/doctor_and_decisions
 use core/telemetry/otel_genai
@@ -32,8 +34,10 @@ use orchestration/agents_catalog
 use protocols/mcp/catalog
 use protocols/a2a/live_a2a_client
 use protocols/sync/live_sync_engine
+use intelligence/code-intel/repo_scanner_engine
+use core/security/redactor
 
-fn lc_cli_command_count() -> int = 26
+fn lc_cli_command_count() -> int = 36
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -86,7 +90,17 @@ fn lc_cli_help_json() -> str =
       jv_str("--win32-env"),
       jv_str("--a2a-discover <base_url>"),
       jv_str("--a2a-submit <base_url> <token> <id> <skill> <prompt>"),
-      jv_str("--sync-bundle-verify <bundle_json> <receiver_seed> <nonce12>")
+      jv_str("--sync-bundle-verify <bundle_json> <receiver_seed> <nonce12>"),
+      jv_str("--ai-chat <provider> <model> <base_url> <vault_key> <prompt_file>"),
+      jv_str("--ai-stream <provider> <model> <base_url> <vault_key> <prompt_file> <workdir> <effort> <mode> [conv_id]"),
+      jv_str("--agy-status"),
+      jv_str("--provider-test <provider> <base_url> <vault_key>"),
+      jv_str("--vault-audit"),
+      jv_str("--repo-scan <dir>"),
+      jv_str("--git-diff <dir>"),
+      jv_str("--git-revert <dir> <rel_path>"),
+      jv_str("--git-worktrees <dir>"),
+      jv_str("--ambient-snapshot")
     ]))
   ]))
 
@@ -359,6 +373,49 @@ fn lc_cli_dispatch() -> str =
     else if cmd == "--sync-bundle-verify" and argc >= 5 then
       let rpriv = lc_crypto_sha256_raw(os_arg_at(3)) in
       lc_lsync_verify_bundle_json(os_arg_at(2), rpriv, os_arg_at(4))
+    else if cmd == "--ai-chat" and argc >= 7 then
+      let bu = let x = os_arg_at(4) in if x == "-" then "" else x in
+      let vk = let x = os_arg_at(5) in if x == "-" then "" else x in
+      lc_aie_chat_exec(os_arg_at(2), os_arg_at(3), bu, vk, os_arg_at(6))
+    else if cmd == "--ai-stream" and argc >= 7 then
+      let bu = let x = os_arg_at(4) in if x == "-" then "" else x in
+      let vk = let x = os_arg_at(5) in if x == "-" then "" else x in
+      let wd = if argc >= 8 then (let x = os_arg_at(7) in if x == "-" then "." else x) else "." in
+      let eff = if argc >= 9 then os_arg_at(8) else "medium" in
+      let md = if argc >= 10 then os_arg_at(9) else "auto" in
+      let cid = if argc >= 11 then (let x = os_arg_at(10) in if x == "-" then "" else x) else "" in
+      lc_aie_chat_stream_exec(os_arg_at(2), os_arg_at(3), bu, vk, os_arg_at(6), wd, eff, md, cid)
+    else if cmd == "--agy-status" then
+      lc_aie_agy_status_json()
+    else if cmd == "--provider-test" and argc >= 3 then
+      let bu = if argc >= 4 then (let x = os_arg_at(3) in if x == "-" then "" else x) else "" in
+      let vk = if argc >= 5 then (let x = os_arg_at(4) in if x == "-" then "" else x) else "" in
+      lc_aie_provider_test_json(os_arg_at(2), bu, vk)
+    else if cmd == "--vault-audit" then
+      lc_aie_vault_audit_json()
+    else if cmd == "--repo-scan" and argc >= 3 then
+      lc_rscan_dir_json(os_arg_at(2), 5, 120)
+    else if cmd == "--git-diff" and argc >= 3 then
+      let d = os_arg_at(2) in
+      let sr = os_run_capture_limit("git", ["-C", d, "status", "--short"], 16384, 5000) in
+      let dr = os_run_capture_limit("git", ["-C", d, "diff"], 65536, 5000) in
+      json_write(jv_obj([jv_field("ok", jv_bool(dr.exit_code == 0)), jv_field("summary", jv_str(if count(sr.out) > 0 then "git status:\n" + sr.out else "git status: limpo")), jv_field("diff", jv_str(if count(dr.out) > 0 then dr.out else "## Sem diff pendente\n"))]))
+    else if cmd == "--git-revert" and argc >= 4 then
+      let d = os_arg_at(2) in
+      let rel = os_arg_at(3) in
+      let pc = lc_path_check_relative(rel) in
+      if pc.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("path_guard: " + pc.reason))]))
+      else
+        let r = os_run_capture_limit("git", ["-C", d, "checkout", "--", rel], 4096, 5000) in
+        json_write(jv_obj([jv_field("ok", jv_bool(r.exit_code == 0)), jv_field("file", jv_str(rel)), jv_field("err", jv_str(r.err))]))
+    else if cmd == "--git-worktrees" and argc >= 3 then
+      let r = os_run_capture_limit("git", ["-C", os_arg_at(2), "worktree", "list"], 16384, 5000) in
+      json_write(jv_obj([jv_field("ok", jv_bool(r.exit_code == 0)), jv_field("out", jv_str(r.out)), jv_field("err", jv_str(r.err))]))
+    else if cmd == "--ambient-snapshot" then
+      let ps = os_run_capture_limit("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 5 -ExpandProperty MainWindowTitle"], 4096, 5000) in
+      let clean = lc_redact_text(if count(ps.out) > 0 then ps.out else "Sem janela ativa") in
+      json_write(jv_obj([jv_field("ok", jv_bool(ps.exit_code == 0)), jv_field("text", jv_str(clean))]))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -391,7 +448,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 26 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 36 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

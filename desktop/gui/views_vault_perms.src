@@ -1,0 +1,277 @@
+## desktop/gui/views_vault_perms.src -- Wave B real pages:
+## 1. VaultPage: 14 built-in keys + custom key CRUD backed by REAL std/keychain
+##    (Windows Credential Manager), live non-blocking connection test, hygiene
+##    audit banner (--vault-audit), and Argon2id password change.
+## 2. PermissionsPage: Global bypass toggle + 12 real tool switches in SQLite.
+## 3. SettingsPage: Orquestrador (12 providers + default model/effort/compaction/
+##    swarm/router/budget), Canais (real Companion start/stop), Licença &
+##    Segurança (KS, Lock, Diagnostics JSON export, E2EE roundtrip test).
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/uicode
+use std/json
+use desktop/gui/desk_theme_and_db
+use core/auth/secrets_vault
+
+priv fn lc_vvp_builtin_defs() = [
+  {k: "OPENAI_API_KEY", lbl: "OpenAI API", prov: "openai", desc: "GPT-4o / o3 / Whisper STT"},
+  {k: "ANTHROPIC_API_KEY", lbl: "Anthropic API", prov: "anthropic", desc: "Claude Sonnet / Opus"},
+  {k: "OPENROUTER_API_KEY", lbl: "OpenRouter API", prov: "openrouter", desc: "Roteador multi-modelo"},
+  {k: "GEMINI_API_KEY", lbl: "Google Gemini", prov: "gemini", desc: "Gemini 2.5 Pro/Flash"},
+  {k: "DEEPSEEK_API_KEY", lbl: "DeepSeek API", prov: "deepseek", desc: "DeepSeek V3 / R1"},
+  {k: "QWEN_API_KEY", lbl: "Qwen DashScope", prov: "qwen", desc: "Qwen 2.5 / Qwen 3"},
+  {k: "KIMI_API_KEY", lbl: "Kimi Moonshot", prov: "kimi", desc: "Kimi K2"},
+  {k: "GROK_API_KEY", lbl: "xAI Grok", prov: "grok", desc: "Grok 3 / 4"},
+  {k: "ZAI_API_KEY", lbl: "Z.ai GLM", prov: "zai", desc: "GLM-4.5 Anthropic-compat"},
+  {k: "MINIMAX_API_KEY", lbl: "MiniMax API", prov: "minimax", desc: "MiniMax M2"},
+  {k: "TELEGRAM_BOT_TOKEN", lbl: "Telegram Bot", prov: "", desc: "Bot remoto & alertas"},
+  {k: "GITHUB_TOKEN", lbl: "GitHub PAT", prov: "", desc: "Repos, PRs & issues"},
+  {k: "A2A_SERVER_TOKEN", lbl: "A2A Bearer Token", prov: "", desc: "Autenticação federação"},
+  {k: "COMPANION_TOKEN", lbl: "Companion Token", prov: "", desc: "HTTP/SSE Companion"}
+]
+
+priv fn lc_vvp_key_row(st, k: str, lbl: str, prov: str, desc: str, act) =
+  let g = lc_vault_get(k) in
+  let ok = g.ok == 1 and count(g.value) > 0 in
+  let masked = if ok then lc_vault_mask(g.value) else "não configurada" in
+  ui_row([ui_gap(8), ui_align("center"), ui_pad2(8, 5), ui_radius(8), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_wrap()], [
+    ui_col([ui_width(185), ui_gap(1)], [
+      ui_label([ui_bold(), ui_size(12), ui_fg(tk_text())], lbl),
+      ui_label([ui_size(10), ui_mono(), ui_fg(tk_muted())], k)
+    ]),
+    ui_col([ui_grow(1), ui_gap(1)], [
+      ui_label([ui_size(11), ui_fg(if ok then tk_ok() else tk_muted()), ui_mono()], masked),
+      ui_label([ui_size(10), ui_fg(tk_muted())], desc)
+    ]),
+    ui_badge(if ok then "ok" else "warn", if ok then "KEYCHAIN" else "AUSENTE"),
+    ui_button_quiet([ui_click(act("vault-pick:" + k))], "Editar"),
+    if count(prov) > 0 then ui_button([ui_click(act("prov-test:" + prov))], "Testar") else ui_none(),
+    if ok then ui_button_quiet([ui_click(act("vault-del-key:" + k))], "Limpar") else ui_none()
+  ])
+
+priv fn lc_vvp_render_builtin(st, defs, act) = match defs
+    Nil        => Nil
+    Cons(h, t) => Cons(lc_vvp_key_row(st, h.k, h.lbl, h.prov, h.desc, act), lc_vvp_render_builtin(st, t, act))
+
+priv fn lc_vvp_render_custom(st, rows, act) = match rows
+    Nil           => Nil
+    Cons(r, rest) => match r
+        Cons(k, Cons(lbl, Cons(desc, Cons(svc, more)))) => Cons(lc_vvp_key_row(st, k, lbl, "", desc + " (" + svc + ")", act), lc_vvp_render_custom(st, rest, act))
+        _                                               => lc_vvp_render_custom(st, rest, act)
+
+fn lc_view_vault_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  if st.locked == 1 or st.ks_engaged == 1 then
+    ui_card([ui_self("stretch"), ui_border(tk_danger(), 2), ui_gap(10), ui_pad(18)], [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_badge("danger", "REDACTED"),
+        ui_heading(3, "Vault Protegido (Fail-Closed)")
+      ]),
+      ui_text("Credenciais ocultas porque a sessão está bloqueada ou o Kill Switch está ativo."),
+      ui_row([ui_gap(8)], [
+        if st.ks_engaged == 1 then ui_button_main([ui_click(act("toggle-ks"))], "Liberar Kill Switch") else ui_none()
+      ])
+    ])
+  else
+    ui_col([ui_gap(12), ui_grow(1)], [
+      lc_ui_page_header(
+        "Vault & Credenciais",
+        "Cofre real no Windows Credential Manager (std/keychain) -- zero texto claro em SQLite ou args CLI",
+        "lock",
+        "backend: " + lc_vault_backend(),
+        [
+          ui_button([ui_click(act("vault-audit-async"))], "Auditar Higiene"),
+          ui_button([ui_click(act("prov-test:agy"))], "Testar AGY"),
+          ui_button([ui_click(act("prov-test:ollama"))], "Testar Ollama")
+        ]
+      ),
+      if count(st.vault_audit_json) > 0 then
+        lc_ui_section_card("Resultado da Auditoria & Teste de Conexão", "Executado via lumeclaw-cli.exe (não-bloqueante)", [
+          ui_code_numbered([ui_self("stretch"), ui_height(90)], "json", st.vault_audit_json)
+        ])
+      else ui_none(),
+      lc_ui_section_card("Salvar ou Atualizar Segredo no OS Keychain", "Qualquer chave built-in ou customizada (gravada via std/keychain)", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_input([ui_id("vk-in"), ui_width(250)], "Nome (ex.: OPENAI_API_KEY)", st.vault_key_draft, fn(s) => inp("vault-key", s)),
+          ui_input([ui_id("vl-in"), ui_grow(1)], "Rótulo opcional...", st.vault_label_draft, fn(s) => inp("vault-label", s))
+        ]),
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("vv-in"), ui_grow(1)], "Valor secreto (vai direto ao OS Keychain)...", st.vault_val_draft, fn(s) => inp("vault-val", s)),
+          ui_button_main([ui_click(act("vault-keychain-save"))], "Salvar no Keychain")
+        ]),
+        ui_quiet("Formato obrigatório: A-Z, 0-9 e _ (2-64 chars, inicia com maiúscula; ex.: OPENAI_API_KEY).")
+      ]),
+      lc_ui_section_card("Chaves Built-In (14) -- Mascaradas", "Nenhuma chave inteira sai do OS Keychain para a tela", [
+        ui_col([ui_gap(5)], lc_vvp_render_builtin(st, lc_vvp_builtin_defs(), act))
+      ]),
+      if st.vault_custom_rows != Nil then
+        lc_ui_section_card("Chaves Customizadas", "Persistidas no OS Keychain + metadados SQLite", [
+          ui_col([ui_gap(5)], lc_vvp_render_custom(st, st.vault_custom_rows, act))
+        ])
+      else ui_none(),
+      lc_ui_section_card("Alterar Senha Mestra (Argon2id RFC 9106)", "Hash OWASP 19 MiB / 2 passes -- nunca PIN inseguro", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_input([ui_id("vpw-cur"), ui_width(190)], "Senha atual...", st.vault_cur_pw, fn(s) => inp("vault-cur-pw", s)),
+          ui_input([ui_id("vpw-new"), ui_width(210), ui_submit(act("vault-pw-change"))], "Nova senha (8+ chars)...", st.vault_new_pw, fn(s) => inp("vault-new-pw", s)),
+          ui_button_main([ui_click(act("vault-pw-change"))], "Atualizar Senha")
+        ]),
+        ui_quiet("Elevação Win32: " + (if st.elevated == 1 then "sim" else "não") + " | Sessão WTS: " + str(st.console_session) + " | DB: " + st.db_path)
+      ])
+    ])
+
+## --- Real PermissionsPage (12 tools + global bypass persisted in SQLite) ---
+
+priv fn lc_vvp_tools_defs() = [
+  {id: "Read", cat: "Leitura", desc: "Ler arquivos do workspace"},
+  {id: "Glob", cat: "Leitura", desc: "Buscar arquivos por padrão"},
+  {id: "Grep", cat: "Leitura", desc: "Buscar conteúdo em arquivos"},
+  {id: "Write", cat: "Escrita", desc: "Criar ou sobrescrever arquivos"},
+  {id: "Edit", cat: "Escrita", desc: "Editar trechos cirurgicamente"},
+  {id: "Bash", cat: "Execução", desc: "Executar comandos shell/ConPTY"},
+  {id: "Task", cat: "Agentes", desc: "Disparar subagentes paralelos"},
+  {id: "TodoWrite", cat: "Planejamento", desc: "Gerenciar lista de tarefas"},
+  {id: "AskUserQuestion", cat: "Interação", desc: "Perguntar ao operador antes de agir"},
+  {id: "WebSearch", cat: "Rede", desc: "Pesquisar na web (default OFF)"},
+  {id: "WebFetch", cat: "Rede", desc: "Buscar URL via SSRF guard (default OFF)"},
+  {id: "NotebookEdit", cat: "Escrita", desc: "Editar notebooks .ipynb (default OFF)"}
+]
+
+priv fn lc_vvp_tool_row(id: str, cat: str, desc: str, enabled: int, act) =
+  ui_row([ui_gap(8), ui_align("center"), ui_pad2(10, 6), ui_radius(8), ui_bg(tk_sunken()), ui_border(tk_border(), 1)], [
+    ui_badge(if enabled == 1 then "ok" else "danger", if enabled == 1 then "ON" else "OFF"),
+    ui_label([ui_bold(), ui_size(12), ui_mono(), ui_width(145)], id),
+    ui_label([ui_size(11), ui_fg(tk_muted()), ui_width(95)], cat),
+    ui_label([ui_size(12), ui_fg(tk_text()), ui_grow(1)], desc),
+    ui_button([ui_click(act("perm-toggle:" + id))], if enabled == 1 then "Desativar" else "Ativar")
+  ])
+
+priv fn lc_vvp_render_tools(db_states, defs, act) = match defs
+    Nil        => Nil
+    Cons(h, t) => let on = if str_find(db_states, "[" + h.id + "=1]", 0) >= 0 then 1 else 0 in
+        Cons(lc_vvp_tool_row(h.id, h.cat, h.desc, on, act), lc_vvp_render_tools(db_states, t, act))
+
+fn lc_view_permissions_real(st, cb) =
+  let act = cb.act in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header(
+      "Permissões & Autonomia",
+      "Controle granular por ferramenta + bypass total (persistidos em SQLite settings)",
+      "warn",
+      if st.perm_bypass == 1 then "BYPASS ON" else "GUARDRAIL ON",
+      [
+        ui_button([ui_click(act("perm-bypass-toggle"))], if st.perm_bypass == 1 then "Desativar Bypass Total" else "Ativar Bypass Total")
+      ]
+    ),
+    if st.perm_bypass == 1 then
+      ui_card([ui_bg(tk_sunken()), ui_border(tk_warn(), 2), ui_pad(10)], [
+        ui_label([ui_bold(), ui_fg(tk_warn())], "ATENÇÃO: Bypass total ativado -- ferramentas autorizadas sem confirmação manual. Kill Switch continua acima de tudo.")
+      ])
+    else ui_none(),
+    lc_ui_section_card("Ferramentas (12 switches persistentes)", "Cada mudança grava tool:<id> imediatamente na tabela settings", [
+      ui_col([ui_gap(5)], lc_vvp_render_tools(st.perm_states_str, lc_vvp_tools_defs(), act))
+    ])
+  ])
+
+## --- Real Upgraded SettingsPage (4 tabs matching OmegaClaw v7.1.0) ---
+
+fn lc_view_settings_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let prov_opts = [
+    ui_option("agy", "AGY (Antigravity CLI)"),
+    ui_option("ollama", "Ollama Local"),
+    ui_option("lmstudio", "LM Studio Local"),
+    ui_option("openai", "OpenAI API"),
+    ui_option("anthropic", "Anthropic API"),
+    ui_option("openrouter", "OpenRouter"),
+    ui_option("gemini", "Google Gemini"),
+    ui_option("deepseek", "DeepSeek"),
+    ui_option("qwen", "Qwen DashScope"),
+    ui_option("kimi", "Kimi Moonshot"),
+    ui_option("kimi-cli", "Kimi CLI"),
+    ui_option("grok", "xAI Grok"),
+    ui_option("grok-cli", "Grok CLI"),
+    ui_option("zai", "Z.ai GLM"),
+    ui_option("minimax", "MiniMax"),
+    ui_option("codex", "Codex CLI")
+  ] in
+  let eff_opts = [
+    ui_option("low", "Low"),
+    ui_option("medium", "Medium"),
+    ui_option("high", "High"),
+    ui_option("xhigh", "XHigh")
+  ] in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Configurações", "Orquestrador, Modelos, Swarm, Budget Guard, Canais Companion & Segurança", "settings", "v1.0.0", [
+      ui_button([ui_click(act("toggle-theme"))], if st.dark_mode == 1 then "Tema Light" else "Tema Dark"),
+      ui_button([ui_click(act("discover-clis-async"))], "Re-escanear CLIs")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.set_tab, "geral", "Orquestrador & Geral", act("set-geral")),
+      lc_ui_tab_btn(st.set_tab, "canais", "Canais & Companion", act("set-canais")),
+      lc_ui_tab_btn(st.set_tab, "seg", "Segurança & Saúde", act("set-seg")),
+      lc_ui_tab_btn(st.set_tab, "sync", "Sync E2EE", act("set-sync"))
+    ]),
+    if st.set_tab == "canais" then
+      lc_ui_section_card("Web Companion HTTP + SSE + A2A", "Gerenciamento real de processo (lumeclaw-companion.exe)", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_badge(if st.companion_job.active == 1 then "ok" else "warn", if st.companion_job.active == 1 then "RODANDO" else "PARADO"),
+          ui_input([ui_id("comp-port"), ui_width(100)], "18130", st.companion_port, fn(s) => inp("comp-port", s)),
+          if st.companion_job.active == 1 then
+            ui_button([ui_click(act("companion-stop"))], "Parar Companion")
+          else
+            ui_button_main([ui_click(act("companion-start"))], "Iniciar Companion")
+        ]),
+        ui_quiet("Usa COMPANION_TOKEN do OS Keychain (gera automaticamente se ausente). Rotas: /health, /.well-known/agent.json, /api/a2a/tasks, /metrics."),
+        ui_code_numbered([ui_self("stretch"), ui_height(110)], "text", if count(st.companion_job.buf) > 0 then st.companion_job.buf else "Companion idle.")
+      ])
+    else if st.set_tab == "seg" then
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Segurança & Kill Switch Persistente", "Estado sincronizado com SQLite v178", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_badge(if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "KILL SWITCH ATIVO" else "ARMED"),
+            ui_button([ui_click(act("toggle-ks"))], if st.ks_engaged == 1 then "Liberar Kill Switch" else "Ativar Kill Switch"),
+            ui_button([ui_click(act("toggle-lock"))], "Bloquear Sessão (Ctrl+L)"),
+            ui_button_main([ui_click(act("diag-export"))], "Exportar diagnostics.json")
+          ])
+        ]),
+        lc_ui_section_card("Saúde do Sistema", "Sondagem real Win32 / Hardware / SQLite", [
+          ui_text("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | CPU cores: " + str(st.cores) + " | Elevado: " + (if st.elevated == 1 then "sim" else "não")),
+          ui_text("Banco SQLite: " + st.db_path + " | Áudio: " + st.audio_status),
+          ui_text("CLIs encontrados: " + str(st.providers_found) + (if st.cli_job.active == 1 then " (escaneando...)" else ""))
+        ])
+      ])
+    else if st.set_tab == "sync" then
+      lc_ui_section_card("Teste Real E2EE Sync (X25519 + AES-256-GCM)", "Constrói e verifica bundle assinado via live_sync_engine.src", [
+        ui_row([ui_gap(8)], [
+          ui_button_main([ui_click(act("sync-e2ee-test"))], "Testar Roundtrip E2EE Agora")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sync_test_result)
+      ])
+    else
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Provedor & Modelo Padrão (13 opções)", "Persistidos em SQLite; chaves lidas exclusivamente do OS Keychain", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_select([ui_width(185)], prov_opts, st.chat_provider, fn(v) => inp("chat-provider", v)),
+            ui_input([ui_id("oll-mod"), ui_width(180)], "qwen2.5:7b", st.ollama_model, fn(s) => inp("ollama-model", s)),
+            ui_select([ui_width(115)], eff_opts, st.chat_effort, fn(v) => inp("chat-effort", v)),
+            ui_input([ui_id("oll-url"), ui_grow(1)], "URL base (opcional p/ local)", st.ollama_url, fn(s) => inp("ollama-url", s))
+          ]),
+          ui_row([ui_gap(8), ui_wrap()], [
+            ui_button_main([ui_click(act("save-ollama"))], "Salvar Configuração"),
+            ui_button([ui_click(act("prov-test:" + st.chat_provider))], "Testar Conexão Agora")
+          ])
+        ]),
+        lc_ui_section_card("Teto de Gasto Diário & CLIs Detectados", "Budget Guard em centavos USD (ex.: 500 = $5.00/dia)", [
+          ui_row([ui_gap(8), ui_align("center")], [
+            ui_input([ui_id("cap-set"), ui_width(140)], "500", st.daily_cap_draft, fn(s) => inp("daily-cap", s)),
+            ui_button([ui_click(act("spend-save-cap"))], "Salvar Teto"),
+            ui_spacer(),
+            ui_badge("info", if st.cli_job.active == 1 then "Escaneando PATH..." else str(st.providers_found) + " CLIs")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.cli_discovery_json)
+        ])
+      ])
+  ])

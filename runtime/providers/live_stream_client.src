@@ -157,6 +157,115 @@ fn lc_stream_probe_cli() -> str =
             jv_field("status", jv_str("ok"))
         ]))
 
+## --- Live Delta Emission & Real Usage Parsing (P0.1 + P0.2) ---
+
+priv fn lc_stream_parse_sse_usage(data: str, tin: int, tout: int, rep: int) =
+  let p = json_parse(data) in
+  if not p.ok then {tin: tin, tout: tout, rep: rep}
+  else
+    let u = json_get(p.value, "usage") in
+    let pt = json_int(json_get(u, "prompt_tokens")) in
+    let ct = json_int(json_get(u, "completion_tokens")) in
+    let it = json_int(json_get(u, "input_tokens")) in
+    let ot = json_int(json_get(u, "output_tokens")) in
+    let mt = json_get(p.value, "message") in
+    let mu = json_get(mt, "usage") in
+    let mit = json_int(json_get(mu, "input_tokens")) in
+    let mot = json_int(json_get(mu, "output_tokens")) in
+    let n_in = if pt > 0 then pt else if it > 0 then it else if mit > 0 then mit else tin in
+    let n_out = if ct > 0 then ct else if ot > 0 then ot else if mot > 0 then mot else tout in
+    let n_rep = if pt > 0 or ct > 0 or it > 0 or ot > 0 or mit > 0 or mot > 0 then 1 else rep in
+    {tin: n_in, tout: n_out, rep: n_rep}
+
+priv fn lc_stream_sse_emit_loop(s, provider: str, timeout_ms: int, left: int, events: int, acc: str, tin: int, tout: int, rep: int) =
+    if left <= 0 then
+        {ok: 1, events: events, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: "", why: "limit"}
+    else
+        let r = sse_next(s, timeout_ms) in
+        if r.k == "event" then
+            let tok = lc_stream_extract_token(provider, r.data) in
+            let em = if count(tok) > 0 then let e1 = emit(tok) in let f1 = flush() in 1 else 0 in
+            let u = lc_stream_parse_sse_usage(r.data, tin, tout, rep) in
+            lc_stream_sse_emit_loop(s, provider, timeout_ms, left - 1, events + 1, acc + tok, u.tin, u.tout, u.rep)
+        else if r.k == "end" then
+            {ok: 1, events: events, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: "", why: "end"}
+        else if r.k == "none" then
+            {ok: 1, events: events, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: "", why: "timeout"}
+        else
+            {ok: 0, events: events, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: r.err, why: r.why}
+
+fn lc_stream_sse_emit(method: str, url: str, headers: any, body: str, provider: str, allow_local: int, timeout_ms: int, max_events: int) =
+    let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+    let sr = lc_ssrf_check_url(url, mode) in
+    if sr.ok != 1 then
+        {ok: 0, events: 0, text: "", tokens_in: 0, tokens_out: 0, usage_reported: 0, err: sr.reason, why: "ssrf"}
+    else
+        let safe_ms = lc_stream_timeout_safe(if timeout_ms < 0 then 0 else if timeout_ms > 600000 then 600000 else timeout_ms) in
+        let safe_max = if max_events < 1 then 1 else if max_events > 2000 then 2000 else max_events in
+        let tr = if allow_local == 1 then "https+loopback" else "https" in
+        let o0 = sse_options() in
+        let opts = {o0 with ms: safe_ms, again: 0, transport: tr} in
+        let s = sse_open(method, url, headers, body, opts) in
+        let res = lc_stream_sse_emit_loop(s, provider, safe_ms, safe_max, 0, "", 0, 0, 0) in
+        let cl = sse_close(s) in
+        res
+
+priv fn lc_stream_ndjson_emit_vals(vs: any, acc: str, tin: int, tout: int, rep: int) = match vs
+    Nil        => {text: acc, tin: tin, tout: tout, rep: rep}
+    Cons(v, t) => if v.ok then
+            let d1 = json_str(json_get(v.value, "response")) in
+            let d = if count(d1) > 0 then d1 else json_str(json_get(json_get(v.value, "message"), "content")) in
+            let em = if count(d) > 0 then let e1 = emit(d) in let f1 = flush() in 1 else 0 in
+            let pe = json_int(json_get(v.value, "prompt_eval_count")) in
+            let ec = json_int(json_get(v.value, "eval_count")) in
+            let n_in = if pe > 0 then pe else tin in
+            let n_out = if ec > 0 then ec else tout in
+            let n_rep = if pe > 0 or ec > 0 then 1 else rep in
+            lc_stream_ndjson_emit_vals(t, acc + d, n_in, n_out, n_rep)
+        else
+            lc_stream_ndjson_emit_vals(t, acc, tin, tout, rep)
+
+priv fn lc_stream_ndjson_emit_loop(s, q, timeout_ms: int, left: int, chunks: int, lines: int, acc: str, tin: int, tout: int, rep: int) =
+    if left <= 0 then
+        {ok: 1, chunks: chunks, lines: lines, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: "", why: "limit"}
+    else
+        let r = http_read(s, timeout_ms) in
+        if r.k == "data" then
+            let parsed = json_lines_in(q, r.data) in
+            let n_lines = lc_stream_ndjson_len(parsed.values, 0) in
+            let ev = lc_stream_ndjson_emit_vals(parsed.values, acc, tin, tout, rep) in
+            if count(parsed.err) > 0 then
+                {ok: 0, chunks: chunks + 1, lines: lines + n_lines, text: ev.text, tokens_in: ev.tin, tokens_out: ev.tout, usage_reported: ev.rep, err: parsed.err, why: "limit"}
+            else
+                lc_stream_ndjson_emit_loop(s, parsed.q, timeout_ms, left - 1, chunks + 1, lines + n_lines, ev.text, ev.tin, ev.tout, ev.rep)
+        else if r.k == "end" then
+            {ok: 1, chunks: chunks, lines: lines, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: "", why: "end"}
+        else if r.k == "none" then
+            {ok: 1, chunks: chunks, lines: lines, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: "", why: "timeout"}
+        else
+            {ok: 0, chunks: chunks, lines: lines, text: acc, tokens_in: tin, tokens_out: tout, usage_reported: rep, err: r.err, why: r.why}
+
+fn lc_stream_ndjson_emit(method: str, url: str, headers: any, body: str, allow_local: int, timeout_ms: int, max_chunks: int) =
+    let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+    let sr = lc_ssrf_check_url(url, mode) in
+    if sr.ok != 1 then
+        {ok: 0, status: 0, chunks: 0, lines: 0, text: "", tokens_in: 0, tokens_out: 0, usage_reported: 0, err: sr.reason, why: "ssrf"}
+    else
+        let safe_ms = lc_stream_timeout_safe(if timeout_ms < 0 then 0 else if timeout_ms > 600000 then 600000 else timeout_ms) in
+        let safe_max = if max_chunks < 1 then 1 else if max_chunks > 2000 then 2000 else max_chunks in
+        let tr = if allow_local == 1 then "https+loopback" else "https" in
+        let o0 = http_options() in
+        let opts = {o0 with ms: safe_ms, transport: tr} in
+        let s = http_open_with(method, url, headers, body, opts) in
+        if s.ok != 1 then
+            let cl = http_close(s) in
+            {ok: 0, status: s.status, chunks: 0, lines: 0, text: "", tokens_in: 0, tokens_out: 0, usage_reported: 0, err: s.err, why: s.why}
+        else
+            let q0 = lines_new(1048576) in
+            let res = lc_stream_ndjson_emit_loop(s, q0, safe_ms, safe_max, 0, 0, "", 0, 0, 0) in
+            let cl = http_close(s) in
+            {ok: res.ok, status: s.status, chunks: res.chunks, lines: res.lines, text: res.text, tokens_in: res.tokens_in, tokens_out: res.tokens_out, usage_reported: res.usage_reported, err: res.err, why: res.why}
+
 ## --- Tests ---
 
 fn test_lc_stream_ssrf_blocks_before_socket() =

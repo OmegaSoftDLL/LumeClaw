@@ -486,7 +486,7 @@ fn lc_desk_db_record_assistant(db_path: str, session_id: str, reply: str, seq_hi
     else
         let sch = lc_db_apply_schema(o.db) in
         let mid = session_id + "-a-" + str(seq_hint + 1) in
-        let m_ok = lc_repo_message_append(o.db, mid, session_id, "assistant", reply, 0, count(reply)) in
+        let m_ok = lc_repo_message_append(o.db, mid, session_id, "assistant", reply, 0, 0) in
         let cl = sqlite_close(o.db) in
         if sch.ok == 1 and m_ok == 1 and cl == 1 then
             1

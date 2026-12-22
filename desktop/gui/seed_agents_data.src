@@ -1,0 +1,151 @@
+## desktop/gui/seed_agents_data.src -- Complete canonical registry of ALL 107
+## seed agents across 17 squads (OmegaClaw v7.1.0 parity), INSERT-ONLY into
+## SQLite `agents` so user customizations are never overwritten.
+use std/sqlite
+use core/db/schema_v178
+
+priv fn lc_sa_ins(db, id: str, name: str, role: str, model: str, desc: str) -> int =
+  let cfg = "{\"desc\":\"" + desc + "\",\"seed\":true}" in
+  let r = sqlite_query(db, "INSERT OR IGNORE INTO agents (id, name, role, model, enabled, config_json, updated_at) VALUES (?1, ?2, ?3, ?4, 1, ?5, datetime('now'));", [id, name, role, model, cfg]) in
+  r.ok
+
+priv fn lc_sa_ins_list(db, xs, acc: int) -> int = match xs
+    Nil        => acc
+    Cons(a, t) => lc_sa_ins_list(db, t, acc + lc_sa_ins(db, a.id, a.name, a.role, a.model, a.desc))
+
+fn lc_sa_batch_swarm_and_harness() = [
+  {id: "swarm-auditor", name: "Swarm Auditor", role: "swarm", model: "default", desc: "General adversarial auditor"},
+  {id: "swarm-auth-auditor", name: "Swarm Auth Auditor", role: "swarm", model: "default", desc: "Auth and session boundary checks"},
+  {id: "swarm-bug-hypothesis", name: "Bug Hypothesis Hunter", role: "swarm", model: "default", desc: "Generates ranked root-cause hypotheses"},
+  {id: "swarm-code-explorer", name: "Swarm Code Explorer", role: "swarm", model: "default", desc: "Traces files and call graphs"},
+  {id: "swarm-contract-checker", name: "Contract Checker", role: "swarm", model: "default", desc: "Validates API and schema contracts"},
+  {id: "swarm-doc-drift", name: "Doc Drift Detector", role: "swarm", model: "default", desc: "Detects docs/code mismatch"},
+  {id: "swarm-doc-validator", name: "Doc Validator", role: "swarm", model: "default", desc: "Checks completeness and links"},
+  {id: "swarm-explorer", name: "Swarm Explorer", role: "swarm", model: "default", desc: "Fast workspace reconnaissance"},
+  {id: "swarm-isolation", name: "Isolation Inspector", role: "swarm", model: "default", desc: "Verifies tenant/workspace isolation"},
+  {id: "swarm-owasp", name: "Swarm OWASP Scanner", role: "swarm", model: "default", desc: "OWASP Top 10 pattern scanner"},
+  {id: "swarm-researcher", name: "Swarm Researcher", role: "swarm", model: "default", desc: "Deep technical research worker"},
+  {id: "swarm-secrets", name: "Swarm Secrets Scanner", role: "swarm", model: "default", desc: "Scans for leaked credentials"},
+  {id: "swarm-spec-coverage", name: "Spec Coverage Validator", role: "swarm", model: "default", desc: "Checks spec-to-code coverage"},
+  {id: "swarm-test-coverage", name: "Test Coverage Analyst", role: "swarm", model: "default", desc: "Identifies untested paths"},
+  {id: "swarm-web-researcher", name: "Swarm Web Researcher", role: "swarm", model: "default", desc: "External docs verification"},
+  {id: "skill-creator", name: "Skill Creator", role: "skill-creator", model: "default", desc: "Authors reusable SKILL.md modules"},
+  {id: "harness-planner", name: "Harness Planner", role: "harness", model: "default", desc: "Decomposes projects into sprints"},
+  {id: "harness-coder", name: "Harness Coder", role: "harness", model: "default", desc: "Implements sprint deliverables"},
+  {id: "harness-evaluator", name: "Harness Evaluator", role: "harness", model: "default", desc: "Grades sprint acceptance criteria"},
+  {id: "spec-builder", name: "Spec Builder", role: "pipeline-spec", model: "default", desc: "Produces formal SPEC.md"},
+  {id: "spec-validator", name: "Spec Validator", role: "pipeline-spec", model: "default", desc: "Validates SPEC invariants"},
+  {id: "spec-enricher", name: "Spec Enricher", role: "enrich", model: "default", desc: "Expands requirements with edge cases"},
+  {id: "spec-validator-enrich", name: "Enrich Spec Validator", role: "enrich", model: "default", desc: "Audits enriched specification"}
+]
+
+fn lc_sa_batch_library() = [
+  {id: "lib-backend-arch", name: "Backend Architect", role: "library", model: "default", desc: "API and distributed services"},
+  {id: "lib-frontend-arch", name: "Frontend Architect", role: "library", model: "default", desc: "UI state and component systems"},
+  {id: "lib-db-arch", name: "Database Architect", role: "library", model: "default", desc: "Schemas, WAL, and indexes"},
+  {id: "lib-sql-pro", name: "SQL Pro", role: "library", model: "default", desc: "Query optimization and plans"},
+  {id: "lib-postgres-pro", name: "Postgres Specialist", role: "library", model: "default", desc: "PostgreSQL tuning and RLS"},
+  {id: "lib-rust-pro", name: "Rust Specialist", role: "library", model: "default", desc: "Ownership and zero-copy systems"},
+  {id: "lib-go-pro", name: "Go Specialist", role: "library", model: "default", desc: "Concurrency and microservices"},
+  {id: "lib-python-pro", name: "Python Specialist", role: "library", model: "default", desc: "Async APIs and data tooling"},
+  {id: "lib-ts-pro", name: "TypeScript Pro", role: "library", model: "default", desc: "Strict type-level design"},
+  {id: "lib-react-pro", name: "React Specialist", role: "library", model: "default", desc: "Hooks and rendering perf"},
+  {id: "lib-lume-pro", name: "Lume Core Engineer", role: "library", model: "default", desc: "SMT contracts and pure Lume"},
+  {id: "lib-devops", name: "DevOps Engineer", role: "library", model: "default", desc: "CI/CD and reproducible builds"},
+  {id: "lib-sre", name: "SRE Responder", role: "library", model: "default", desc: "SLOs, incidents, and recovery"},
+  {id: "lib-perf", name: "Performance Profiler", role: "library", model: "default", desc: "Latency and memory bottlenecks"},
+  {id: "lib-qa-architect", name: "QA Test Architect", role: "library", model: "default", desc: "E2E, unit, and regression suites"},
+  {id: "lib-accessibility", name: "A11y Specialist", role: "library", model: "default", desc: "WCAG contrast and keyboard UX"},
+  {id: "lib-ux-designer", name: "UI/UX Designer", role: "library", model: "default", desc: "Visual rhythm and design tokens"},
+  {id: "lib-docs-writer", name: "Technical Writer", role: "library", model: "default", desc: "Clear API docs and ADRs"},
+  {id: "lib-release-mgr", name: "Release Manager", role: "library", model: "default", desc: "Changelogs, signing, and rollout"}
+]
+
+fn lc_sa_batch_sec_and_pipe() = [
+  {id: "pipe-discovery", name: "Pipeline Discovery", role: "pipeline", model: "default", desc: "Requirements elicitation"},
+  {id: "pipe-design", name: "Pipeline Design", role: "pipeline", model: "default", desc: "UX and architecture design"},
+  {id: "pipe-implement", name: "Pipeline Implement", role: "pipeline", model: "default", desc: "Guided implementation phase"},
+  {id: "pipe-validator", name: "Sprint Validator", role: "pipeline", model: "default", desc: "Verifies sprint completion"},
+  {id: "tech-backend", name: "Tech Backend", role: "tech", model: "default", desc: "Backend technical review"},
+  {id: "tech-database", name: "Tech Database", role: "tech", model: "default", desc: "Database technical review"},
+  {id: "tech-frontend", name: "Tech Frontend", role: "tech", model: "default", desc: "Frontend technical review"},
+  {id: "tech-security", name: "Tech Security", role: "tech", model: "default", desc: "Security technical review"},
+  {id: "sec-auditor", name: "Security Auditor", role: "security", model: "default", desc: "Primary security auditor"},
+  {id: "sec-auth", name: "Security Auth Auditor", role: "security", model: "default", desc: "AuthN/AuthZ bypass checks"},
+  {id: "sec-dedup", name: "Security Deduplicator", role: "security", model: "default", desc: "Deduplicates security findings"},
+  {id: "sec-dup-code", name: "Duplication Detector", role: "security", model: "default", desc: "Finds unsafe copy-paste logic"},
+  {id: "sec-isolation", name: "Sec Isolation Inspector", role: "security", model: "default", desc: "Checks sandbox and tenant bounds"},
+  {id: "sec-logic", name: "Logic Flaw Analyzer", role: "security", model: "default", desc: "Business logic flaw review"},
+  {id: "sec-owasp", name: "OWASP Scanner", role: "security", model: "default", desc: "Injection, SSRF, XSS, CSRF"},
+  {id: "sec-resolution", name: "Resolution Tracker", role: "security", model: "default", desc: "Tracks remediation proofs"},
+  {id: "sec-secrets", name: "Secrets Scanner", role: "security", model: "default", desc: "Hardcoded token detection"},
+  {id: "sec-skeptic-qa", name: "Skeptic Quality", role: "security", model: "default", desc: "Filters weak quality claims"},
+  {id: "sec-skeptic-sec", name: "Skeptic Security", role: "security", model: "default", desc: "Requires exploit evidence"},
+  {id: "sec-spec", name: "Security Spec Validator", role: "security", model: "default", desc: "Checks threat model coverage"},
+  {id: "sec-standards", name: "Standards Checker", role: "security", model: "default", desc: "Compliance and hardening rules"}
+]
+
+fn lc_sa_batch_feat_arch_bug() = [
+  {id: "feat-intake", name: "Feature Intake", role: "feature", model: "default", desc: "Clarifies feature scope"},
+  {id: "feat-planner", name: "Feature Planner", role: "feature", model: "default", desc: "Designs feature plan"},
+  {id: "feat-coder", name: "Feature Coder", role: "feature", model: "default", desc: "Writes feature code"},
+  {id: "feat-reviewer", name: "Feature Reviewer", role: "feature", model: "default", desc: "Reviews feature diff"},
+  {id: "feat-tester", name: "Feature Tester", role: "feature", model: "default", desc: "Builds feature tests"},
+  {id: "feat-docs", name: "Feature Docs", role: "feature", model: "default", desc: "Updates feature docs"},
+  {id: "feat-perf", name: "Feature Perf Check", role: "feature", model: "default", desc: "Benchmarks feature impact"},
+  {id: "feat-gate", name: "Feature Release Gate", role: "feature", model: "default", desc: "Final feature sign-off"},
+  {id: "arch-profiler", name: "Repo Profiler", role: "architecture-review", model: "default", desc: "Inventories repository structure"},
+  {id: "arch-candidate-a", name: "Arch Candidate A", role: "architecture-review", model: "default", desc: "Minimalist architecture option"},
+  {id: "arch-candidate-b", name: "Arch Candidate B", role: "architecture-review", model: "default", desc: "Modular architecture option"},
+  {id: "arch-critic", name: "Architecture Critic", role: "architecture-review", model: "default", desc: "Evaluates trade-offs"},
+  {id: "arch-synth", name: "Architecture Synthesizer", role: "architecture-review", model: "default", desc: "Produces ADR and SPEC"},
+  {id: "arch-validator", name: "Arch Validator", role: "architecture-review", model: "default", desc: "Checks boundary invariants"},
+  {id: "pipe2-design", name: "Dev v2 Design Planner", role: "pipe2", model: "default", desc: "Plans visual design brief"},
+  {id: "pipe2-tokens", name: "Dev v2 Token Builder", role: "pipe2", model: "default", desc: "Authors CSS/DTCG tokens"},
+  {id: "pipe2-lock", name: "Dev v2 Lock Auditor", role: "pipe2", model: "default", desc: "Validates WCAG and lock rules"},
+  {id: "pipe2-coder", name: "Dev v2 Coder", role: "pipe2", model: "default", desc: "Implements locked design"},
+  {id: "pipe2-qa", name: "Dev v2 Visual QA", role: "pipe2", model: "default", desc: "Audits screenshots and states"},
+  {id: "pipe2-perf", name: "Dev v2 Perf Auditor", role: "pipe2", model: "default", desc: "Bundle and render checks"},
+  {id: "pipe2-ship", name: "Dev v2 Ship Gate", role: "pipe2", model: "default", desc: "Final Dev v2 approval"},
+  {id: "bug-intake", name: "Bug Triage", role: "bug", model: "default", desc: "Reproduces and isolates bug"},
+  {id: "bug-analyst-1", name: "Bug Analyst A", role: "bug", model: "default", desc: "Control-flow root cause"},
+  {id: "bug-analyst-2", name: "Bug Analyst B", role: "bug", model: "default", desc: "Data-state root cause"},
+  {id: "bug-analyst-3", name: "Bug Analyst C", role: "bug", model: "default", desc: "Concurrency/env root cause"},
+  {id: "bug-fixer", name: "Bug Fixer", role: "bug", model: "default", desc: "Applies minimal safe patch"},
+  {id: "bug-verifier", name: "Bug Verifier", role: "bug", model: "default", desc: "Confirms regression test passes"}
+]
+
+fn lc_sa_batch_dw() = [
+  {id: "dw-intake", name: "DW Intake", role: "dynamic-workflow", model: "default", desc: "Workflow intake node"},
+  {id: "dw-planner", name: "DW Planner", role: "dynamic-workflow", model: "default", desc: "Generates DAG plan"},
+  {id: "dw-plan-rev", name: "DW Plan Reviewer", role: "dynamic-workflow", model: "default", desc: "Audits DAG feasibility"},
+  {id: "dw-coder", name: "DW Coder", role: "dynamic-workflow", model: "default", desc: "Primary workflow writer"},
+  {id: "dw-reviewer", name: "DW Reviewer", role: "dynamic-workflow", model: "default", desc: "Reviews node outputs"},
+  {id: "dw-tester", name: "DW Tester", role: "dynamic-workflow", model: "default", desc: "Runs verification gates"},
+  {id: "dw-security", name: "DW Security Gate", role: "dynamic-workflow", model: "default", desc: "Checks unsafe changes"},
+  {id: "dw-perf", name: "DW Perf Gate", role: "dynamic-workflow", model: "default", desc: "Checks resource budgets"},
+  {id: "dw-docs", name: "DW Doc Updater", role: "dynamic-workflow", model: "default", desc: "Syncs docs and changelog"},
+  {id: "dw-integrator", name: "DW Integrator", role: "dynamic-workflow", model: "default", desc: "Merges parallel branches"},
+  {id: "dw-closer", name: "DW Closer", role: "dynamic-workflow", model: "default", desc: "Builds delivery walkthrough"},
+  {id: "dw-narrator", name: "DW Narrator", role: "dynamic-workflow", model: "default", desc: "Live cockpit progress summary"},
+  {id: "dw-aux-1", name: "DW Aux Summarizer", role: "dynamic-workflow-aux", model: "default", desc: "Compacts long node logs"},
+  {id: "dw-aux-2", name: "DW Aux Triager", role: "dynamic-workflow-aux", model: "default", desc: "Classifies failure recovery"},
+  {id: "dw-coder-fast", name: "DW Coder Fast", role: "dynamic-workflow-coder-variant", model: "default", desc: "Fast small-patch coder"},
+  {id: "dw-coder-deep", name: "DW Coder Deep", role: "dynamic-workflow-coder-variant", model: "default", desc: "Deep multi-file coder"},
+  {id: "dw-authored-1", name: "DW Authored Specialist", role: "dynamic-workflow-authored", model: "default", desc: "Custom authored node template"}
+]
+
+## Idempotent INSERT-ONLY reconciliation of ALL 107 seed agents.
+fn lc_sa_ensure_all(db) -> int =
+    let c1 = lc_sa_ins_list(db, lc_sa_batch_swarm_and_harness(), 0) in
+    let c2 = lc_sa_ins_list(db, lc_sa_batch_library(), 0) in
+    let c3 = lc_sa_ins_list(db, lc_sa_batch_sec_and_pipe(), 0) in
+    let c4 = lc_sa_ins_list(db, lc_sa_batch_feat_arch_bug(), 0) in
+    let c5 = lc_sa_ins_list(db, lc_sa_batch_dw(), 0) in
+    c1 + c2 + c3 + c4 + c5
+
+fn test_lc_sa_seed_total_107() = let o = lc_db_open(":memory:") in if o.ok != 1 then false else let s1 = lc_db_apply_schema(o.db) in let n = lc_sa_ensure_all(o.db) in let q = sqlite_query(o.db, "SELECT COUNT(*) FROM agents;", Nil) in let tot = if q.ok != 1 then 0 else match q.rows
+    Nil           => 0
+    Cons(r, rest) => match r
+        Nil        => 0
+        Cons(c, m) => toint(c) in let cl = sqlite_close(o.db) in s1.ok == 1 and n == 107 and tot == 107 and cl == 1

@@ -1,0 +1,264 @@
+## desktop/gui/views_exec_tools.src -- Wave D pages:
+## 1. ArenaPage: 2-3 concurrent non-blocking AI jobs streaming side-by-side
+##    + Abort + Vote persisted to arena_runs + History.
+## 2. UsagePage (Codeburn): 5-period x 7-provider queries over ai_spend_ledger
+##    + Budget Guard + breakdown table.
+## 3. PipelinePage: 6 templates, create/advance/delete, Design Lock, phase log.
+## 4. DynamicWorkflowPage: Cockpit + YAML/JSON Recipes editor persisted in SQLite.
+## 5. MCPServersPage: 18/29 live SQLite/FS + custom server CRUD (stdio/http).
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/uichart
+use std/uicode
+use desktop/gui/desk_theme_and_db
+use orchestration/pipelines/pipeline_engine
+use orchestration/pipelines/dev_v2_lock
+use orchestration/workflows/recipes
+use runtime/router/budget_guard
+use protocols/mcp/catalog
+
+## --- 1. ArenaPage (REAL concurrent async AI jobs) ---
+
+fn lc_view_arena_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let running = st.arena_job_a.active == 1 or st.arena_job_b.active == 1 or st.arena_job_c.active == 1 in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header(
+      "Arena 2x-4x (Execução Real Paralela)",
+      "Dispara chamadas simultâneas via ConPTY async e salva vencedor em arena_runs",
+      "star",
+      if running then "RODANDO..." else "Vencedor: " + st.arena_winner,
+      [
+        if running then ui_button([ui_click(act("arena-abort"))], "Abortar") else ui_button_main([ui_click(act("arena-run"))], "Iniciar Batalha Real"),
+        ui_button([ui_click(act("arena-vote-a"))], "Votar A"),
+        ui_button([ui_click(act("arena-vote-b"))], "Votar B"),
+        ui_button([ui_click(act("arena-vote-c"))], "Votar C")
+      ]
+    ),
+    lc_ui_section_card("Prompt & Provedores", "Cada slot lê sua chave direto do Windows Credential Manager via lumeclaw-cli.exe", [
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+        ui_input([ui_id("arena-in"), ui_grow(1), ui_submit(act("arena-run"))], "Prompt para comparar modelos reais...", st.arena_prompt, fn(s) => inp("arena", s)),
+        ui_input([ui_id("ar-pa"), ui_width(95)], "ollama", st.arena_prov_a, fn(s) => inp("arena-pa", s)),
+        ui_input([ui_id("ar-pb"), ui_width(95)], "openai", st.arena_prov_b, fn(s) => inp("arena-pb", s)),
+        ui_input([ui_id("ar-pc"), ui_width(95)], "anthropic", st.arena_prov_c, fn(s) => inp("arena-pc", s))
+      ])
+    ]),
+    ui_row([ui_gap(8), ui_wrap()], [
+      ui_col([ui_grow(1), ui_min_width(220)], [
+        lc_ui_section_card("Slot A (" + st.arena_prov_a + ")", if st.arena_job_a.active == 1 then "streaming..." else "pronto", [
+          ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.arena_out_a),
+          ui_row([ui_justify("end")], [ui_button_quiet([ui_click(act("arena-to-chat:a"))], "Continuar no Chat")])
+        ])
+      ]),
+      ui_col([ui_grow(1), ui_min_width(220)], [
+        lc_ui_section_card("Slot B (" + st.arena_prov_b + ")", if st.arena_job_b.active == 1 then "streaming..." else "pronto", [
+          ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.arena_out_b),
+          ui_row([ui_justify("end")], [ui_button_quiet([ui_click(act("arena-to-chat:b"))], "Continuar no Chat")])
+        ])
+      ]),
+      ui_col([ui_grow(1), ui_min_width(220)], [
+        lc_ui_section_card("Slot C (" + st.arena_prov_c + ")", if st.arena_job_c.active == 1 then "streaming..." else "pronto", [
+          ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.arena_out_c),
+          ui_row([ui_justify("end")], [ui_button_quiet([ui_click(act("arena-to-chat:c"))], "Continuar no Chat")])
+        ])
+      ])
+    ]),
+    lc_ui_section_card("Histórico de Batalhas (SQLite arena_runs)", "Últimas 20 execuções com vencedor votado", [
+      ui_code_numbered([ui_self("stretch"), ui_height(95)], "text", st.arena_history_text)
+    ])
+  ])
+
+## --- 2. UsagePage / Codeburn ---
+
+fn lc_view_usage_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let cap_micro = toint(st.daily_cap_draft) * 10000 in
+  let dec = lc_bud_check(st.spend_today, cap_micro, st.spend_total, cap_micro * 30, 0, BudgetWarn) in
+  let dec_lbl = if lc_bud_decision_code(dec) == 0 then "ALLOW" else "WARN (acima do teto)" in
+  let ch = ui_chart(
+    [ui_height(175), ui_self("stretch")],
+    "bar",
+    ["Codex", "Claude", "Ollama", "Gemini", "Kimi", "Grok"],
+    [ui_series_color(ui_series("Gasto real SQLite (micro/1k)", [st.spend_codex / 1000, st.spend_claude / 1000, st.spend_ollama / 1000, st.spend_gemini / 1000, st.spend_kimi / 1000, st.spend_grok / 1000]), tk_warn())],
+    ui_chart_opts()
+  ) in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header(
+      "Codeburn (Uso & Custos Reais)",
+      "Contabilidade exata em micro-USD lida de ai_spend_ledger",
+      "star",
+      lc_ui_format_usd(st.spend_total),
+      [
+        ui_button([ui_click(act("usage-refresh"))], "Atualizar Ledger")
+      ]
+    ),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.usage_period, "today", "Hoje", act("usage-p:today")),
+      lc_ui_tab_btn(st.usage_period, "7d", "7 dias", act("usage-p:7d")),
+      lc_ui_tab_btn(st.usage_period, "30d", "30 dias", act("usage-p:30d")),
+      lc_ui_tab_btn(st.usage_period, "month", "Mês", act("usage-p:month")),
+      lc_ui_tab_btn(st.usage_period, "all", "Tudo", act("usage-p:all"))
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Hoje", lc_ui_format_usd(st.spend_today), "ai_spend_ledger hoje", "warn", "USD", act("usage-refresh")),
+      lc_ui_kpi_tile("Total Acumulado", lc_ui_format_usd(st.spend_total), "todos os períodos", "info", "ledger", act("usage-refresh")),
+      lc_ui_kpi_tile("Budget Guard", dec_lbl, "teto diário em centavos", if lc_bud_decision_code(dec) == 0 then "ok" else "danger", "guard", act("spend-save-cap"))
+    ]),
+    lc_ui_section_card("Teto Diário (Budget Guard em centavos USD)", "Ex.: 500 = $5.00/dia (0 = ilimitado)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("cap-in"), ui_width(160), ui_submit(act("spend-save-cap"))], "500", st.daily_cap_draft, fn(s) => inp("daily-cap", s)),
+        ui_button_main([ui_click(act("spend-save-cap"))], "Salvar Teto")
+      ])
+    ]),
+    lc_ui_section_card("Detalhamento Real (" + st.usage_period + ")", "Chamadas, tokens IN/OUT e custo exato em micro-USD", [
+      ui_code_numbered([ui_self("stretch"), ui_height(125)], "text", st.usage_breakdown_text)
+    ]),
+    lc_ui_section_card("Gráfico por Provedor (SQLite)", "Valores reais", [ch])
+  ])
+
+## --- 3. PipelinePage ---
+
+fn lc_view_pipeline_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Pipelines & Harness", "6 fluxos estruturados com Design Lock, rounds e mensagens persistidas", "branch", str(st.pipeline_count) + " projetos", [
+      ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "Design Lock: ON" else "Design Lock: OFF"),
+      ui_button([ui_click(act("pipe-advance"))], "Avançar Round"),
+      ui_button_main([ui_click(act("pipe-create"))], "+ Criar Projeto")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.pipe_kind, "dev-v2", "Dev v2", act("pipe-dev-v2")),
+      lc_ui_tab_btn(st.pipe_kind, "security", "Security Audit", act("pipe-security")),
+      lc_ui_tab_btn(st.pipe_kind, "refactor", "Refactor", act("pipe-refactor")),
+      lc_ui_tab_btn(st.pipe_kind, "migration", "Migration", act("pipe-migration")),
+      lc_ui_tab_btn(st.pipe_kind, "research", "Research", act("pipe-research")),
+      lc_ui_tab_btn(st.pipe_kind, "incident", "Incident", act("pipe-incident"))
+    ]),
+    lc_ui_section_card("Novo Projeto de Pipeline (" + st.pipe_kind + ")", "Auditores máx: " + str(lc_pipe_auditor_concurrency_clamp(9)), [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("pipe-in"), ui_grow(1), ui_submit(act("pipe-create"))], "Nome do projeto...", st.pipe_draft, fn(s) => inp("pipe", s)),
+        ui_button_main([ui_click(act("pipe-create"))], "Criar em SQLite")
+      ])
+    ]),
+    lc_ui_section_card("Nota / Decisão da Fase Atual (R" + str(st.pipe_round_num) + ")", "Salva em pipeline_messages (SQLite)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("pm-in"), ui_grow(1), ui_submit(act("pipe-msg-add"))], "Registrar parecer ou gate da fase...", st.pipe_msg_draft, fn(s) => inp("pipe-msg", s)),
+        ui_button([ui_click(act("pipe-msg-add"))], "Registrar")
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.pipe_msgs_text)
+    ]),
+    lc_ui_section_card("Projetos & Rounds (SQLite)", "harness_projects + harness_rounds", [
+      ui_code_numbered([ui_self("stretch"), ui_height(95)], "text", st.pipelines_list),
+      ui_code_numbered([ui_self("stretch"), ui_height(80)], "text", st.rounds_list)
+    ])
+  ])
+
+## --- 4. DynamicWorkflowPage (Cockpit + Recipes Editor) ---
+
+fn lc_view_workflows_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Workflows Dinâmicos & Receitas", "Execução segura (std/embed caps SMT) + editor real YAML/JSON em SQLite", "settings", str(st.workflow_count) + " defs", [
+      ui_button([ui_click(act("wf-run"))], "Executar Receita"),
+      ui_button_main([ui_click(act("wf-save"))], "+ Salvar Workflow")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.wf_tab, "cockpit", "Run Cockpit", act("wf-tab:cockpit")),
+      lc_ui_tab_btn(st.wf_tab, "recipes", "Editor de Receitas", act("wf-tab:recipes"))
+    ]),
+    if st.wf_tab == "recipes" then
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Salvar Receita (YAML/JSON) em SQLite workflow_recipes", "Persiste o fonte bruto e lista imediatamente", [
+          ui_row([ui_gap(8), ui_align("center")], [
+            ui_input([ui_id("rc-nm"), ui_width(210)], "Nome da receita...", st.recipe_name_draft, fn(s) => inp("recipe-name", s)),
+            ui_input([ui_id("rc-src"), ui_grow(1)], "steps: [{id: check, cmd: 'lume check'}]", st.recipe_src_draft, fn(s) => inp("recipe-src", s)),
+            ui_button_main([ui_click(act("recipe-save"))], "Salvar Receita")
+          ])
+        ]),
+        lc_ui_section_card("Receitas Salvas (SQLite workflow_recipes)", "Builtin: " + str(lc_rec_builtin_count()), [
+          ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.recipes_text)
+        ])
+      ])
+    else
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Nova Definição de Workflow", "dynamic_workflow_definitions (SQLite v178)", [
+          ui_row([ui_gap(8), ui_align("center")], [
+            ui_input([ui_id("wf-in"), ui_grow(1), ui_submit(act("wf-save"))], "Nome do workflow...", st.wf_draft, fn(s) => inp("wf", s)),
+            ui_button_main([ui_click(act("wf-save"))], "Salvar"),
+            ui_button([ui_click(act("wf-run"))], "Executar")
+          ])
+        ]),
+        lc_ui_section_card("Definições & Execuções", "Últimos registros", [
+          ui_code_numbered([ui_self("stretch"), ui_height(100)], "text", st.workflows_list),
+          ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.wf_runs_list)
+        ])
+      ])
+  ])
+
+## --- 5. MCPServersPage (18/29 Live + Custom CRUD) ---
+
+priv fn lc_ve_mcp_btn(sel: str, srv: str, short_lbl: str, act) = lc_ui_tab_btn(sel, srv, short_lbl, act("mcp-sel:" + srv))
+
+priv fn lc_ve_custom_mcp_rows(rows, act) = match rows
+  Nil => [ui_quiet("Nenhum servidor MCP customizado cadastrado.")]
+  Cons(r, rest) => match r
+    Cons(id, Cons(nm, Cons(tr, Cons(cmd, Cons(ar, Cons(url, Cons(ek, Cons(en, Cons(ds, m))))))))) =>
+      Cons(
+        ui_row([ui_gap(8), ui_align("center"), ui_pad2(8, 4), ui_radius(6), ui_bg(tk_sunken()), ui_border(tk_border(), 1)], [
+          ui_badge(if toint(en) == 1 then "ok" else "warn", tr),
+          ui_label([ui_bold(), ui_size(12)], nm),
+          ui_label([ui_size(11), ui_mono(), ui_grow(1), ui_fg(tk_muted())], if tr == "http" then url else cmd + " " + ar),
+          ui_button_quiet([ui_click(act("mcp-custom-del:" + id))], "Excluir")
+        ]),
+        match rest
+          Nil => Nil
+          _ => lc_ve_custom_mcp_rows(rest, act)
+      )
+    _ => Nil
+
+fn lc_view_mcp_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("MCP Servers (18/29 Live + Custom CRUD)", "JSON-RPC 2.0 real em SQLite/FS + servidores externos stdio/http", "terminal", st.mcp_sel_server, [
+      ui_button([ui_click(act("mcp-list-tools"))], "tools/list"),
+      ui_button_main([ui_click(act("mcp-test"))], "Testar tools/call")
+    ]),
+    lc_ui_section_card("Core (10/10) & Memory (8/8) -- Catálogo " + str(lc_cat_server_count()), "Clique para testar JSON-RPC live", [
+      ui_row([ui_gap(5), ui_wrap()], [
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-kanban", "kanban", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-agents", "agents", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-skills", "lc-skills", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-pipeline-control", "pipeline", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-swarm", "swarm", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-dynamic-workflows", "workflows", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-preview", "preview", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-telegram", "telegram", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-toolscript", "toolscript", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "lumeclaw-user-question", "question", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "memory-search", "memory", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "knowledge-base", "kb", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "graph-search", "graph", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "repo-graph", "repo-graph", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "local-agents", "local-ag", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "local-llm", "local-llm", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "jev-files", "jev-files", act),
+        lc_ve_mcp_btn(st.mcp_sel_server, "skills", "skills", act)
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(115)], "json", st.mcp_test_result)
+    ]),
+    lc_ui_section_card("Adicionar Servidor MCP Customizado (stdio / http)", "Salvo em SQLite mcp_custom_servers", [
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+        ui_input([ui_id("mc-nm"), ui_width(150)], "Nome...", st.mcp_new_name, fn(s) => inp("mcp-new-name", s)),
+        ui_select([ui_width(95)], [ui_option("stdio", "stdio"), ui_option("http", "http")], st.mcp_new_transport, fn(v) => inp("mcp-new-tr", v)),
+        ui_input([ui_id("mc-cmd"), ui_grow(1)], "comando ou URL http(s)://...", st.mcp_new_target, fn(s) => inp("mcp-new-target", s)),
+        ui_button_main([ui_click(act("mcp-custom-add"))], "+ Salvar")
+      ]),
+      ui_col([ui_gap(4)], lc_ve_custom_mcp_rows(st.mcp_custom_rows, act))
+    ])
+  ])

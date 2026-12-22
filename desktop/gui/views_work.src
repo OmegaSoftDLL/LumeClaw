@@ -1,0 +1,323 @@
+## desktop/gui/views_work.src -- Wave C real pages:
+## 1. SubAgentsPage: Browse/search/filter/toggle/edit/delete ALL 107 SQLite agents.
+## 2. SkillsPage: Real SKILL.md disk editor (create/edit/raw/delete) + 1-click catalog.
+## 3. KanbanPage: Multi-board selector/CRUD + archived toggle + full CardModal.
+## 4. TasksPage: Personal task manager (CRUD, category/priority/status filters).
+## 5. SchedulerPage: Agenda + Task builder (cron/prompt/subagent) + Tasks tab.
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/uiboard
+use std/uimd
+use std/uicode
+use desktop/gui/desk_theme_and_db
+use orchestration/agents_catalog
+
+## --- 1. SubAgentsPage (ALL 107 real SQLite agents) ---
+
+priv fn lc_vw_agent_row(r, sel_id: str, act) = match r
+  Cons(id, Cons(nm, Cons(role, Cons(mdl, Cons(en, Cons(pr, more)))))) =>
+    let on = toint(en) == 1 in
+    let active = id == sel_id in
+    ui_row([ui_gap(8), ui_align("center"), ui_pad2(8, 5), ui_radius(8), ui_bg(if active then tk_raised() else tk_sunken()), ui_border(if active then tk_focus() else tk_border(), 1)], [
+      ui_badge(if on then "ok" else "warn", if on then "ON" else "OFF"),
+      ui_col([ui_grow(1), ui_gap(1)], [
+        ui_label([ui_bold(), ui_size(12), ui_fg(tk_text())], nm),
+        ui_label([ui_size(10), ui_mono(), ui_fg(tk_muted())], id + " | squad=" + role + (if count(mdl) > 0 then " | " + mdl else ""))
+      ]),
+      ui_button_quiet([ui_click(act("ag-edit:" + id))], "Editar"),
+      ui_button([ui_click(act("ag-toggle:" + id))], if on then "Pausar" else "Ativar"),
+      ui_button_quiet([ui_click(act("ag-del:" + id))], "Excluir")
+    ])
+  _ => ui_none()
+
+priv fn lc_vw_agent_rows(rows, sel_id: str, act, limit: int) = if limit <= 0 then Nil else match rows
+    Nil           => Nil
+    Cons(r, rest) => Cons(lc_vw_agent_row(r, sel_id, act), lc_vw_agent_rows(rest, sel_id, act, limit - 1))
+
+fn lc_view_agents_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let nav = cb.nav in
+  let sq_opts = [
+    ui_option("all", "Todos os Squads"),
+    ui_option("swarm", "swarm"),
+    ui_option("library", "library"),
+    ui_option("security", "security"),
+    ui_option("dynamic-workflow", "dynamic-workflow"),
+    ui_option("feature", "feature"),
+    ui_option("pipe2", "pipe2"),
+    ui_option("specialist", "specialist")
+  ] in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header(
+      "SubAgentes",
+      "Gerenciamento completo dos " + str(st.agent_count) + " agentes persistidos em SQLite v178 (107 seeds + custom)",
+      "user",
+      str(st.agent_count) + " SQLite",
+      [
+        ui_button([ui_click(act("ag-sync-seeds"))], "Sincronizar 107 Seeds"),
+        ui_button_quiet([ui_click(nav("skills"))], "Skills (" + str(lc_agcat_builtin_skills_total()) + ")")
+      ]
+    ),
+    lc_ui_section_card("Criar ou Editar SubAgente", "Grava diretamente na tabela agents (INSERT OR REPLACE)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("ag-id"), ui_width(210)], "id (ex.: ag-sec-br)", st.ag_edit_id, fn(s) => inp("ag-edit-id", s)),
+        ui_input([ui_id("ag-nm"), ui_grow(1)], "Nome do agente...", st.agent_draft, fn(s) => inp("agent", s))
+      ]),
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("ag-sq"), ui_width(210)], "squad", st.ag_edit_role, fn(s) => inp("ag-edit-role", s)),
+        ui_input([ui_id("ag-md"), ui_grow(1)], "modelo (opcional)", st.ag_edit_model, fn(s) => inp("ag-edit-model", s))
+      ]),
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("ag-pr"), ui_grow(1), ui_submit(act("agent-save"))], "System prompt...", st.ag_edit_prompt, fn(s) => inp("ag-edit-prompt", s)),
+        ui_button_main([ui_click(act("agent-save"))], "Salvar Agente")
+      ])
+    ]),
+    ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+      ui_input([ui_id("ag-search"), ui_grow(1), ui_submit(act("ag-filter"))], "Buscar por nome, id ou squad...", st.ag_search, fn(s) => inp("ag-search", s)),
+      ui_select([ui_width(175)], sq_opts, st.ag_squad_filter, fn(v) => inp("ag-squad-filter", v)),
+      ui_button([ui_click(act("ag-filter"))], "Filtrar")
+    ]),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1), ui_gap(5), ui_pad(8)], lc_vw_agent_rows(st.agent_rows, st.ag_edit_id, act, 60))
+  ])
+
+## --- 2. SkillsPage (Real SKILL.md disk CRUD + 1-click Catalog) ---
+
+priv fn lc_vw_skill_list() = [
+  "context-cleanup",
+  "design-taste-frontend",
+  "design-visual-alto-nivel",
+  "dreaming",
+  "frontend-design",
+  "mcp-builder",
+  "pdf",
+  "pptx",
+  "redesign-projetos-existentes",
+  "reverse-engineer-anything",
+  "revisao-de-decisoes",
+  "skill-creator",
+  "stitch-design-taste",
+  "ui-brutalista-industrial",
+  "ui-minimalista",
+  "ui-premium-veo3",
+  "webapp-testing",
+  "xlsx"
+]
+
+priv fn lc_vw_skill_btns(active: str, xs, act) = match xs
+    Nil              => Nil
+    Cons(slug, rest) => Cons(lc_ui_tab_btn(active, slug, slug, act("skill:" + slug)), lc_vw_skill_btns(active, rest, act))
+
+fn lc_view_skills_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header(
+      "Skills (Editor Real em Disco)",
+      "Edita, cria e exclui arquivos skills/<slug>/SKILL.md diretamente no disco",
+      "file",
+      st.selected_skill,
+      [
+        ui_button([ui_click(act("skill-mode-toggle"))], if st.skill_edit_mode == 1 then "Preview Markdown" else "Editar Raw"),
+        ui_button_main([ui_click(act("skill-save-disk"))], "Salvar SKILL.md")
+      ]
+    ),
+    ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+      ui_input([ui_id("sk-new"), ui_width(220), ui_submit(act("skill-create"))], "Novo slug (ex.: minha-skill)", st.skill_new_slug, fn(s) => inp("skill-new", s)),
+      ui_button([ui_click(act("skill-create"))], "+ Criar Skill"),
+      ui_button_quiet([ui_click(act("skill-delete"))], "Excluir Atual")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], lc_vw_skill_btns(st.selected_skill, lc_vw_skill_list(), act)),
+    if st.skill_edit_mode == 1 then
+      ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(8), ui_gap(6)], [
+        ui_label([ui_size(11), ui_fg(tk_muted()), ui_mono()], "skills/" + st.selected_skill + "/SKILL.md"),
+        ui_input([ui_id("sk-raw"), ui_grow(1), ui_self("stretch")], "# Conteúdo SKILL.md...", st.skill_md, fn(s) => inp("skill-md", s))
+      ])
+    else
+      ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1)], [
+        ui_markdown([ui_self("stretch")], st.skill_md, ui_md_opts())
+      ])
+  ])
+
+## --- 3. KanbanPage (Multi-Board + Archived Toggle + Full CardModal) ---
+
+priv fn lc_vw_board_btns(rows, cur: str, act) = match rows
+    Nil           => Nil
+    Cons(r, rest) => match r
+        Cons(bid, Cons(nm, more)) => Cons(lc_ui_tab_btn(cur, bid, nm, act("board-pick:" + bid)), lc_vw_board_btns(rest, cur, act))
+        _                         => lc_vw_board_btns(rest, cur, act)
+
+fn lc_view_kanban_real(st, cb) =
+  let board_ev = cb.board in
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header(
+      "Kanban Multi-Board",
+      "Boards, cards, anexos, eventos e histórico persistidos em SQLite v178",
+      "pin",
+      "Board: " + st.board_id,
+      [
+        ui_badge("ok", str(st.card_count) + " cards"),
+        ui_button([ui_click(act("board-toggle-arch"))], if st.board_show_arch == 1 then "Ocultar Arquivados" else "Ver Arquivados"),
+        ui_button([ui_click(act("card-modal-open"))], "Abrir CardModal"),
+        ui_button_quiet([ui_click(act("kanban-del-sel"))], "Excluir Sel.")
+      ]
+    ),
+    ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [
+      ui_row([ui_gap(4), ui_wrap()], lc_vw_board_btns(st.board_rows, st.board_id, act)),
+      ui_button_quiet([ui_click(act("board-del"))], "Excluir Board"),
+      ui_spacer(),
+      ui_input([ui_id("bd-new"), ui_width(170), ui_submit(act("board-create"))], "Novo board...", st.board_new_name, fn(s) => inp("board-new", s)),
+      ui_button([ui_click(act("board-create"))], "+ Board")
+    ]),
+    ui_row([ui_gap(8), ui_align("center")], [
+      ui_input([ui_id("kb-card-in"), ui_grow(1), ui_submit(act("kanban-add-custom"))], "Título do novo card (Backlog + SQLite)...", st.kanban_draft, fn(s) => inp("kanban", s)),
+      ui_button_main([ui_click(act("kanban-add-custom"))], "+ Adicionar Card")
+    ]),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(6)], [
+      ui_board([ui_grow(1), ui_self("stretch")], st.board_cols, {
+        ui_board_opts() with
+        sel: st.board_sel,
+        add: fn(e) => board_ev(e),
+        on: fn(e) => board_ev(e)
+      })
+    ]),
+    if st.card_modal_open == 1 then
+      ui_layer("modal", [ui_close(act("card-modal-close"))], [
+        ui_card([ui_width(640), ui_gap(8), ui_shadow(18), ui_bg(tk_raised()), ui_border(tk_focus(), 1), ui_scrolls("y")], [
+          ui_row([ui_justify("between"), ui_align("center")], [
+            ui_heading(3, "Card: " + st.cm_id),
+            ui_button_quiet([ui_click(act("card-modal-close"))], "Fechar")
+          ]),
+          ui_row([ui_gap(8), ui_wrap()], [
+            ui_field_box("Título", ui_input([ui_id("cm-t"), ui_width(290)], "Título...", st.cm_title, fn(s) => inp("cm-title", s))),
+            ui_field_box("Coluna", ui_select([ui_width(135)], [ui_option("backlog", "Backlog"), ui_option("doing", "Desenv."), ui_option("review", "Testes"), ui_option("done", "Concluído")], st.cm_col, fn(v) => inp("cm-col", v))),
+            ui_field_box("Prioridade", ui_select([ui_width(115)], [ui_option("Baixa", "Baixa"), ui_option("Média", "Média"), ui_option("Alta", "Alta"), ui_option("Crítica", "Crítica")], st.cm_prio, fn(v) => inp("cm-prio", v)))
+          ]),
+          ui_row([ui_gap(8), ui_wrap()], [
+            ui_field_box("Tipo", ui_input([ui_id("cm-tp"), ui_width(130)], "Feature", st.cm_type, fn(s) => inp("cm-type", s))),
+            ui_field_box("Severidade", ui_input([ui_id("cm-sv"), ui_width(80)], "S3", st.cm_sev, fn(s) => inp("cm-sev", s))),
+            ui_field_box("Entrega", ui_input([ui_id("cm-du"), ui_width(120)], "YYYY-MM-DD", st.cm_due, fn(s) => inp("cm-due", s))),
+            ui_field_box("Commit", ui_input([ui_id("cm-cr"), ui_width(140)], "sha...", st.cm_commit, fn(s) => inp("cm-commit", s)))
+          ]),
+          ui_field_box("Problema / Contexto", ui_input([ui_id("cm-pb"), ui_self("stretch")], "Descreva o problema...", st.cm_problem, fn(s) => inp("cm-problem", s))),
+          ui_field_box("Critérios de Aceite", ui_input([ui_id("cm-ac"), ui_self("stretch")], "Critérios objetivos...", st.cm_accept, fn(s) => inp("cm-accept", s))),
+          ui_field_box("Especificação", ui_input([ui_id("cm-bd"), ui_self("stretch")], "Notas técnicas...", st.cm_body, fn(s) => inp("cm-body", s))),
+          ui_row([ui_gap(6), ui_align("center")], [
+            ui_input([ui_id("cm-at"), ui_grow(1)], "Anexar caminho de arquivo...", st.cm_att_draft, fn(s) => inp("cm-att", s)),
+            ui_button([ui_click(act("cm-attach"))], "+ Anexo")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(65)], "text", st.cm_atts_text),
+          ui_code_numbered([ui_self("stretch"), ui_height(75)], "text", st.cm_events_text),
+          ui_row([ui_gap(8), ui_justify("end"), ui_wrap()], [
+            ui_button_quiet([ui_click(act("cm-archive"))], if st.cm_archived == 1 then "Desarquivar" else "Arquivar"),
+            ui_button([ui_click(act("cm-deliver"))], "Entregar (Done)"),
+            ui_button_quiet([ui_click(act("kanban-del-sel"))], "Excluir"),
+            ui_button_main([ui_click(act("cm-save"))], "Salvar Card")
+          ])
+        ])
+      ])
+    else ui_none()
+  ])
+
+## --- 4. TasksPage (Standalone + Scheduler Tab) ---
+
+priv fn lc_vw_task_row(r, act) = match r
+  Cons(id, Cons(t, Cons(cat, Cons(pr, Cons(status, Cons(due, Cons(desc, Cons(dc, m)))))))) =>
+    let done = status == "done" in
+    ui_row([ui_gap(8), ui_align("center"), ui_pad2(10, 6), ui_radius(8), ui_bg(tk_sunken()), ui_border(tk_border(), 1)], [
+      ui_badge(if done then "ok" else if pr == "urgent" or pr == "high" then "danger" else "info", if done then "DONE" else pr),
+      ui_col([ui_grow(1), ui_gap(1)], [
+        ui_label([ui_bold(), ui_size(12), ui_fg(if done then tk_muted() else tk_text())], t),
+        ui_label([ui_size(10), ui_fg(tk_muted())], cat + (if count(due) > 0 then " | prazo: " + due else "") + (if count(desc) > 0 then " | " + desc else ""))
+      ]),
+      ui_button([ui_click(act("task-toggle:" + id))], if done then "Reabrir" else "Concluir"),
+      ui_button_quiet([ui_click(act("task-del:" + id))], "Excluir")
+    ])
+  _ => ui_none()
+
+priv fn lc_vw_task_rows(rows, act) = match rows
+  Nil => [ui_quiet("Nenhuma tarefa encontrada neste filtro.")]
+  Cons(r, rest) => Cons(lc_vw_task_row(r, act), match rest
+    Nil => Nil
+    _ => lc_vw_task_rows(rest, act))
+
+fn lc_view_tasks_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header(
+      "Tasks Pessoais",
+      "Gerenciador persistente de tarefas (SQLite tabela tasks) -- filtros por status/prioridade",
+      "check",
+      str(st.task_pending) + " pendentes",
+      []
+    ),
+    lc_ui_section_card("Nova Tarefa", "Salva diretamente em SQLite v178", [
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+        ui_input([ui_id("tk-t"), ui_grow(1), ui_submit(act("task-add"))], "Título da tarefa...", st.task_title_draft, fn(s) => inp("task-title", s)),
+        ui_input([ui_id("tk-c"), ui_width(115)], "Categoria", st.task_cat_draft, fn(s) => inp("task-cat", s)),
+        ui_select([ui_width(110)], [ui_option("low", "Baixa"), ui_option("normal", "Normal"), ui_option("high", "Alta"), ui_option("urgent", "Urgente")], st.task_prio_draft, fn(v) => inp("task-prio", v)),
+        ui_input([ui_id("tk-d"), ui_width(115)], "YYYY-MM-DD", st.task_due_draft, fn(s) => inp("task-due", s)),
+        ui_button_main([ui_click(act("task-add"))], "+ Adicionar")
+      ])
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.task_status_filter, "all", "Todas", act("tk-f:all")),
+      lc_ui_tab_btn(st.task_status_filter, "pending", "Pendentes", act("tk-f:pending")),
+      lc_ui_tab_btn(st.task_status_filter, "done", "Concluídas", act("tk-f:done"))
+    ]),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1), ui_gap(5), ui_pad(8)], lc_vw_task_rows(st.task_rows, act))
+  ])
+
+## --- 5. SchedulerPage (Cron Builder + Event Triggers + Tasks Tab) ---
+
+fn lc_view_scheduler_real(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Agendador, Gatilhos & Tasks", "Cron 5 campos (std/cron + std/tz), gatilhos de evento e tarefas pessoais em SQLite", "refresh", str(st.schedule_count) + " crons", []),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.sched_tab, "crons", "Agenda Crons", act("sched-tab:crons")),
+      lc_ui_tab_btn(st.sched_tab, "triggers", "Gatilhos de Evento", act("sched-tab:triggers")),
+      lc_ui_tab_btn(st.sched_tab, "tasks", "Tasks (" + str(st.task_pending) + ")", act("sched-tab:tasks"))
+    ]),
+    if st.sched_tab == "tasks" then
+      lc_view_tasks_real(st, cb)
+    else if st.sched_tab == "triggers" then
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Novo Gatilho de Evento", "Dispara ação quando padrão/evento ocorrer", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("tr-nm"), ui_width(180)], "Nome do gatilho", st.trig_name_draft, fn(s) => inp("trig-name", s)),
+            ui_input([ui_id("tr-pt"), ui_grow(1)], "Padrão (ex.: *.log ou git:push)", st.trig_pat_draft, fn(s) => inp("trig-pat", s)),
+            ui_button_main([ui_click(act("trig-add"))], "+ Salvar Gatilho")
+          ])
+        ]),
+        lc_ui_section_card("Gatilhos Persistidos (SQLite event_triggers)", "Ativos no banco v178", [
+          ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.triggers_text)
+        ])
+      ])
+    else
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Nova Tarefa Agendada (Cron 5 Campos)", "Validada via std/cron e salva com prompt/provedor para o daemon", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("sc-nm"), ui_width(180)], "Nome da agenda...", st.sched_name_draft, fn(s) => inp("sched-name", s)),
+            ui_input([ui_id("sched-in"), ui_width(135), ui_submit(act("sched-add"))], "0 9 * * 1-5", st.cron_draft, fn(s) => inp("cron", s)),
+            ui_input([ui_id("sc-pv"), ui_width(110)], "ollama", st.sched_prov_draft, fn(s) => inp("sched-prov", s)),
+            ui_input([ui_id("sc-pr"), ui_grow(1)], "Prompt executado quando o cron vencer...", st.sched_prompt_draft, fn(s) => inp("sched-prompt", s)),
+            ui_button_main([ui_click(act("sched-add"))], "Salvar Cron")
+          ]),
+          ui_quiet("Validação: " + st.cron_status + " | Daemon: lumeclaw-daemon.exe --tick <db> (ou --loop <db> 5000 10)")
+        ]),
+        lc_ui_section_card("Tarefas Agendadas (SQLite scheduled_tasks + meta)", "Mostra status, último disparo e saída real quando o daemon executa", [
+          ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("sc-id-act"), ui_width(140)], "id (ex.: sc-101)", st.sched_target_id, fn(s) => inp("sched-target-id", s)),
+            ui_button([ui_click(act("sched-toggle"))], "Pausar / Retomar"),
+            ui_button_quiet([ui_click(act("sched-del"))], "Excluir Tarefa")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.schedules_list)
+        ])
+      ])
+  ])

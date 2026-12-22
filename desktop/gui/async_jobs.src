@@ -1,0 +1,248 @@
+## desktop/gui/async_jobs.src -- Non-blocking async background worker engine
+## backed by std/pty (PeekNamedPipe on Windows, never blocks the Win32 UI thread).
+## Powers async CLI discovery, streaming AI Chat, parallel Arena 2x-4x, live
+## multi-tab ConPTY TerminalDock, Git diff/worktrees, Repo scan, Eval & Recipes.
+use std/pty
+use std/json
+
+priv fn lc_ajob_dirname_go(path: str, i: int) -> str =
+    if i <= 0 then
+        "."
+    else
+        let c = ord_at(path, i) in
+        if c == 92 or c == 47 then
+            slice(path, 0, i)
+        else
+            lc_ajob_dirname_go(path, i - 1)
+
+fn lc_ajob_dirname(path: str) -> str = let n = count(path) in if n == 0 then "." else lc_ajob_dirname_go(path, n - 1)
+
+fn lc_ajob_cli_exe() -> str =
+    let exe_dir = lc_ajob_dirname(os_arg_at(0)) in
+    let p1 = exe_dir + "\\lumeclaw-cli.exe" in
+    if fs_path_exists(p1) == 1 then
+        p1
+    else
+        let p2 = "build\\lumeclaw-cli.exe" in
+        if fs_path_exists(p2) == 1 then
+            p2
+        else
+            "lumeclaw-cli.exe"
+
+fn lc_ajob_companion_exe() -> str =
+    let exe_dir = lc_ajob_dirname(os_arg_at(0)) in
+    let p1 = exe_dir + "\\lumeclaw-companion.exe" in
+    if fs_path_exists(p1) == 1 then
+        p1
+    else
+        let p2 = "build\\lumeclaw-companion.exe" in
+        if fs_path_exists(p2) == 1 then
+            p2
+        else
+            "lumeclaw-companion.exe"
+
+fn lc_ajob_daemon_exe() -> str =
+    let exe_dir = lc_ajob_dirname(os_arg_at(0)) in
+    let p1 = exe_dir + "\\lumeclaw-daemon.exe" in
+    if fs_path_exists(p1) == 1 then
+        p1
+    else
+        let p2 = "build\\lumeclaw-daemon.exe" in
+        if fs_path_exists(p2) == 1 then
+            p2
+        else
+            "lumeclaw-daemon.exe"
+
+fn lc_ajob_tmp_dir() -> str =
+    let t = os_getenv("TEMP") in
+    if count(t) > 0 then
+        t
+    else
+        let l = os_getenv("LOCALAPPDATA") in
+        if count(l) > 0 then
+            l
+        else
+            "."
+
+## Private owner-only prompt file (NEVER falls back to world-readable write).
+## Returns "" if private write fails; caller MUST refuse to start the job.
+fn lc_ajob_write_tmp_prompt(tag: str, content: str) -> str =
+    let p = lc_ajob_tmp_dir() + "\\lc_prompt_" + tag + "_" + str(os_getpid()) + ".txt" in
+    let ok = fs_write_private(p, content) in
+    if ok == 1 then
+        p
+    else
+        ""
+
+priv fn lc_ajob_zeros(n: int, acc: str) -> str =
+    if n <= 0 then
+        acc
+    else if n >= 64 then
+        lc_ajob_zeros(n - 64, acc + "0000000000000000000000000000000000000000000000000000000000000000")
+    else
+        lc_ajob_zeros(n - 1, acc + "0")
+
+## Overwrite private temp file with zeros before unlinking it.
+fn lc_ajob_shred_remove(path: str) -> int =
+    if count(path) == 0 or fs_path_exists(path) != 1 then
+        0
+    else
+        let old_len = count(fs_read_file(path)) in
+        let sz = if old_len < 64 then 64 else if old_len > 16384 then 16384 else old_len in
+        let w = fs_write_private(path, lc_ajob_zeros(sz, "")) in
+        let rm = fs_remove(path) in
+        if w == 1 and rm == 1 then
+            1
+        else
+            0
+
+## Strip ANSI/CSI/OSC terminal escape sequences so streamed CLI/PTY stdout
+## renders cleanly in Markdown/text panels while raw TerminalDock keeps color.
+priv fn lc_ajob_strip_osc(s: str, i: int, n: int) -> int =
+    if i >= n then
+        n
+    else
+        let c = ord_at(s, i) in
+        if c == 7 then
+            i + 1
+        else if c == 27 and i + 1 < n and ord_at(s, i + 1) == 92 then
+            i + 2
+        else
+            lc_ajob_strip_osc(s, i + 1, n)
+
+priv fn lc_ajob_strip_csi(s: str, i: int, n: int) -> int =
+    if i >= n then
+        n
+    else
+        let c = ord_at(s, i) in
+        if c >= 64 and c <= 126 then
+            i + 1
+        else
+            lc_ajob_strip_csi(s, i + 1, n)
+
+priv fn lc_ajob_strip_go(s: str, i: int, n: int, acc: str) -> str =
+    if i >= n then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if c == 27 then
+            (if i + 1 < n and ord_at(s, i + 1) == 91 then lc_ajob_strip_go(s, lc_ajob_strip_csi(s, i + 2, n), n, acc) else if i + 1 < n and ord_at(s, i + 1) == 93 then lc_ajob_strip_go(s, lc_ajob_strip_osc(s, i + 2, n), n, acc) else lc_ajob_strip_go(s, i + 2, n, acc))
+        else if c == 13 then
+            lc_ajob_strip_go(s, i + 1, n, acc)
+        else
+            lc_ajob_strip_go(s, i + 1, n, acc + chr(c))
+
+fn lc_ajob_strip_ansi(s: str) -> str = lc_ajob_strip_go(s, 0, count(s), "")
+
+## Safe command-line argument quoting for Windows CreateProcess / ConPTY.
+priv fn lc_ajob_needs_quote(s: str, i: int, n: int) -> int =
+    if n == 0 then
+        1
+    else if i >= n then
+        0
+    else
+        let c = ord_at(s, i) in
+        if c == 32 or c == 9 or c == 34 then
+            1
+        else
+            lc_ajob_needs_quote(s, i + 1, n)
+
+priv fn lc_ajob_esc_arg(s: str, i: int, n: int, acc: str) -> str =
+    if i >= n then
+        acc
+    else
+        let c = ord_at(s, i) in
+        if c == 34 then
+            lc_ajob_esc_arg(s, i + 1, n, acc + "\\\"")
+        else
+            lc_ajob_esc_arg(s, i + 1, n, acc + chr(c))
+
+fn lc_ajob_q(s: str) -> str =
+    if lc_ajob_needs_quote(s, 0, count(s)) == 1 then
+        "\"" + lc_ajob_esc_arg(s, 0, count(s), "") + "\""
+    else
+        s
+
+fn lc_ajob_idle() = {active: 0, kind: "", tag: "", pty: pty_none(), buf: "", exit_code: 0, tmp_file: "", started_ms: 0}
+
+fn lc_ajob_start(kind: str, tag: str, cmdline: str, tmp_file: str, cols: int, rows: int) =
+    let p = pty_run(cmdline, if cols < 20 then 120 else cols, if rows < 5 then 30 else rows) in
+    if p.ok != 1 then
+        let rm = if count(tmp_file) > 0 then lc_ajob_shred_remove(tmp_file) else 0 in
+        {active: 0, kind: kind, tag: tag, pty: pty_none(), buf: "[ERRO ao iniciar processo] " + cmdline, exit_code: 0 - 1, tmp_file: "", started_ms: 0}
+    else
+        {active: 1, kind: kind, tag: tag, pty: p, buf: "", exit_code: 0 - 1, tmp_file: tmp_file, started_ms: os_monotonic_ns() / 1000000}
+
+## Non-blocking poll: drains currently buffered pipe bytes (never sleeps) and
+## checks child exit code. Returns {job, chunk, done, exit_code}.
+fn lc_ajob_poll(job) =
+  if job.active != 1 then
+    {job: job, chunk: "", done: 0, exit_code: job.exit_code}
+  else
+    let raw = pty_read_max(job.pty, 65536) in
+    let clean = if count(raw) > 0 then lc_ajob_strip_ansi(raw) else "" in
+    let nbuf = if count(clean) > 0 then job.buf + clean else job.buf in
+    let w = pty_wait(job.pty) in
+    if w.done == 1 then
+      let raw2 = pty_read_max(job.pty, 65536) in
+      let clean2 = if count(raw2) > 0 then lc_ajob_strip_ansi(raw2) else "" in
+      let final_buf = if count(clean2) > 0 then nbuf + clean2 else nbuf in
+      let cl = pty_close(job.pty) in
+      let rm = if count(job.tmp_file) > 0 then lc_ajob_shred_remove(job.tmp_file) else 0 in
+      {
+        job: {job with active: 0, pty: pty_none(), buf: final_buf, exit_code: w.code, tmp_file: ""},
+        chunk: clean + clean2,
+        done: 1,
+        exit_code: w.code
+      }
+    else
+      {
+        job: {job with buf: nbuf},
+        chunk: clean,
+        done: 0,
+        exit_code: 0 - 1
+      }
+
+fn lc_ajob_cancel(job) =
+  if job.active != 1 then job
+  else
+    let cl = pty_close(job.pty) in
+    let rm = if count(job.tmp_file) > 0 then lc_ajob_shred_remove(job.tmp_file) else 0 in
+    {job with active: 0, pty: pty_none(), exit_code: 0 - 2, tmp_file: ""}
+
+## --- Tests ---
+
+fn test_lc_ajob_ansi_quote_and_idle() =
+    let stripped = lc_ajob_strip_ansi("\x1b[1;35mHello\x1b[0m\r\nWorld") in
+    let q1 = lc_ajob_q("simple") in
+    let q2 = lc_ajob_q("C:\\Program Files\\LUMECLAW\\x.exe") in
+    let idle = lc_ajob_idle() in
+    let pr = lc_ajob_poll(idle) in
+    stripped == "Hello\nWorld" and q1 == "simple" and q2 == "\"C:\\Program Files\\LUMECLAW\\x.exe\"" and pr.done == 0 and idle.active == 0
+
+fn test_lc_ajob_private_prompt_shred() =
+    let p = lc_ajob_write_tmp_prompt("shredtest", "secret-prompt-body") in
+    let exists_before = count(p) > 0 and fs_path_exists(p) == 1 and fs_is_private(p) == 1 in
+    let sh = if count(p) > 0 then lc_ajob_shred_remove(p) else 0 in
+    let gone_after = count(p) > 0 and fs_path_exists(p) == 0 in
+    exists_before and sh == 1 and gone_after
+
+fn test_lc_ajob_nonblocking_roundtrip() =
+    let cmd = if os_platform() == "windows" then "cmd /c echo ASYNC_JOB_OK" else "echo ASYNC_JOB_OK" in
+    let j0 = lc_ajob_start("test", "t1", cmd, "", 80, 24) in
+    if j0.active != 1 then
+        false
+    else
+        let jf = lc_ajob_wait_loop(j0, 80) in
+        jf.active == 0 and str_find(jf.buf, "ASYNC_JOB_OK", 0) >= 0
+
+priv fn lc_ajob_wait_loop(j, tries: int) =
+    if tries <= 0 or j.active != 1 then
+        j
+    else
+        let r = lc_ajob_poll(j) in
+        if r.done == 1 then
+            r.job
+        else
+            let z = os_sleep_ms(30) in
+            lc_ajob_wait_loop(r.job, tries - 1)

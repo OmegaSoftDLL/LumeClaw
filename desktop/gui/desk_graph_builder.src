@@ -1,0 +1,280 @@
+## desktop/gui/desk_graph_builder.src -- Real dynamic ui_canvas graph builders
+## for ArchMap (from live repo_scanner_engine output), Memory Graph (from real
+## semantic_memories & disk notes), and War-Room (from SQLite topologies).
+use std/uicanvas
+use std/json
+use std/sqlite
+
+priv fn lc_dgb_color_for(idx: int) -> int =
+  let m = idx % 6 in
+  if m == 0 then 0xFF7C3AED
+  else if m == 1 then 0xFF4F46E5
+  else if m == 2 then 0xFF0EA5E9
+  else if m == 3 then 0xFF10B981
+  else if m == 4 then 0xFFF59E0B
+  else 0xFF14B8A6
+
+priv fn lc_dgb_short(s: str, max_n: int) -> str = if count(s) <= max_n then s else slice(s, 0, max_n - 2) + ".."
+
+priv fn lc_dgb_basename(p: str, i: int) -> str =
+    if i <= 0 then
+        p
+    else
+        let c = ord_at(p, i) in
+        if c == 92 or c == 47 then
+            slice(p, i + 1, count(p))
+        else
+            lc_dgb_basename(p, i - 1)
+
+fn lc_dgb_base(p: str) -> str = let n = count(p) in if n == 0 then "root" else lc_dgb_basename(p, n - 1)
+
+## Builds a real dynamic ArchMap canvas from the files array returned by
+## lc_rscan_dir_json (NO static hardcoded 8-node diagram!).
+priv fn lc_dgb_arch_nodes_go(arr, i: int, n: int) =
+    if i >= n or i >= 12 then
+        Nil
+    else
+        let item = json_at(arr, i) in
+        let p = json_str(json_get(item, "path")) in
+        let lines = json_int(json_get(item, "lines")) in
+        let fns = json_int(json_get(item, "fns")) in
+        let col = i % 4 in
+        let row = i / 4 in
+        let x = 220 + col * 195 in
+        let y = 30 + row * 105 in
+        let id = "f" + str(i) in
+        let lbl = lc_dgb_short(lc_dgb_base(p), 18) in
+        let note = str(lines) + "L | " + str(fns) + "fn" in
+        Cons(ui_cnode_color(ui_cnode_note(ui_cnode(id, x, y, 175, 66, lbl), note), lc_dgb_color_for(i)), lc_dgb_arch_nodes_go(arr, i + 1, n))
+
+priv fn lc_dgb_arch_edges_go(i: int, n: int) =
+    if i >= n or i >= 12 then
+        Nil
+    else
+        let id = "f" + str(i) in
+        Cons(ui_cedge("root", id, "scan"), lc_dgb_arch_edges_go(i + 1, n))
+
+fn lc_dgb_build_arch(dir_path: str, scan_json: str) =
+  let p = json_parse(scan_json) in
+  let root_lbl = lc_dgb_short(lc_dgb_base(dir_path), 18) in
+  let total_f = if p.ok then json_int(json_get(p.value, "files_scanned")) else 0 in
+  let total_l = if p.ok then json_int(json_get(p.value, "total_lines")) else 0 in
+  let root = ui_cnode_color(ui_cnode_note(ui_cnode("root", 20, 130, 170, 72, root_lbl), str(total_f) + " files | " + str(total_l) + "L"), 0xFF7C3AED) in
+  if not p.ok then
+    {nodes: [root], edges: Nil}
+  else
+    let arr = json_get(p.value, "files") in
+    let n = json_len(arr) in
+    if n <= 0 then
+      let s1 = ui_cnode_color(ui_cnode_note(ui_cnode("info", 240, 130, 220, 68, "Escaneie o Repo"), "Clique Escanear & Gerar ArchMap"), 0xFF4F46E5) in
+      {nodes: [root, s1], edges: [ui_cedge("root", "info", "live")]}
+    else
+      {nodes: Cons(root, lc_dgb_arch_nodes_go(arr, 0, n)), edges: lc_dgb_arch_edges_go(0, n)}
+
+## Builds a real Memory Graph canvas from semantic_memories SQLite rows + disk notes.
+priv fn lc_dgb_mem_nodes_go(rows, i: int) = if i >= 12 then Nil else match rows
+    Nil           => Nil
+    Cons(r, rest) => match r
+        Cons(id, Cons(tier, Cons(txt, more))) => let col = i % 4 in
+            let row = i / 4 in
+            let x = 215 + col * 190 in
+            let y = 30 + row * 100 in
+            let nid = "m" + str(i) in
+            Cons(ui_cnode_color(ui_cnode_note(ui_cnode(nid, x, y, 170, 62, lc_dgb_short(txt, 18)), tier + " | " + lc_dgb_short(id, 10)), lc_dgb_color_for(i + 2)), lc_dgb_mem_nodes_go(rest, i + 1))
+        _                                     => lc_dgb_mem_nodes_go(rest, i)
+
+priv fn lc_dgb_mem_edges_go(i: int, n: int) =
+    if i >= n or i >= 12 then
+        Nil
+    else
+        Cons(ui_cedge("brain", "m" + str(i), "mem"), lc_dgb_mem_edges_go(i + 1, n))
+
+fn lc_dgb_build_mem_graph(db) =
+  let q = sqlite_query(db, "SELECT id, COALESCE(tier,'L2'), content FROM semantic_memories ORDER BY rowid DESC LIMIT 12;", Nil) in
+  let rows = if q.ok == 1 then q.rows else Nil in
+  let hub = ui_cnode_color(ui_cnode_note(ui_cnode("brain", 20, 125, 165, 68, "LUMECLAW Brain"), "SQLite + memory/*.md"), 0xFF7C3AED) in
+  let cnt = lc_dgb_len(rows, 0) in
+  if cnt == 0 then
+    let hint = ui_cnode_color(ui_cnode_note(ui_cnode("empty", 240, 125, 225, 66, "Sem memórias ainda"), "Adicione na aba Semântica"), 0xFF0EA5E9) in
+    {nodes: [hub, hint], edges: [ui_cedge("brain", "empty", "ready")]}
+  else
+    {nodes: Cons(hub, lc_dgb_mem_nodes_go(rows, 0)), edges: lc_dgb_mem_edges_go(0, cnt)}
+
+priv fn lc_dgb_len(xs, acc: int) -> int = match xs
+    Nil        => acc
+    Cons(h, t) => lc_dgb_len(t, acc + 1)
+
+## Default editable War-Room topology nodes/edges.
+fn lc_dgb_default_wr_nodes() = [
+  ui_cnode_color(ui_cnode_note(ui_cnode("plan", 20, 120, 150, 62, "1. Planner"), "Decompose goal"), 0xFF7C3AED),
+  ui_cnode_color(ui_cnode_note(ui_cnode("coder", 220, 30, 150, 62, "2a. Coder"), "Pure Lume .src"), 0xFF4F46E5),
+  ui_cnode_color(ui_cnode_note(ui_cnode("audit", 220, 120, 150, 62, "2b. Auditor"), "Security & CT"), 0xFFEF4444),
+  ui_cnode_color(ui_cnode_note(ui_cnode("res", 220, 210, 150, 62, "2c. Research"), "RAG + Repo"), 0xFF0EA5E9),
+  ui_cnode_color(ui_cnode_note(ui_cnode("rev", 430, 120, 150, 62, "3. Reviewer"), "Diff + Laws"), 0xFFF59E0B),
+  ui_cnode_color(ui_cnode_note(ui_cnode("ver", 630, 70, 150, 62, "4. Verifier"), "lume verify"), 0xFF10B981),
+  ui_cnode_color(ui_cnode_note(ui_cnode("rel", 820, 120, 145, 62, "5. Release"), "Setup 1.0.0"), 0xFF8B5CF6)
+]
+
+fn lc_dgb_default_wr_edges() = [
+  ui_cedge("plan", "coder", "spec"),
+  ui_cedge("plan", "audit", "threat"),
+  ui_cedge("plan", "res", "ctx"),
+  ui_cedge("coder", "rev", "patch"),
+  ui_cedge("audit", "rev", "findings"),
+  ui_cedge("res", "rev", "evidence"),
+  ui_cedge("rev", "ver", "check"),
+  ui_cedge("ver", "rel", "ship")
+]
+
+## --- P0.6 War-Room Structured Specs, JSON Roundtrip & Real Kahn Topological Sort ---
+
+fn lc_dgb_default_wr_nspecs() = [
+  {id: "plan", kind: "prompt", label: "1. Planner", note: "Decompose goal", x: 20, y: 120},
+  {id: "coder", kind: "agent", label: "2a. Coder", note: "Pure Lume .src", x: 220, y: 30},
+  {id: "audit", kind: "agent", label: "2b. Auditor", note: "Security & CT", x: 220, y: 120},
+  {id: "res", kind: "rag", label: "2c. Research", note: "RAG + Repo", x: 220, y: 210},
+  {id: "rev", kind: "gate", label: "3. Reviewer", note: "Diff + Laws", x: 430, y: 120},
+  {id: "ver", kind: "terminal", label: "4. Verifier", note: "lume verify", x: 630, y: 70},
+  {id: "rel", kind: "output", label: "5. Release", note: "Artifact output", x: 820, y: 120}
+]
+
+fn lc_dgb_default_wr_especs() = [
+  {from: "plan", to: "coder", label: "spec"},
+  {from: "plan", to: "audit", label: "threat"},
+  {from: "plan", to: "res", label: "ctx"},
+  {from: "coder", to: "rev", label: "patch"},
+  {from: "audit", to: "rev", label: "findings"},
+  {from: "res", to: "rev", label: "evidence"},
+  {from: "rev", to: "ver", label: "check"},
+  {from: "ver", to: "rel", label: "ship"}
+]
+
+priv fn lc_dgb_kind_color(kind: str) -> int =
+  if kind == "prompt" then 0xFF7C3AED
+  else if kind == "agent" then 0xFF4F46E5
+  else if kind == "rag" then 0xFF0EA5E9
+  else if kind == "repo" then 0xFF14B8A6
+  else if kind == "gate" then 0xFFF59E0B
+  else if kind == "terminal" then 0xFF10B981
+  else 0xFF8B5CF6
+
+fn lc_dgb_nspecs_to_nodes(specs) = match specs
+    Nil        => Nil
+    Cons(h, t) => Cons(ui_cnode_color(ui_cnode_note(ui_cnode(h.id, h.x, h.y, 150, 62, h.label), h.note), lc_dgb_kind_color(h.kind)), lc_dgb_nspecs_to_nodes(t))
+
+fn lc_dgb_especs_to_edges(specs) = match specs
+    Nil        => Nil
+    Cons(h, t) => Cons(ui_cedge(h.from, h.to, h.label), lc_dgb_especs_to_edges(t))
+
+priv fn lc_dgb_ser_nspecs_go(specs, acc) = match specs
+  Nil => acc
+  Cons(h, t) =>
+    let o = jv_obj([
+      jv_field("id", jv_str(h.id)),
+      jv_field("kind", jv_str(h.kind)),
+      jv_field("label", jv_str(h.label)),
+      jv_field("note", jv_str(h.note)),
+      jv_field("x", jv_int(h.x)),
+      jv_field("y", jv_int(h.y))
+    ]) in
+    lc_dgb_ser_nspecs_go(t, Cons(o, acc))
+
+priv fn lc_dgb_ser_especs_go(specs, acc) = match specs
+  Nil => acc
+  Cons(h, t) =>
+    let o = jv_obj([
+      jv_field("from", jv_str(h.from)),
+      jv_field("to", jv_str(h.to)),
+      jv_field("label", jv_str(h.label))
+    ]) in
+    lc_dgb_ser_especs_go(t, Cons(o, acc))
+
+fn lc_dgb_wr_serialize_nodes(specs) -> str = json_write(jv_arr(lc_dgb_ser_nspecs_go(specs, Nil)))
+fn lc_dgb_wr_serialize_edges(specs) -> str = json_write(jv_arr(lc_dgb_ser_especs_go(specs, Nil)))
+
+priv fn lc_dgb_parse_nspecs_go(arr, i: int, n: int) =
+    if i >= n then
+        Nil
+    else
+        let it = json_at(arr, i) in
+        let sp = {id: json_str(json_get(it, "id")), kind: json_str(json_get(it, "kind")), label: json_str(json_get(it, "label")), note: json_str(json_get(it, "note")), x: json_int(json_get(it, "x")), y: json_int(json_get(it, "y"))} in
+        Cons(sp, lc_dgb_parse_nspecs_go(arr, i + 1, n))
+
+priv fn lc_dgb_parse_especs_go(arr, i: int, n: int) =
+    if i >= n then
+        Nil
+    else
+        let it = json_at(arr, i) in
+        let sp = {from: json_str(json_get(it, "from")), to: json_str(json_get(it, "to")), label: json_str(json_get(it, "label"))} in
+        Cons(sp, lc_dgb_parse_especs_go(arr, i + 1, n))
+
+fn lc_dgb_wr_load_nspecs(j: str) =
+  let p = json_parse(j) in
+  if not p.ok then Nil else lc_dgb_parse_nspecs_go(p.value, 0, json_len(p.value))
+
+fn lc_dgb_wr_load_especs(j: str) =
+  let p = json_parse(j) in
+  if not p.ok then Nil else lc_dgb_parse_especs_go(p.value, 0, json_len(p.value))
+
+priv fn lc_dgb_in_list(xs, target: str) -> int = match xs
+    Nil        => 0
+    Cons(h, t) => if h == target then 1 else lc_dgb_in_list(t, target)
+
+priv fn lc_dgb_indeg(edges, done_ids, nid: str, acc: int) -> int = match edges
+    Nil           => acc
+    Cons(e, rest) => let add = if e.to == nid and lc_dgb_in_list(done_ids, e.from) == 0 then 1 else 0 in
+        lc_dgb_indeg(rest, done_ids, nid, acc + add)
+
+priv fn lc_dgb_ready_wave(nodes, edges, done_ids) = match nodes
+    Nil           => Nil
+    Cons(n, rest) => if lc_dgb_in_list(done_ids, n.id) == 1 then
+            lc_dgb_ready_wave(rest, edges, done_ids)
+        else if lc_dgb_indeg(edges, done_ids, n.id, 0) == 0 then
+            Cons(n.id, lc_dgb_ready_wave(rest, edges, done_ids))
+        else
+            lc_dgb_ready_wave(rest, edges, done_ids)
+
+priv fn lc_dgb_append_ids(a, b) = match a
+    Nil        => b
+    Cons(h, t) => Cons(h, lc_dgb_append_ids(t, b))
+
+priv fn lc_dgb_join_str(xs, sep: str, acc: str) -> str = match xs
+    Nil        => acc
+    Cons(h, t) => lc_dgb_join_str(t, sep, if count(acc) == 0 then h else acc + sep + h)
+
+priv fn lc_dgb_kahn_go(nodes, edges, done_ids, wave_num: int, log: str, total: int, max_steps: int) =
+    let done_cnt = lc_dgb_len(done_ids, 0) in
+    if done_cnt >= total then
+        {ok: 1, waves: wave_num, order: done_ids, summary: log, err: ""}
+    else if max_steps <= 0 then
+        {ok: 0, waves: wave_num, order: done_ids, summary: log, err: "Ciclo detectado ou limite atingido"}
+    else
+        let wave = lc_dgb_ready_wave(nodes, edges, done_ids) in
+        if wave == Nil then
+            {ok: 0, waves: wave_num, order: done_ids, summary: log, err: "Ciclo detectado no DAG (Kahn fail-closed)"}
+        else
+            let wline = "W" + str(wave_num + 1) + ": [" + lc_dgb_join_str(wave, ", ", "") + "]" in
+            let next_log = if count(log) == 0 then wline else log + " -> " + wline in
+            lc_dgb_kahn_go(nodes, edges, lc_dgb_append_ids(done_ids, wave), wave_num + 1, next_log, total, max_steps - 1)
+
+fn lc_dgb_kahn_order(nodes, edges) =
+    let total = lc_dgb_len(nodes, 0) in
+    lc_dgb_kahn_go(nodes, edges, Nil, 0, "", total, total + 2)
+
+## --- Test ---
+
+fn test_lc_dgb_arch_builder() =
+    let sample = "{\"ok\":true,\"files_scanned\":2,\"total_lines\":150,\"files\":[{\"path\":\"core\\\\a.src\",\"lines\":50,\"fns\":4},{\"path\":\"core\\\\b.src\",\"lines\":100,\"fns\":8}]}" in
+    let g = lc_dgb_build_arch("D:\\proj\\LUMECLAW", sample) in
+    lc_dgb_len(g.nodes, 0) == 3 and lc_dgb_len(g.edges, 0) == 2
+
+fn test_lc_dgb_kahn_and_wr_roundtrip() =
+  let ns = lc_dgb_default_wr_nspecs() in
+  let es = lc_dgb_default_wr_especs() in
+  let nj = lc_dgb_wr_serialize_nodes(ns) in
+  let ej = lc_dgb_wr_serialize_edges(es) in
+  let ns2 = lc_dgb_wr_load_nspecs(nj) in
+  let es2 = lc_dgb_wr_load_especs(ej) in
+  let ko = lc_dgb_kahn_order(ns2, es2) in
+  let cyc = lc_dgb_kahn_order([{id: "a", kind: "prompt", label: "A", note: "", x: 0, y: 0}, {id: "b", kind: "agent", label: "B", note: "", x: 0, y: 0}], [{from: "a", to: "b", label: ""}, {from: "b", to: "a", label: ""}]) in
+  lc_dgb_len(ns2, 0) == 7 and lc_dgb_len(es2, 0) == 8 and ko.ok == 1 and ko.waves == 5 and cyc.ok == 0
