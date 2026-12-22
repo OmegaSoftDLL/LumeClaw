@@ -119,6 +119,10 @@ priv fn count_list_go(xs, acc: int) -> int = match xs
   Nil => acc
   Cons(h, t) => count_list_go(t, acc + 1)
 
+priv fn lc_desk_count_wr_agents(specs, acc: int) -> int = match specs
+  Nil => acc
+  Cons(h, t) => lc_desk_count_wr_agents(t, acc + (if h.kind == "agent" then 1 else 0))
+
 ## --- Strict OmegaClaw Vault Key Regex: ^[A-Z][A-Z0-9_]{1,63}$ ---
 
 priv fn lc_desk_vk_rest(s: str, i: int, n: int) -> int =
@@ -439,9 +443,10 @@ priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
   else
     let cap_micro = toint(st.daily_cap_draft) * 10000 in
     let bdec = if cap_micro > 0 then lc_bud_check(st.spend_today, cap_micro, st.spend_total, cap_micro * 30, 1000, BudgetBlock) else BudAllow in
+    let att_prefix = if st.chat_attachments != Nil then lc_desk_read_attachments(st.chat_attachments, "") + "\n" else "" in
     if lc_bud_decision_code(bdec) == 3 then
       {st with status_note: "Bloqueado pelo Budget Guard (gasto >= teto diário)"}
-    else if st.set_adv_guard == 1 and (lc_taint_scan_injection(text)).suspicious == 1 then
+    else if st.set_adv_guard == 1 and (lc_taint_scan_injection(text + "\n" + att_prefix)).suspicious == 1 then
       {st with status_note: "Bloqueado pelo Adversarial Guard (possível prompt injection)"}
     else if st.chat_job.active == 1 then
       let nq = lc_desk_append_any(st.chat_queue, {lane: st.active_lane, text: text}) in
@@ -458,15 +463,15 @@ priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
     else
       let lane = st.active_lane in
       let sid = "desktop-lane-" + str(lane) in
-      let att_prefix = if st.chat_attachments != Nil then lc_desk_read_attachments(st.chat_attachments, "") + "\n" else "" in
-      let rule_prefix = if st.db_ok == 1 then lc_desk_promoted_rules_prefix(st.db) else "" in
-      let full_prompt = rule_prefix + att_prefix + text in
       let clean_u = lc_redact_text(text) in
+      let rule_prefix = if st.db_ok == 1 then lc_desk_promoted_rules_prefix(st.db) else "" in
+      let full_prompt = rule_prefix + att_prefix + clean_u in
       let seq = st.seq_counter + 1 in
       let wr = if st.db_ok == 1 then lc_pdb_append_msg(st.db, "u-" + str(seq), sid, "user", clean_u, 0, 0) else 0 in
       let cmax = toint(st.set_compact_max) in
       let msg_cnt = if st.db_ok == 1 then lc_pdb_count(st.db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [sid]) else 0 in
-      let compact_note = if cmax >= 10 and msg_cnt > cmax then " (compactação >" + str(cmax) + " msgs)" else "" in
+      let did_cmp = if st.db_ok == 1 and cmax >= 10 and msg_cnt > cmax then lc_pdb_rewind_session(st.db, sid, cmax) else 0 in
+      let compact_note = if did_cmp >= 1 then " (compactado p/ " + str(cmax) + " msgs)" else "" in
       let job = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, full_prompt, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
       let err_blk = if job.active == 1 then "" else "\n\n**LUMECLAW (ERRO):** " + lc_redact_text(job.buf) in
       let blk = "\n\n---\n\n**Você:** " + clean_u + (if st.chat_attachments != Nil then "\n\n_Anexos lidos: " + lc_desk_join_nl(st.chat_attachments, "") + "_" else "") + err_blk in
@@ -1246,8 +1251,12 @@ fn lc_desk_handle_action(st, act: str) =
     if count(st.mem_draft) == 0 then st
     else
       let ok = lc_repo_memory_insert(db, "mem-" + str(st.seq_counter + 1), "workspace", "ws-desktop", st.mem_tier, lc_redact_text(st.mem_draft)) in
-      let mg = lc_dgb_build_mem_graph(db) in
-      {st with seq_counter: st.seq_counter + 1, mem_draft: "", memory_count: lc_pdb_count(db, "SELECT COUNT(*) FROM semantic_memories;", Nil), memories_list: lc_dsi_mem_search_txt(db, "", st.mem_query), mem_graph_nodes: mg.nodes, mem_graph_edges: mg.edges}
+      if st.db_path == ":memory:" then
+        let mg = lc_dgb_build_mem_graph(db) in
+        {st with seq_counter: st.seq_counter + 1, mem_draft: "", memory_count: lc_pdb_count(db, "SELECT COUNT(*) FROM semantic_memories;", Nil), memories_list: lc_dsi_mem_search_txt(db, "", st.mem_query), mem_graph_nodes: mg.nodes, mem_graph_edges: mg.edges}
+      else
+        let gj = if st.graph_job.active != 1 then lc_ajob_start("graph", "mg", lc_ajob_q(lc_ajob_cli_exe()) + " --mem-graph-json " + lc_ajob_q(st.db_path), "", 120, 30) else st.graph_job in
+        {st with seq_counter: st.seq_counter + 1, mem_draft: "", memory_count: lc_pdb_count(db, "SELECT COUNT(*) FROM semantic_memories;", Nil), memories_list: lc_dsi_mem_search_txt(db, "", st.mem_query), graph_job: gj, status_note: "Memória salva (grafo atualizando em background)"}
   else if act == "mem-search" then
     {st with memories_list: lc_dsi_mem_search_txt(db, st.mem_tier, st.mem_query)}
   else if act == "obs-push" then
@@ -1532,9 +1541,14 @@ fn lc_desk_handle_action(st, act: str) =
         {st with seq_counter: st.seq_counter + 1, wr_wave_log: log_t, status_note: ko.err}
       else
         let n_tot = count_list_go(ko.order, 0) in
-        let ok = lc_dbx_swarm_run_add(db, sid, ko.summary, "running") in
-        let s_run = {st with seq_counter: st.seq_counter + 1, wr_run_id: sid, wr_queue: ko.order, wr_prev_out: "", wr_step_idx: 0, wr_total_steps: n_tot} in
-        lc_dth_wr_advance(s_run)
+        let n_ag = lc_desk_count_wr_agents(st.wr_node_specs, 0) in
+        let max_w = toint(st.set_swarm_max) in
+        if max_w > 0 and n_ag > max_w then
+          {st with status_note: "War-Room excede swarm_max_workers (" + str(n_ag) + " agentes > " + str(max_w) + ")"}
+        else
+          let ok = lc_dbx_swarm_run_add(db, sid, ko.summary, "running") in
+          let s_run = {st with seq_counter: st.seq_counter + 1, wr_run_id: sid, wr_queue: ko.order, wr_prev_out: "", wr_step_idx: 0, wr_total_steps: n_tot} in
+          lc_dth_wr_advance(s_run)
   ## --- A2A (Non-Blocking CLI Subprocess, P0.7) ---
   else if act == "a2a-probe" then
     let pm = lc_desk_perm_allow(st, "WebFetch", st.a2a_url) in
@@ -1595,17 +1609,20 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "design-wcag" then
     {st with design_wcag_report: lc_theme_wcag_audit_report(), status_note: "Auditoria WCAG 2.1 AA concluída"}
   else if act == "design-export" then
-    let f_css = st.repo_scan_dir + "\\design-tokens.css" in
-    let f_json = st.repo_scan_dir + "\\design-tokens.dtcg.json" in
-    let pm = lc_desk_perm_allow(st, "Write", f_css) in
-    if pm.ok != 1 then {st with status_note: pm.reason}
+    if lc_dlock_can_edit_design(st.design_lock, 0) != 1 then
+      {st with status_note: "Design travado (design_lock=1): desbloqueie antes de exportar tokens"}
     else
-      let css = ":root {\n" + lc_dlock_export_css_var("bg", "#09090B") + "\n" + lc_dlock_export_css_var("surface", "#18181B") + "\n" + lc_dlock_export_css_var("accent", "#7C3AED") + "\n" + lc_dlock_export_css_var("ok", "#10B981") + "\n" + lc_dlock_export_css_var("warn", "#F59E0B") + "\n}\n" in
-      let dtcg = "[\n  " + lc_dlock_export_dtcg_json("bg", "#09090B") + ",\n  " + lc_dlock_export_dtcg_json("surface", "#18181B") + ",\n  " + lc_dlock_export_dtcg_json("accent", "#7C3AED") + ",\n  " + lc_dlock_export_dtcg_json("ok", "#10B981") + "\n]\n" in
-      let w1 = fs_write_sync(f_css, css) in
-      let w2 = fs_write_sync(f_json, dtcg) in
-      let wcag_rep = lc_theme_wcag_audit_report() in
-      {st with design_wcag_report: wcag_rep + "\nExportado: " + f_css, status_note: if w1 == 1 and w2 == 1 then "Tokens exportados (CSS + DTCG JSON)" else "Falha ao exportar tokens"}
+      let f_css = st.repo_scan_dir + "\\design-tokens.css" in
+      let f_json = st.repo_scan_dir + "\\design-tokens.dtcg.json" in
+      let pm = lc_desk_perm_allow(st, "Write", f_css) in
+      if pm.ok != 1 then {st with status_note: pm.reason}
+      else
+        let css = lc_theme_css_vars() + "\n" in
+        let dtcg = lc_theme_dtcg_json() + "\n" in
+        let w1 = fs_write_sync(f_css, css) in
+        let w2 = fs_write_sync(f_json, dtcg) in
+        let wcag_rep = lc_theme_wcag_audit_report() in
+        {st with design_wcag_report: wcag_rep + "\nExportado: " + f_css, status_note: if w1 == 1 and w2 == 1 then "Tokens exportados (CSS + DTCG JSON)" else "Falha ao exportar tokens"}
   else if act == "logs-prom" then
     let tin_sum = if st.db_ok == 1 then lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_in),0) FROM ai_spend_ledger;", Nil) else 0 in
     let tout_sum = if st.db_ok == 1 then lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_out),0) FROM ai_spend_ledger;", Nil) else 0 in
@@ -2023,11 +2040,17 @@ fn test_lc_desk_p0_security_and_contracts() =
   let wt_note = match wt_term.wr_node_specs
     Cons(nh, _) => nh.note
     Nil => "" in
+  let dl_lk = lc_desk_update(lc_desk_update(wt_term, DeskAction("toggle-design-lock")), DeskAction("design-export")) in
+  let sw_blk = lc_desk_update({wt_term with wr_job: wr_cancel, set_swarm_max: "1"}, DeskAction("wr-run-waves")) in
   let cl = sqlite_close(ah.db) in
   cl == 1 and wt_note == "git status --short" and
   lc_dth_safe_shell_cmd("custom") == 0 and
   lc_dth_safe_shell_cmd("echo a && rm -rf /") == 0 and
+  lc_dth_safe_shell_cmd("echo %PATH%") == 0 and
+  lc_dth_safe_shell_cmd("echo a^b") == 0 and
   lc_dth_safe_shell_cmd("git status --short") == 1 and
+  str_find(dl_lk.status_note, "Design travado", 0) >= 0 and
+  str_find(sw_blk.status_note, "swarm_max_workers", 0) >= 0 and
   str_find(s0.design_wcag_report, "[FAIL] white / emerald-500", 0) >= 0 and s0.auth_show_pw == 0 and s0.auth_show_pw2 == 0 and s0.vault_show_val == 0 and s0.vault_show_pw == 0 and
   pw_vis_on.auth_show_pw == 1 and pw_vis_on.auth_show_pw2 == 1 and pw_vis_rst.auth_show_pw == 0 and pw_vis_rst.auth_show_pw2 == 0 and
   lk.locked == 1 and lk2.locked == 1 and

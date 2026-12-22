@@ -13,6 +13,7 @@ use desktop/gui/desk_graph_builder
 use core/security/redactor
 use core/security/taint_guard
 use core/security/policy_engine
+use runtime/router/budget_guard
 
 priv fn lc_dth_find_last(s: str, needle: str, pos: int, last: int) -> int =
     let idx = str_find(s, needle, pos) in
@@ -342,12 +343,22 @@ fn lc_dth_poll_all(st) =
           Nil => s2c
           Cons(q_item, rest_q) =>
             let qlane = q_item.lane in
-            let nxt_prompt = q_item.text in
-            let qcid = if s2c.db_ok == 1 then lc_pdb_get_setting(s2c.db, "chat_conv_id:" + str(qlane), "") else "" in
-            let nseq = s2c.seq_counter + 1 in
-            let nj = lc_dth_spawn_ai(s2c.chat_provider, s2c.ollama_model, s2c.ollama_url, nxt_prompt, "chat-q-" + str(nseq), s2c.repo_scan_dir, s2c.chat_effort, s2c.chat_mode, qcid) in
-            let ublk = "\n\n---\n\n**Você (fila L" + str(qlane) + "):** " + nxt_prompt in
-            {s2c with seq_counter: nseq, chat_queue: rest_q, chat_job: nj, chat_job_lane: qlane, chat_job_started_ms: os_monotonic_ns() / 1000000, chat_md: if qlane == 1 then s2c.chat_md + ublk else s2c.chat_md, lane2_md: if qlane == 2 then s2c.lane2_md + ublk else s2c.lane2_md, lane3_md: if qlane == 3 then s2c.lane3_md + ublk else s2c.lane3_md, lane4_md: if qlane == 4 then s2c.lane4_md + ublk else s2c.lane4_md, status_note: "Despachado próximo item da fila (Lane " + str(qlane) + ")"} in
+            let nxt_raw = q_item.text in
+            let qcap = toint(s2c.daily_cap_draft) * 10000 in
+            let qbdec = if qcap > 0 then lc_bud_check(s2c.spend_today, qcap, s2c.spend_total, qcap * 30, 1000, BudgetBlock) else BudAllow in
+            let q_why = if s2c.ks_engaged == 1 then "Kill Switch ativo"
+              else if lc_bud_decision_code(qbdec) == 3 then "Budget Guard (gasto >= teto diário)"
+              else if s2c.set_adv_guard == 1 and (lc_taint_scan_injection(nxt_raw)).suspicious == 1 then "Adversarial Guard (possível prompt injection)"
+              else "" in
+            if count(q_why) > 0 then
+              {s2c with chat_queue: rest_q, status_note: "Item da fila bloqueado: " + q_why}
+            else
+              let nxt_clean = lc_redact_text(nxt_raw) in
+              let qcid = if s2c.db_ok == 1 then lc_pdb_get_setting(s2c.db, "chat_conv_id:" + str(qlane), "") else "" in
+              let nseq = s2c.seq_counter + 1 in
+              let nj = lc_dth_spawn_ai(s2c.chat_provider, s2c.ollama_model, s2c.ollama_url, nxt_clean, "chat-q-" + str(nseq), s2c.repo_scan_dir, s2c.chat_effort, s2c.chat_mode, qcid) in
+              let ublk = "\n\n---\n\n**Você (fila L" + str(qlane) + "):** " + nxt_clean in
+              {s2c with seq_counter: nseq, chat_queue: rest_q, chat_job: nj, chat_job_lane: qlane, chat_job_started_ms: os_monotonic_ns() / 1000000, chat_md: if qlane == 1 then s2c.chat_md + ublk else s2c.chat_md, lane2_md: if qlane == 2 then s2c.lane2_md + ublk else s2c.lane2_md, lane3_md: if qlane == 3 then s2c.lane3_md + ublk else s2c.lane3_md, lane4_md: if qlane == 4 then s2c.lane4_md + ublk else s2c.lane4_md, status_note: "Despachado próximo item da fila (Lane " + str(qlane) + ")"} in
   let s3 =
     let t1 = if s2.term_job.active != 1 then s2 else (let r = lc_ajob_poll(s2.term_job) in let z = if count(r.chunk) > 0 then ui_term_feed(s2.term, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(s2.term, "\r\nlumeclaw> ") else 0 in {s2 with term_job: r.job, status_note: if r.done == 1 then "Terminal T1 exit=" + str(r.exit_code) else s2.status_note}) in
     let t2 = if t1.term_job_2.active != 1 then t1 else (let r = lc_ajob_poll(t1.term_job_2) in let z = if count(r.chunk) > 0 then ui_term_feed(t1.term2, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t1.term2, "\r\nlumeclaw> ") else 0 in {t1 with term_job_2: r.job}) in
@@ -606,7 +617,7 @@ priv fn lc_dth_safe_shell_go(s: str, i: int, n: int) -> int =
   if i >= n then 1
   else
     let c = ord_at(s, i) in
-    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 10 or c == 13 or c == 0 then 0
+    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 37 or c == 94 or c == 10 or c == 13 or c == 0 then 0
     else lc_dth_safe_shell_go(s, i + 1, n)
 
 fn lc_dth_safe_shell_cmd(s: str) -> int =

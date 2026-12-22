@@ -89,13 +89,25 @@ priv fn lc_theme_audit_pair(label: str, fg_hex: str, bg_hex: str) =
   let ok = lc_theme_wcag_aa_ok(c, 0) in
   {ok: ok, line: (if ok == 1 then "[PASS] " else "[FAIL] ") + label + " (" + fg_hex + " / " + bg_hex + "): " + lc_theme_fmt_ratio(c) + (if ok == 1 then " AA" else " <4.5:1")}
 
+fn lc_theme_css_vars() -> str =
+  ":root {\n" +
+  "  --bg: " + lc_theme_bg_hex() + ";\n" +
+  "  --surface: " + lc_theme_surface_hex() + ";\n" +
+  "  --accent: " + lc_theme_accent_hex() + ";\n" +
+  "  --accent-hi: " + lc_theme_accent_hi_hex() + ";\n" +
+  "  --text: " + lc_theme_text_hex() + ";\n" +
+  "  --muted: " + lc_theme_muted_hex() + ";\n" +
+  "  --ok: #10B981;\n" +
+  "  --warn: #F59E0B;\n" +
+  "}"
+
 fn lc_theme_wcag_audit_report() -> str =
-  let p1 = lc_theme_audit_pair("text / zinc-950", "#F4F4F5", "#09090B") in
-  let p2 = lc_theme_audit_pair("muted / zinc-950", "#A1A1AA", "#09090B") in
-  let p3 = lc_theme_audit_pair("text / zinc-900", "#F4F4F5", "#18181B") in
-  let p4 = lc_theme_audit_pair("white / violet-600", "#FFFFFF", "#7C3AED") in
+  let p1 = lc_theme_audit_pair("text / bg", lc_theme_text_hex(), lc_theme_bg_hex()) in
+  let p2 = lc_theme_audit_pair("muted / bg", lc_theme_muted_hex(), lc_theme_bg_hex()) in
+  let p3 = lc_theme_audit_pair("text / surface", lc_theme_text_hex(), lc_theme_surface_hex()) in
+  let p4 = lc_theme_audit_pair("white / accent", "#FFFFFF", lc_theme_accent_hex()) in
   let p5 = lc_theme_audit_pair("white / emerald-500", "#FFFFFF", "#10B981") in
-  let p6 = lc_theme_audit_pair("zinc-950 / emerald-500", "#09090B", "#10B981") in
+  let p6 = lc_theme_audit_pair("bg / emerald-500", lc_theme_bg_hex(), "#10B981") in
   let pass_n = p1.ok + p2.ok + p3.ok + p4.ok + p5.ok + p6.ok in
   let fail_n = 6 - pass_n in
   "Auditoria WCAG 2.1 AA (texto normal >= 4.5:1): " + str(pass_n) + " PASS, " + str(fail_n) + " FAIL\n" +
@@ -135,12 +147,15 @@ fn lc_theme_dtcg_json() -> str =
 
 fn test_lc_theme_tokens_and_wcag() =
     let j = lc_theme_dtcg_json() in
-    let c_main = lc_theme_contrast_x100("#F4F4F5", "#09090B") in
+    let css = lc_theme_css_vars() in
+    let c_main = lc_theme_contrast_x100(lc_theme_text_hex(), lc_theme_bg_hex()) in
     let c_em_w = lc_theme_contrast_x100("#FFFFFF", "#10B981") in
-    let c_em_d = lc_theme_contrast_x100("#09090B", "#10B981") in
+    let c_em_d = lc_theme_contrast_x100(lc_theme_bg_hex(), "#10B981") in
     let rep = lc_theme_wcag_audit_report() in
     lc_theme_wcag_aa_ok(1820, 0) == 1 and lc_theme_wcag_aa_ok(449, 0) == 0 and lc_theme_wcag_aa_ok(300, 1) == 1 and
     c_main >= 1700 and c_em_w < 450 and c_em_d >= 450 and
+    str_find(css, "#1C1630", 0) >= 0 and str_find(css, "#6D28D9", 0) >= 0 and
+    str_find(rep, "#1C1630", 0) >= 0 and str_find(rep, "#6D28D9", 0) >= 0 and
     str_find(rep, "[FAIL] white / emerald-500", 0) >= 0 and
-    str_find(rep, "[PASS] text / zinc-950", 0) >= 0 and
+    str_find(rep, "[PASS] text / bg", 0) >= 0 and
     lc_theme_space_px(4) == 16 and lc_theme_space_px(6) == 32 and json_valid(j) and str_find(j, "#6D28D9", 0) >= 0

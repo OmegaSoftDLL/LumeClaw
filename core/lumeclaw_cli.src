@@ -398,7 +398,7 @@ priv fn lc_cli_safe_cmd_go(s: str, i: int, n: int) -> int =
   if i >= n then 1
   else
     let c = ord_at(s, i) in
-    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 10 or c == 13 or c == 0 then 0
+    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 37 or c == 94 or c == 10 or c == 13 or c == 0 then 0
     else lc_cli_safe_cmd_go(s, i + 1, n)
 
 priv fn lc_cli_resolve_bin(name: str) -> str =
@@ -421,7 +421,10 @@ priv fn lc_cli_race_one(rd: str, tag: str, vcmd: str) =
       {ok: 0, tag: safe_tag, exit_code: add.exit_code, dur_ms: (os_monotonic_ns() / 1000000) - t0, out: slice(add.out, 0, 200), err: if count(add.err) > 0 then slice(add.err, 0, 250) else "git worktree add failed (" + git_bin + ")"}
     else
       let vr = if os_platform() == "windows" then
-        os_run_capture_limit(sh_bin, ["/c", "cd /d " + wt_dir + " && " + cmd_s], 16384, 30000)
+        if str_find(wt_dir, " ", 0) >= 0 then
+          os_run_capture_limit(lc_cli_resolve_bin("powershell"), ["-NoProfile", "-Command", "Set-Location -LiteralPath '" + wt_dir + "'; " + cmd_s + "; exit $LASTEXITCODE"], 16384, 30000)
+        else
+          os_run_capture_limit(sh_bin, ["/c", "cd /d " + wt_dir + " && " + cmd_s], 16384, 30000)
       else
         os_run_capture_limit(sh_bin, ["-c", "cd \"" + wt_dir + "\" && " + cmd_s], 16384, 30000) in
       let rm = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "remove", "--force", wt_dir], 8192, 10000) in

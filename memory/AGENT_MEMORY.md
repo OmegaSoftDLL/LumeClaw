@@ -1,10 +1,10 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_V1_0_0_REAL_WCAG_TRIGGERS_TERMINAL_2026_12_22`
+> **Phase Marker:** `LUMECLAW_V1_0_0_AUDIT_8760130_HARDENING_2026_12_22`
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
-> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline) — rebuilt `LUMECLAW-Setup-1.0.0.exe` (`4,435,073` B, SHA-256 `037ba78b9900b88e5d791d02643c61c15011a988170d1883da771e0067a6faaf`, matched in `release/SHA256SUMS`, `DIR_STILL_EXISTS=False`), `29` routes (zero raw JSON UI text, real sRGB WCAG 2.1 AA audit, full `event_triggers` UI, safe War-Room `terminal` nodes), `42` CLI cmds, `lumeclaw-release.exe --manifest-all` `10/10` (`certs_present: 2`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:723` (`735` installed E2E). See honest remaining limits in `MASTER_TRACKING.md`.
+> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline) — rebuilt `LUMECLAW-Setup-1.0.0.exe` (`4,434,704` B, SHA-256 `0a7a03cc2d0bfc062776f259df68ad08ed9eb35f5e67b01a5592e517a7b1047e`, matched in `release/SHA256SUMS`, `LEFTOVER_COMPANION=0`), `29` routes (all 6 audit `8760130` findings closed), `42` CLI cmds, `lumeclaw-release.exe --manifest-all build` `10/10` (`certs_present: 2`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:587` (`768` installed E2E). See honest remaining limits in `MASTER_TRACKING.md`.
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 

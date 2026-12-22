@@ -15,6 +15,7 @@ use std/uicode
 use std/uimd
 use std/json
 use desktop/gui/desk_theme_and_db
+use desktop/gui/theme_tokens
 use protocols/a2a/tailscale_mesh
 use protocols/sync/sync_allowlist
 use protocols/mcp/mcp_apps
@@ -218,26 +219,26 @@ fn lc_view_browser_real(st, cb) =
 
 fn lc_view_design_real(st, cb) =
   let act = cb.act in
-  let css = ":root {\n" + lc_dlock_export_css_var("bg", "#09090B") + "\n" + lc_dlock_export_css_var("surface", "#18181B") + "\n" + lc_dlock_export_css_var("accent", "#7C3AED") + "\n" + lc_dlock_export_css_var("ok", "#10B981") + "\n" + lc_dlock_export_css_var("warn", "#F59E0B") + "\n}" in
-  let dtcg = "[\n  " + lc_dlock_export_dtcg_json("bg", "#09090B") + ",\n  " + lc_dlock_export_dtcg_json("surface", "#18181B") + ",\n  " + lc_dlock_export_dtcg_json("accent", "#7C3AED") + ",\n  " + lc_dlock_export_dtcg_json("ok", "#10B981") + "\n]" in
+  let css = lc_theme_css_vars() in
+  let dtcg = lc_theme_dtcg_json() in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("LumeDesign Studio", "Tokens Zinc/Violet + Design Lock + Auditoria WCAG + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
+    lc_ui_page_header("LumeDesign Studio", "Tokens Canônicos + Design Lock + Auditoria WCAG + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
       ui_button([ui_click(act("design-wcag"))], "Auditar WCAG"),
       ui_button_main([ui_click(act("design-export"))], "Exportar CSS/DTCG"),
       ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "DESBLOQUEAR DESIGN" else "TRAVAR DESIGN")
     ]),
-    lc_ui_section_card("Auditoria WCAG 2.1 AA (Cálculo Real sRGB)", "Contrastes calculados a partir dos hexadecimais do tema (theme_tokens.src)", [
+    lc_ui_section_card("Auditoria WCAG 2.1 AA (Cálculo Real sRGB)", "Contrastes calculados dos tokens canônicos (theme_tokens.src)", [
       ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.design_wcag_report)
     ]),
     ui_row([ui_gap(10), ui_wrap()], [
-      ui_card([ui_width(135), ui_bg(0xFF09090B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-950"), ui_quiet("#09090B")]),
-      ui_card([ui_width(135), ui_bg(0xFF18181B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-900"), ui_quiet("#18181B")]),
-      ui_card([ui_width(135), ui_bg(0xFF7C3AED)], [ui_label([ui_bold(), ui_fg(0xFFFFFFFF)], "violet-600"), ui_label([ui_size(11), ui_fg(0xFFE9D5FF)], "#7C3AED")]),
-      ui_card([ui_width(135), ui_bg(0xFF10B981)], [ui_label([ui_bold(), ui_fg(0xFFFFFFFF)], "emerald-500"), ui_label([ui_size(11), ui_fg(0xFFD1FAE5)], "#10B981")]),
+      ui_card([ui_width(135), ui_bg(0xFF09090B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "bg"), ui_quiet(lc_theme_bg_hex())]),
+      ui_card([ui_width(135), ui_bg(0xFF1C1630), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "surface"), ui_quiet(lc_theme_surface_hex())]),
+      ui_card([ui_width(135), ui_bg(0xFF6D28D9)], [ui_label([ui_bold(), ui_fg(0xFFFFFFFF)], "accent"), ui_label([ui_size(11), ui_fg(0xFFC4B5FD)], lc_theme_accent_hex())]),
+      ui_card([ui_width(135), ui_bg(0xFF10B981)], [ui_label([ui_bold(), ui_fg(0xFF09090B)], "emerald-500"), ui_label([ui_size(11), ui_fg(0xFF09090B)], "#10B981")]),
       ui_card([ui_width(135), ui_bg(0xFFF59E0B)], [ui_label([ui_bold(), ui_fg(0xFF09090B)], "amber-500"), ui_label([ui_size(11), ui_fg(0xFF27272A)], "#F59E0B")])
     ]),
-    lc_ui_section_card("CSS Variables", "dev_v2_lock.src", [ui_code_numbered([ui_self("stretch"), ui_height(120)], "css", css)]),
-    lc_ui_section_card("W3C DTCG JSON", "Design Tokens", [ui_code_numbered([ui_self("stretch"), ui_height(110)], "json", dtcg)])
+    lc_ui_section_card("CSS Variables", "theme_tokens.src (canônico)", [ui_code_numbered([ui_self("stretch"), ui_height(120)], "css", css)]),
+    lc_ui_section_card("W3C DTCG JSON", "theme_tokens.src (canônico)", [ui_code_numbered([ui_self("stretch"), ui_height(110)], "json", dtcg)])
   ])
 
 fn lc_view_logs_real(st, cb) =

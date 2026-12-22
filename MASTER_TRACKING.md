@@ -1,9 +1,9 @@
 # LUMECLAW — Master Tracking Document (Planned, Completed & Remaining)
 
 > **Last Updated:** 2026-12-22
-> **Release Marker:** `LUMECLAW_V1_0_0_REAL_WCAG_TRIGGERS_TERMINAL_2026_12_22`
+> **Release Marker:** `LUMECLAW_V1_0_0_AUDIT_8760130_HARDENING_2026_12_22`
 > **Honest Parity Spec (Item-by-Item, Page-by-Page):** **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** — audit of ALL **32 OmegaClaw `v7.1.0` pages**, **73 IPC namespaces / 740 methods**, and the 6-Wave Plan (Waves A–F).
-> **Independent Audit Baseline:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — independent audit of the earlier pre-`b82e669` wave (**`docs/11` did NOT verify Wave 8 or subsequent waves**). Current build adds real sRGB WCAG 2.1 AA contrast auditing (incl. honest `[FAIL]` on `#FFFFFF/#10B981`), full `event_triggers` evaluation (`action_text`, `*`/`?` glob, all 5 trigger types & 4 action types, zero self-trigger loop via `category != 'trigger'` + `CAST(? AS INTEGER)`), safe War-Room `terminal` defaults/guards, fixed `lumeclaw-release.exe --manifest-all` (`found: 10/10, certs_present: 2, complete: true`), explicit `"Snapshot Prometheus (SQLite)"` label in Logs, zero raw JSON UI text, and matching `build/SHA256SUMS` + `release/SHA256SUMS` — **while remaining `PARTIAL` vs OmegaClaw `v7.1.0` (see exact open limitations below).**
+> **Independent Audit Baseline:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — independent audit of the earlier pre-`b82e669` wave (**`docs/11` did NOT verify Wave 8 or subsequent waves**). Current build closes all 6 audit findings from `HEAD 8760130` (unified `#09090B`/`#1C1630`/`#6D28D9` Design tokens + `design_lock` export enforcement; hardened `event_triggers` + `autopilot_goal` AI + queued workflow drainer + `dreaming_interval_min` reader + cron `last_run_at` only on `ok`; typed-prompt redaction + combined Adversarial Guard + real `compact_max_msgs` compaction; queue dequeue Kill/Budget/Taint/redaction; `swarm_max_workers` counting `agent` worker nodes + async `mem-save`; `%`/`^` shell blocks + spaces-safe PowerShell `--race-worktree`), verified with `build/SHA256SUMS` + `release/SHA256SUMS` — **while remaining `PARTIAL` vs OmegaClaw `v7.1.0` (see exact open limitations below).**
 > **Project Root (Isolated):** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` (`main`, `0` remotes, pure LF `\n`)
 > **Parity Reference (Read-Only):** OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`)
 > **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, `2026.51.26`, delivery `2d58656a` (`lume self verify`: `386` files, `manifest_verified: true`, `zero_c_required: true`)
@@ -18,8 +18,8 @@
 | :--- | :--- | :--- | :--- |
 | Pure Lume source modules (`.src`) | 167+ | **180 `.src` on disk** (added `core/auth/totp_rfc6238.src`; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
 | Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `NONZERO_ERR_COUNT=0`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,435,073` B / ~4.23 MB, SHA-256 `037ba78b9900b88e5d791d02643c61c15011a988170d1883da771e0067a6faaf`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:723` [`735` installed], `--p0-self-test` `{"ok":true}`); real WCAG 2.1 AA audit, real `event_triggers` UI, safe War-Room `terminal` nodes, zero raw JSON status dumps. Lighter than Electron/WebView2 (see full open list below) | PARTIAL |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,434,704` B / ~4.23 MB, SHA-256 `0a7a03cc2d0bfc062776f259df68ad08ed9eb35f5e67b01a5592e517a7b1047e`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:587` [`768` installed], `--p0-self-test` `{"ok":true}`); unified `#09090B`/`#1C1630`/`#6D28D9` Design tokens + real WCAG 2.1 AA audit + `design_lock`, hardened `event_triggers`, prompt redaction & compaction, queue re-guards, `agent`-scoped `swarm_max_workers`, async `mem-save`, `%`/`^` shell guard. Lighter than Electron/WebView2 (see full open list below) | PARTIAL |
 | SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `19` ext tables incl. `scheduled_task_meta` & `calibration_proposals`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
 | Seed agents catalog | 107 | **107 / 107** (17 groups, async `--seed-agents` in `boot-hydrate`) | DONE |
@@ -35,11 +35,11 @@
 ### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-22)
 
 - **Single-File Installer:** `release/LUMECLAW-Setup-1.0.0.exe`
-  - Size: **`4,435,073` bytes (~4.23 MB)**
-  - SHA-256: `037ba78b9900b88e5d791d02643c61c15011a988170d1883da771e0067a6faaf` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
+  - Size: **`4,434,704` bytes (~4.23 MB)**
+  - SHA-256: `0a7a03cc2d0bfc062776f259df68ad08ed9eb35f5e67b01a5592e517a7b1047e` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
   - Languages: **Brazilian Portuguese (`pt-BR`)** + **English**
   - Contents: All **10** icon-embedded PE64 binaries, `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
-  - Silent Install/Uninstall E2E: **PASS** (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ISO_CLI_VERSION command_count:42`, `ISO_P0={"ok":true}`, `ISO_HL ok:true, pages:29, agents_seeded:107, boot_ms:735, window_icon_large:true, window_icon_small:true`, `ISO_UNINSTALL_EXIT=0`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`)
+  - Silent Install/Uninstall E2E: **PASS** (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ISO_CLI_VERSION command_count:42`, `ISO_DAEMON_SELFTEST ok:true`, `ISO_P0={"ok":true}`, `ISO_HL ok:true, pages:29, agents_seeded:107, boot_ms:768, window_icon_large:true, window_icon_small:true`, installed CLI/daemon/desktop SHA-256 match `build/SHA256SUMS`, `ISO_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`; `DIR_STILL_EXISTS=True` at 2 s post-exit during Inno temp cleanup)
 - **Ready-to-Run Launcher:** `C:\Users\ricar\.omega\install-lumeclaw.ps1` (`ParseErrors=0`, `NonAscii=0`)
 - **Official Brand Assets (`assets/`):** `lumeclaw.ico` (`67,864` B, 16–256 px), `lumeclaw-256.png` (`24,779` B), `lumeclaw.manifest.xml` (`PerMonitorV2`), `wizard-sidebar.bmp`, `wizard-small.bmp`
 
@@ -79,7 +79,7 @@
 | 16 | **Chat Attachments (`Anexar`)** | `REMEDIATED (Caveat)` | Now reads, redacts, and inlines up to `8,192 B` per attached file (blocking sensitive/missing paths). Binary/image uploads are still not supported. |
 | 17 | **Chat FIFO Queue Lane Tracking** | `REMEDIATED` | `chat_queue` now preserves `{lane, text}` and restores `chat_conv_id:<lane>` on dequeue. |
 | 18 | **8 ConPTY Tabs (`T1..T8`)** | `REMEDIATED (Partial)` | Added `"Abrir Shell"` (`term-open-shell`) alongside one-shot `"Rodar"`. Live stdin forwards to active child sessions. |
-| 19 | **Worktree Race (`--race-worktree`)** | `REMEDIATED (Partial)` | Now runs **2 detached temporary worktrees** (`cand1`, `cand2`) and compares exit code/duration to pick `winner` (live-verified `ok:true, winner:cand1, 786ms/791ms`). Uses `cmd /c cd /d` on Windows (no quotes around `%TEMP%` path). |
+| 19 | **Worktree Race (`--race-worktree`)** | `REMEDIATED (Partial)` | Now runs **2 detached temporary worktrees** (`cand1`, `cand2`) sequentially and picks `winner` (live-verified `ok:true, winner:cand2, 908ms/773ms`). Blocks `%` and `^`; Windows uses PowerShell `Set-Location -LiteralPath` for paths containing spaces. |
 | 20 | **Darwin-Gödel & Calibration** | `REMEDIATED (Partial)` | `cal-approve` now applies `compact_max_msgs` to SQLite `settings` & live state; promoted Darwin-Gödel rules are injected as a prompt prefix in `lc_desk_send_chat`. Full code-patch mutation remains manual. |
 | 21 | **Async UI Handlers (`kb`, `graph`, `seed`, `heal`)** | `REMEDIATED` | `kb-ingest-file` (`--kb-ingest`), `graph-rebuild` / `DeskNav("graph")` (`--mem-graph-json`), `ag-sync-seeds` (`--seed-agents`), and `auto-heal` now execute asynchronously via CLI workers off the UI thread. |
 | 22 | **Workflow Run (`wf-run`)** | `REMEDIATED (Partial)` | `wf-run` now inserts `state = 'running'`, executes an async `wf_job` worker, and updates to `'completed'` or `'failed'` on finish. Full multi-step recipe interpreter is still pending. |
