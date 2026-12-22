@@ -1,16 +1,13 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`v1.0.0` AUDIT-`8760130` HARDENING — `PARTIAL` (2026-12-22): `29/32` Desktop routes (unified `#09090B`/`#1C1630`/`#6D28D9` Design tokens + real sRGB WCAG 2.1 AA audit + `design_lock`, hardened `event_triggers` + `autopilot_goal` AI + workflow drainer + `dreaming_interval_min`, prompt redaction & compaction, queue re-guards, `agent`-scoped `swarm_max_workers`, async `mem-save`, `%`/`^` shell guard + spaces-safe `--race-worktree`, `--headless-check` `boot_ms: 587`, `768` installed, `--p0-self-test` `{"ok":true}`), `42` CLI commands, `10` PE64 executables (`lumeclaw-release.exe --manifest-all build` `10/10, certs_present: 2`; `2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,434,704` B, SHA-256 `0a7a03cc2d0bfc062776f259df68ad08ed9eb35f5e67b01a5592e517a7b1047e`, matched in `release/SHA256SUMS`, `LEFTOVER_COMPANION=0`).**
+> **Current Phase:** **`v1.0.0` MODEL DISCOVERY + SECTION 8 AUDIT (`024cc6a`, `3a4fa22`) — `PARTIAL` (2026-12-22): `29/32` Desktop routes (live `--discover-models` dynamic pickers, `40` models across 4 CLIs on host; real `lc_pdb_compact_session` compaction; 4-task Night Shift; Race adopt/discard; 6 real pipelines; step workflows; War Room self-loop/gate/`skipped`; `--kb-search` embeddings; ArchMap 15-lang import edges; `--mesh-dispatch` w/ Ed25519 receipt; honest `ui_disabled(true)` on unhosted surfaces; installed `--headless-check` `boot_ms: 945`, `--p0-self-test` `{"ok":true}`), `49` CLI commands, `10` PE64 executables (`lumeclaw-release.exe --manifest-all build` `10/10, certs_present: 2`; `2/10` `badge: "verified"`: `lumeclaw-archmap.exe` `f08a2a81...`, `lumeclaw-installer.exe` `65a6771f...`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,531,399` B, SHA-256 `f9bfa8842a689463b3aef94fc80a383a7df4390045b167976321c66fa5f4733b`, matched in `release/SHA256SUMS`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`).**
 > **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** (including the full **"Known Limitations & Open Pendencies (NOT Completed)"** table).
 
 ## Open Pendencies & Known Limitations (NOT Done)
 
 - **Never claim `DONE` for items below** — full details and status table live in [MASTER_TRACKING.md](MASTER_TRACKING.md):
-  - `kimi-cli` (`2.4.1`) still uses `-p` on argv and local auth grant returned invalid; `ollama` (`127.0.0.1:11434`) was offline during verification.
-  - Omnichannel (`Telegram`/`Discord`/`Slack`/`WhatsApp`): flags + Vault slots only (no live polling/webhook daemon).
-  - Voice STT: requires OpenAI/Groq API key in Keychain (no local Whisper binary or live mic capture).
-  - Browser & Apps: SSRF-guarded fetch + declarative `ui://` only (no Chromium/WebView2).
-  - Ambient DVR: on-demand PowerShell window titles only (no continuous capture or WinRT OCR).
+  - `kimi-cli` (`2.4.1`) moved off `-p` argv to `kimi acp` stdin JSON-RPC, **but local OAuth grant returned invalid on `Dell-G3`**; `ollama` (`127.0.0.1:11434`) was offline during verification.
+  - Unhosted surfaces explicitly disabled in UI (`ui_disabled(true)` with reasons): `Browser Visual / WebMCP DOM`, `Microfone / Whisper Local`, `Canais Omnichannel`, `Ambient DVR`, `Open Design Visual Canvas`, and `Rollout OTA / Blockmap`.
   - Desktop UI: `29/32` OmegaClaw routes (`Limpar` wraps at `1360px`); `11/29` external OAuth MCP servers not live-wired.
   - Formal binary certs: only `2/10` `badge: "verified"` (`lumeclaw-archmap.exe`, `lumeclaw-installer.exe`); `8/10` blocked by Lume `[K0014]`.
   - TOTP: `std/hash` `hmac_sha1` and Base32 decode are not constant-time in the key (**`pendência 571`**, CT HMAC planned after `2026.51.27`; `key_raw`/`key_b32` silences `[C0009]` without removing timing risk; `std/lcrypto_tls` `lcs_*` is CT today if migrating to SHA-256).
