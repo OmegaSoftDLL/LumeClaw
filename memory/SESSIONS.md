@@ -16,7 +16,7 @@
    - Live `--ai-stream`: `codex` (`Oi`, `20619/5`, `cid=01a29f23-9ba6...`), `grok-cli` (`oi`, `63446/52`, `cid=01a29f23-b7b4...`), `agy` (`oi`, `32862/85`, `cid=7cb15662-53d1...`); live `--ai-chat agy` returned valid JSON (`32858/76`, `cid=7fbea219-330b...`).
    - Rendered & visually inspected `v8_chat.png` and `v8_settings.png` (clean dark theme; `Limpar` wraps to 2nd row in Chat toolbar at 1360px).
    - Packaged `release/LUMECLAW-Setup-1.0.0.exe` (**`4,403,192` B**, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`), `BUILD_HASH_ALL_MATCH=True`, `RELEASE_HASH_MATCH=True`. Silent E2E PASS (`10` `.exe`, `18` `SKILL.md`, `command_count:40`, `P0 ok:true`, `HC boot_ms:841`, `LEFTOVER_COMPANION=0`; `DIR_STILL_EXISTS=True` at 800ms before Inno temp uninstaller finished).
-   - Recorded Lume dev `pendência 564` and `std/hash` `C0009` finding in `memory/LUME_1_2_0_KNOWLEDGE.md`.
+   - Recorded Lume dev `pendência 564` and `pendência 571` (confirmed `std/hash` `hmac_sha1` non-CT in key; CT HMAC planned after `2026.51.27`; `lcs_*` in `std/lcrypto_tls` is CT today) in `memory/LUME_1_2_0_KNOWLEDGE.md`.
 
 ## 2026-12-22 (Post-`b82e669` Live Agent Fix & `release/SHA256SUMS` Sync)
 

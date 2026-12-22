@@ -89,7 +89,7 @@
       4. **`lume run file.src -- <args>`:** arguments after `--` are not forwarded to `os_arg_at(1)`.
       5. **Informational `lume verify` note:** `desktop/lumeclaw_desktop.src` passes 5/5 stages with `[not proven in imported modules: ui_min, ui_max, ui_abs]`.
       6. **Official `pendência 564` (Windows MSYS paths, confirmed by Lume dev):** `hio_resolve`, `pty`, `process`, and `os_run` return/pass MSYS `/c/...` paths on Windows, rejected by Win32 `CreateProcessW` inside `std/pty`. Fix planned after `2026.51.27`. Workaround: `lc_ajob_win_path` / `lc_aie_win_path` (`C:\...`).
-      7. **`[C0009]` `std/hash` `hmac_sha1` + secret-named parameters:** naming parameters `secret_raw` / `secret_b32` in `core/auth/totp_rfc6238.src` propagates secret taint into `std/hash` internal helpers (`hs_pad`, `hs_pad128`, `hs_hexd`, `hs_unhexd`, `hs_md5blk`, `hs_s1blk`, `hs_s2blk`, `hs_s5blk`), failing `lume check --full` with `C0009`. Workaround: rename parameters to `key_raw` / `key_b32` and keep `lc_crypto_ct_eq` for constant-time OTP comparison (note: `hmac_sha1` and Base32 decode themselves are NOT claimed constant-time).
+      7. **Official `pendência 571` (`[C0009]` `std/hash` `hmac_sha1` + secret-named parameters, confirmed by Lume dev):** `C0009` is working as intended — `std/hash` `hmac_sha1` and hashes are NOT constant-time in the key today. Constant-time HMAC in `std/hash` is planned **after `2026.51.27`**. Renaming parameters (`key_raw` / `key_b32`) suppresses the warning but does NOT remove the timing risk; only `std/lcrypto_tls` (`lcs_*`) primitives are constant-time today (note: migrating TOTP to `lcs_hmac_sha256` changes the algorithm from SHA-1 to SHA-256).
 
 ---
 

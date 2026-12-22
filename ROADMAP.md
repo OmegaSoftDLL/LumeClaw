@@ -13,8 +13,8 @@
   - Ambient DVR: on-demand PowerShell window titles only (no continuous capture or WinRT OCR).
   - Desktop UI: `29/32` OmegaClaw routes (`Limpar` wraps at `1360px`); `11/29` external OAuth MCP servers not live-wired.
   - Formal binary certs: only `2/10` `badge: "verified"` (`lumeclaw-archmap.exe`, `lumeclaw-installer.exe`); `8/10` blocked by Lume `[K0014]`.
-  - TOTP: `std/hash` `hmac_sha1` and Base32 decode are not constant-time (`[C0009]` workaround; final OTP compare uses `lc_crypto_ct_eq`).
-  - Lume toolchain open items: `pendência 564`, `[C0009]` in `std/hash`, `6` unrelated stdlib test failures, and post-`2026.51.26` items `426`–`436` / `442`–`444` (`std/pqc`, linear `qubit`).
+  - TOTP: `std/hash` `hmac_sha1` and Base32 decode are not constant-time in the key (**`pendência 571`**, CT HMAC planned after `2026.51.27`; `key_raw`/`key_b32` silences `[C0009]` without removing timing risk; `std/lcrypto_tls` `lcs_*` is CT today if migrating to SHA-256).
+  - Lume toolchain open items: `pendência 564`, `pendência 571`, `6` unrelated stdlib test failures, and post-`2026.51.26` items `426`–`436` / `442`–`444` (`std/pqc`, linear `qubit`).
   - Release & rollout pending: production Ed25519 signing (`kid 1494178398f756ce`), tri-machine deploy (`NOTACER`, `950NBK`), and silent uninstall E2E timing (`DIR_STILL_EXISTS=True` at 800ms).
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
