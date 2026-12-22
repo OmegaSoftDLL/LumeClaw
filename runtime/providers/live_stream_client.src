@@ -1,0 +1,193 @@
+## runtime/providers/live_stream_client.src -- Live HTTP/1.1 chunked streaming
+## and per-event SSE / NDJSON provider client (Lume 2026.51.26, items 419+421).
+## Demonstrates module-scoped coexistence of std/sh + std/http with zero clash.
+use std/http
+use std/sse
+use std/sh
+use std/json
+use core/security/ssrf_guard
+use runtime/providers/stream_parsers
+
+fn lc_stream_timeout_safe(ms: int) -> int
+  requires ms >= 0 and ms <= 600000
+  ensures result >= 200 and result <= 60000
+= if ms < 200 then 200 else if ms > 60000 then 60000 else ms
+
+law lc_stream_timeout_floor() = lc_stream_timeout_safe(10) == 200
+law lc_stream_timeout_cap() = lc_stream_timeout_safe(99999) == 60000
+
+fn lc_stream_chunk_text(c: StreamChunk) -> str = match c
+    ChunkDelta(text) => text
+    ChunkUsage(i, o) => ""
+    ChunkDone        => ""
+    ChunkIgnored     => ""
+    ChunkError(msg)  => ""
+
+fn lc_stream_extract_token(provider: str, data: str) -> str =
+    if count(data) == 0 or data == "[DONE]" then
+        ""
+    else if provider == "anthropic" then
+        lc_stream_chunk_text(lc_sp_parse_anthropic_sse("data: " + data))
+    else if provider == "openai" then
+        lc_stream_chunk_text(lc_sp_parse_openai_sse("data: " + data))
+    else if provider == "ollama" then
+        let p = json_parse(data) in
+        if not p.ok then ""
+        else
+            let direct = json_str(json_get(p.value, "response")) in
+            if count(direct) > 0 then direct
+            else json_str(json_get(json_get(p.value, "message"), "content"))
+    else
+        data
+
+priv fn lc_stream_sse_loop(s, provider: str, timeout_ms: int, left: int, events: int, acc: str, last_id: str) =
+    if left <= 0 then
+        {ok: 1, events: events, text: acc, last_id: last_id, err: "", why: "limit"}
+    else
+        let r = sse_next(s, timeout_ms) in
+        if r.k == "event" then
+            let tok = lc_stream_extract_token(provider, r.data) in
+            let nid = if count(r.id) > 0 then r.id else last_id in
+            lc_stream_sse_loop(s, provider, timeout_ms, left - 1, events + 1, acc + tok, nid)
+        else if r.k == "end" then
+            {ok: 1, events: events, text: acc, last_id: last_id, err: "", why: "end"}
+        else if r.k == "none" then
+            {ok: 1, events: events, text: acc, last_id: last_id, err: "", why: "timeout"}
+        else
+            {ok: 0, events: events, text: acc, last_id: last_id, err: r.err, why: r.why}
+
+fn lc_stream_sse_collect(method: str, url: str, headers: any, body: str, provider: str, allow_local: int, timeout_ms: int, max_events: int) =
+    let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+    let sr = lc_ssrf_check_url(url, mode) in
+    if sr.ok != 1 then
+        {ok: 0, events: 0, text: "", last_id: "", err: sr.reason, why: "ssrf"}
+    else
+        let safe_ms = lc_stream_timeout_safe(if timeout_ms < 0 then 0 else if timeout_ms > 600000 then 600000 else timeout_ms) in
+        let safe_max = if max_events < 1 then 1 else if max_events > 1000 then 1000 else max_events in
+        let tr = if allow_local == 1 then "https+loopback" else "https" in
+        let o0 = sse_options() in
+        let opts = {o0 with ms: safe_ms, again: 0, transport: tr} in
+        let s = sse_open(method, url, headers, body, opts) in
+        let res = lc_stream_sse_loop(s, provider, safe_ms, safe_max, 0, "", "") in
+        let cl = sse_close(s) in
+        res
+
+priv fn lc_stream_ndjson_vals_text(vs: any, acc: str) -> str = match vs
+    Nil        => acc
+    Cons(v, t) => if v.ok then
+            let d = json_str(json_get(v.value, "response")) in
+            let next_acc = if count(d) > 0 then acc + d else acc + json_str(json_get(json_get(v.value, "message"), "content")) in
+            lc_stream_ndjson_vals_text(t, next_acc)
+        else
+            lc_stream_ndjson_vals_text(t, acc)
+
+priv fn lc_stream_ndjson_len(vs: any, n: int) -> int = match vs
+    Nil        => n
+    Cons(v, t) => lc_stream_ndjson_len(t, n + 1)
+
+priv fn lc_stream_ndjson_loop(s, q, timeout_ms: int, left: int, chunks: int, lines: int, acc: str) =
+    if left <= 0 then
+        {ok: 1, chunks: chunks, lines: lines, text: acc, err: "", why: "limit"}
+    else
+        let r = http_read(s, timeout_ms) in
+        if r.k == "data" then
+            let parsed = json_lines_in(q, r.data) in
+            let n_lines = lc_stream_ndjson_len(parsed.values, 0) in
+            let next_acc = lc_stream_ndjson_vals_text(parsed.values, acc) in
+            if count(parsed.err) > 0 then
+                {ok: 0, chunks: chunks + 1, lines: lines + n_lines, text: next_acc, err: parsed.err, why: "limit"}
+            else
+                lc_stream_ndjson_loop(s, parsed.q, timeout_ms, left - 1, chunks + 1, lines + n_lines, next_acc)
+        else if r.k == "end" then
+            {ok: 1, chunks: chunks, lines: lines, text: acc, err: "", why: "end"}
+        else if r.k == "none" then
+            {ok: 1, chunks: chunks, lines: lines, text: acc, err: "", why: "timeout"}
+        else
+            {ok: 0, chunks: chunks, lines: lines, text: acc, err: r.err, why: r.why}
+
+fn lc_stream_ndjson_collect(method: str, url: str, headers: any, body: str, allow_local: int, timeout_ms: int, max_chunks: int) =
+    let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+    let sr = lc_ssrf_check_url(url, mode) in
+    if sr.ok != 1 then
+        {ok: 0, status: 0, chunks: 0, lines: 0, text: "", err: sr.reason, why: "ssrf"}
+    else
+        let safe_ms = lc_stream_timeout_safe(if timeout_ms < 0 then 0 else if timeout_ms > 600000 then 600000 else timeout_ms) in
+        let safe_max = if max_chunks < 1 then 1 else if max_chunks > 1000 then 1000 else max_chunks in
+        let tr = if allow_local == 1 then "https+loopback" else "https" in
+        let o0 = http_options() in
+        let opts = {o0 with ms: safe_ms, transport: tr} in
+        let s = http_open_with(method, url, headers, body, opts) in
+        if s.ok != 1 then
+            let cl = http_close(s) in
+            {ok: 0, status: s.status, chunks: 0, lines: 0, text: "", err: s.err, why: s.why}
+        else
+            let q0 = lines_new(1048576) in
+            let res = lc_stream_ndjson_loop(s, q0, safe_ms, safe_max, 0, 0, "") in
+            let cl = http_close(s) in
+            {ok: res.ok, status: s.status, chunks: res.chunks, lines: res.lines, text: res.text, err: res.err, why: res.why}
+
+fn lc_stream_collect_events_text(events: any, provider: str, acc: str) -> str = match events
+    Nil        => acc
+    Cons(e, t) => lc_stream_collect_events_text(t, provider, acc + lc_stream_extract_token(provider, e.data))
+
+fn lc_stream_event_count(events: any, n: int) -> int = match events
+    Nil        => n
+    Cons(e, t) => lc_stream_event_count(t, n + 1)
+
+fn lc_stream_probe_cli() -> str =
+    let argc = os_arg_count() in
+    if argc >= 2 and os_arg_at(1) == "--probe-sse" then
+        let url = if argc >= 3 then os_arg_at(2) else "http://127.0.0.1:18132/api/stream/heartbeat" in
+        let tok = if argc >= 4 then os_arg_at(3) else "" in
+        let hdrs = if count(tok) > 0 then [{k: "Authorization", v: "Bearer " + tok}] else Nil in
+        let r = lc_stream_sse_collect("GET", url, hdrs, "", "raw", 1, 5000, 10) in
+        json_write(jv_obj([
+            jv_field("ok", jv_bool(r.ok == 1)),
+            jv_field("events", jv_int(r.events)),
+            jv_field("last_id", jv_str(r.last_id)),
+            jv_field("why", jv_str(r.why)),
+            jv_field("err", jv_str(r.err)),
+            jv_field("text", jv_str(r.text))
+        ]))
+    else
+        json_write(jv_obj([
+            jv_field("module", jv_str("live_stream_client")),
+            jv_field("sh_and_http_coexist", jv_bool(true)),
+            jv_field("sse_streaming", jv_bool(true)),
+            jv_field("status", jv_str("ok"))
+        ]))
+
+## --- Tests ---
+
+fn test_lc_stream_ssrf_blocks_before_socket() =
+    let r_meta = lc_stream_sse_collect("POST", "http://169.254.169.254/latest/meta-data/", Nil, "", "openai", 1, 1000, 5) in
+    let r_file = lc_stream_ndjson_collect("GET", "file:///etc/passwd", Nil, "", 1, 1000, 5) in
+    let r_lan = lc_stream_sse_collect("POST", "http://192.168.1.50/v1/chat/completions", Nil, "", "openai", 0, 1000, 5) in
+    r_meta.ok == 0 and r_meta.why == "ssrf" and r_file.ok == 0 and r_file.why == "ssrf" and r_lan.ok == 0 and r_lan.why == "ssrf"
+
+fn test_lc_stream_sse_incremental_chunks() =
+    let p0 = sse_new(65536) in
+    let c1 = "id: 1\nevent: content_block_delta\nda" in
+    let c2 = "ta: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"Ola \"}}\n\n" in
+    let c3 = "id: 2\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"LUME!\"}}\n\n" in
+    let r1 = sse_in(p0, c1) in
+    let r2 = sse_in(r1.p, c2) in
+    let r3 = sse_in(r2.p, c3) in
+    let t2 = lc_stream_collect_events_text(r2.events, "anthropic", "") in
+    let t3 = lc_stream_collect_events_text(r3.events, "anthropic", "") in
+    let o0 = sse_new(65536) in
+    let ro = sse_in(o0, "data: {\"choices\":[{\"delta\":{\"content\":\"Oi\"}}]}\n\ndata: [DONE]\n\n") in
+    let to = lc_stream_collect_events_text(ro.events, "openai", "") in
+    count(r1.err) == 0 and lc_stream_event_count(r1.events, 0) == 0 and t2 == "Ola " and t2 + t3 == "Ola LUME!" and r3.p.last == "2" and to == "Oi"
+
+fn test_lc_stream_ndjson_incremental() =
+    let q0 = lines_new(65536) in
+    let r1 = json_lines_in(q0, "{\"response\":\"He") in
+    let r2 = json_lines_in(r1.q, "llo \"}\n{\"response\":\"world\"}\n") in
+    let txt = lc_stream_ndjson_vals_text(r2.values, "") in
+    count(r2.err) == 0 and lc_stream_ndjson_len(r1.values, 0) == 0 and lc_stream_ndjson_len(r2.values, 0) == 2 and txt == "Hello world"
+
+fn test_lc_stream_sh_and_http_coexist() =
+    let u = http_parse_url("https://api.example.com:8443/v1/stream") in
+    let ls = lines("alpha\nbeta") in
+    u.ok == 1 and u.port == 8443 and ls != Nil

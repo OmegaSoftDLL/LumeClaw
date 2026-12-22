@@ -18,7 +18,7 @@ use runtime/router/hardware_fit
 use core/telemetry/doctor_and_decisions
 
 fn lc_chttp_default_port() -> int = 18130
-fn lc_chttp_route_count() -> int = 14
+fn lc_chttp_route_count() -> int = 15
 
 fn lc_chttp_port_valid(port: int) -> int
   requires port >= 0 and port <= 65535
@@ -181,6 +181,7 @@ fn lc_chttp_check_routes_json() -> str =
       jv_str("POST /api/taint/check"),
       jv_str("POST /api/tape/append"),
       jv_str("POST /api/decisions"),
+      jv_str("GET /api/stream/heartbeat"),
       jv_str("GET /metrics")
     ])),
     jv_field("bearer_ct_auth", jv_bool(true)),
@@ -214,6 +215,10 @@ fn lc_chttp_build_app(bearer_token: str, db_path: str, port: int) =
       httpd_json(200, lc_chttp_tape_post_json(db_path, json_str(json_get(v, "session_id")), json_str(json_get(v, "model")), json_str(json_get(v, "payload")))))),
     httpd_route("POST", "/api/decisions", httpd_json_in("id:str title:str status:str rationale:str", fn(q, v) =>
       httpd_json(200, lc_chttp_decision_post_json(db_path, json_str(json_get(v, "id")), json_str(json_get(v, "title")), json_str(json_get(v, "status")), json_str(json_get(v, "rationale")))))),
+    httpd_route("GET", "/api/stream/heartbeat", fn(q) =>
+      let e1 = "id: 1\nevent: heartbeat\ndata: " + json_write(jv_obj([jv_field("app", jv_str("LUMECLAW")), jv_field("status", jv_str("ok")), jv_field("seq", jv_int(1))])) + "\n\n" in
+      let e2 = "id: 2\nevent: heartbeat\ndata: " + json_write(jv_obj([jv_field("app", jv_str("LUMECLAW")), jv_field("status", jv_str("ok")), jv_field("seq", jv_int(2))])) + "\n\n" in
+      httpd_with(httpd_answer(200, "text/event-stream; charset=utf-8", e1 + e2), "Cache-Control", "no-cache")),
     httpd_metrics("/metrics", bearer_token)
   ], [mw])
 
@@ -248,7 +253,7 @@ fn test_lc_chttp_routes_and_handlers() =
   let p = json_parse(cr) in
   let pp = json_parse(pol) in
   let pt = json_parse(tnt) in
-  p.ok and json_int(json_get(p.value, "route_count")) == 14 and
+  p.ok and json_int(json_get(p.value, "route_count")) == 15 and
   json_valid(ac) and str_find(ac, "18130", 0) >= 0 and
   str_find(html, "LUMECLAW", 0) >= 0 and
   pp.ok and not json_bool(json_get(pp.value, "allowed")) and
