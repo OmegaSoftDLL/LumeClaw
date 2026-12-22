@@ -1,6 +1,6 @@
 # LUMECLAW — Session & Milestone Log
 
-## 2026-12-22 (First-Class `claude-cli` + `agy`, `cf57c81` Audit Items 1–9 & Release `1.0.0` Sync)
+## 2026-12-22 (Commit `02c5796` — First-Class `claude-cli` + `agy`, `cf57c81` Audit Items 1–9 & Release `1.0.0` Sync)
 
 - **First-Class `claude-cli` & `agy` + Zero-Token Discovery:**
   - Added full `claude-cli` driver (`--output-format stream-json --verbose --input-format stream-json --include-partial-messages`, stdin JSONL, zero prompt on argv) + Windows `claude.exe` / `agy.exe` detection (`live_drivers.src` detects `claude 2.1.356` & `agy 1.6.2`).

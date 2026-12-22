@@ -1,7 +1,7 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_V1_0_0_CLAUDE_AGY_CF57C81_AUDIT_2026_12_22`
+> **Phase Marker:** `LUMECLAW_V1_0_0_CLAUDE_AGY_CF57C81_AUDIT_2026_12_22` (commit `02c5796`)
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
 > **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline; Section 8 audited `fd70bbe`) — current wave adds first-class **`claude-cli` + `agy`** (`--discover-models all`: **`54` live models across `5` CLIs**, incl. `claude-cli`: `14` via zero-token `control_request` `initialize` over `os_run_input_capture_timeout`, `agy`: `23`) and closes **`cf57c81` audit items 1–9**. Rebuilt into `LUMECLAW-Setup-1.0.0.exe` (`4,567,120` B, SHA-256 `5e1d029b9a01848c55745e4d97a4ae33bc6ce40cb25363f39933d941258ed812`, matched in `release/SHA256SUMS`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`), `29` routes (Item 10 unhosted surfaces disabled via `ui_disabled(true)`), `49` CLI cmds, `lumeclaw-release.exe --manifest-all build` `10/10` (`certs_present: 2`: `archmap` `6816347e...`, `installer` `65a6771f...`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:699` (build) / `789` (installed). See honest Item 10 limits in `MASTER_TRACKING.md`.
@@ -38,7 +38,7 @@
 1. **Language:** Talk to Ricardo Bueno in **Portuguese (`pt-BR`)**; write code, comments, docs, and commits in **English**.
 2. **100% Pure Lume:** Zero Electron, Chromium/WebView2, React, TS/JS, Node.js, Python, bundled SQLite DLL, or OpenSSL.
 3. **Pure LF (`\n`) everywhere** (`.gitattributes` enforced).
-4. **Never call external `claude.exe` / `ask_claude.py`.**
+4. **Claude Token Rule vs Product Provider Distinction:** The builder agent (AGY) must **NEVER** send inference/chat prompts to `claude.exe` or call `ask_claude.py` during automated verification (token exhaustion rule). Inside the **LUMECLAW product**, however, both `claude-cli` (`claude.exe`) and `agy` ARE first-class LLM/orchestrator providers per Ricardo's 2026-12-22 directive (with zero-token `control_request` `subtype: "initialize"` discovery live-verified at `14` models).
 5. **Local Auto-Commit Rule (Golden Rule, 2026-12-21):** Always `git commit` verified changes **locally on `main`** automatically without waiting for confirmation. Still **NEVER** `git push` or add remotes without explicit user authorization.
 6. **Zero secrets or signing keys** in files, logs, or memory.
 7. **Zero mocks/stubs/placeholders** in production source.

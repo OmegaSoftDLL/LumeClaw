@@ -91,6 +91,10 @@
       6. **Official `pendência 564` (Windows MSYS paths, confirmed by Lume dev):** `hio_resolve`, `pty`, `process`, and `os_run` return/pass MSYS `/c/...` paths on Windows, rejected by Win32 `CreateProcessW` inside `std/pty`. Fix planned after `2026.51.27`. Workaround: `lc_ajob_win_path` / `lc_aie_win_path` (`C:\...`).
       7. **Official `pendência 571` (`[C0009]` `std/hash` `hmac_sha1` + secret-named parameters, confirmed by Lume dev):** `C0009` is working as intended — `std/hash` `hmac_sha1` and hashes are NOT constant-time in the key today. Constant-time HMAC in `std/hash` is planned **after `2026.51.27`**. Renaming parameters (`key_raw` / `key_b32`) suppresses the warning but does NOT remove the timing risk; only `std/lcrypto_tls` (`lcs_*`) primitives are constant-time today (note: migrating TOTP to `lcs_hmac_sha256` changes the algorithm from SHA-1 to SHA-256).
       8. **`uisoft` password bullet glyph (`std/uitext`):** `ui_input_with(..., password: 1)` masks text properly, but in the `uisoft` software renderer the `•` (`tx_dotted`) glyph renders as `□` rectangles (no bullet glyph in fallback font).
+      9. **`os_run_input_capture_timeout` vs `pty_run` for large JSONL responses (2026-12-22):** Windows ConPTY (`pty_run`) wraps/truncates huge single-line JSONL payloads (such as Claude CLI's ~189 KB `control_response` to `initialize`). Use `os_run_input_capture_timeout(path, args, inp, out, err, ms)` with private temp files and `fs_remove` cleanup to capture large single-line outputs cleanly.
+      10. **Kernel CSPRNG name (`std/lcrypto_tls`):** Use `lct_os_random(32)` (calls `BCryptGenRandom` on Windows, returns `{ok, bytes}`); `lcs_random_bytes` does not exist.
+      11. **Missing `os_clock_ms`:** `os_clock_ms` does not exist in Lume stdlib (`lume explain`); use `os_getpid()` for unique temp filenames and `os_time_unix()` for timestamps.
+      12. **Reinforced `[W0006]` brace escaping in string literals:** Literal `"}}}"` in Lume string literals triggers `[W0006]` and emits fewer closing braces, corrupting concatenated JSON. Always use `chr(123)` / `chr(125)` or `json_write(jv_obj(...))`.
 
 ---
 
