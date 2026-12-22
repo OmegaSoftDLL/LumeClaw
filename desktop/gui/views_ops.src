@@ -59,7 +59,7 @@ fn lc_view_hoje(st, cb) =
       ui_row([ui_align("center"), ui_gap(10)], [
         ui_col([ui_grow(1), ui_gap(2)], [
           ui_text(st.night_briefing),
-          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 43 comandos")
+          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 49 comandos")
         ]),
         ui_row([ui_gap(6), ui_shrink(0), ui_align("center")], [
           ui_button_main([ui_click(act("night-shift"))], "Rodar agora"),
@@ -178,7 +178,8 @@ fn lc_view_chat(st, cb) =
       ui_row([ui_gap(6), ui_align("center"), ui_pad2(8, 4), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_radius(8), ui_wrap()], [
         ui_badge("info", st.audio_status),
         ui_input([ui_id("voice-file"), ui_grow(1)], "Caminho de áudio (.wav/.mp3) para transcrever via Whisper...", st.voice_file_draft, fn(s) => inp("voice-file", s)),
-        ui_button_main([ui_click(act("chat-voice-transcribe"))], if st.voice_job.active == 1 then "Transcrevendo..." else "Transcrever")
+        ui_button_main([ui_click(act("chat-voice-transcribe"))], if st.voice_job.active == 1 then "Transcrevendo..." else "Transcrever Arquivo (API OpenAI/Groq)"),
+        ui_button([ui_disabled(true)], "Microfone / Whisper Local (indisponível: sem captura mic/binário local)")
       ])
     else ui_none(),
     if st.ck_drawer_open == 1 then

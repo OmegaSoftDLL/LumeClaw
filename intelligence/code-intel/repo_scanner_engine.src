@@ -40,15 +40,7 @@ priv fn lc_rscan_skip_name(name: str) -> int =
         0
 
 priv fn lc_rscan_is_source_file(name: str) -> int =
-    let n = count(name) in
-    if n >= 4 and slice(name, n - 4, n) == ".src" then
-        1
-    else if n >= 3 and (slice(name, n - 3, n) == ".ts" or slice(name, n - 3, n) == ".rs" or slice(name, n - 3, n) == ".py" or slice(name, n - 3, n) == ".go") then
-        1
-    else if n >= 4 and slice(name, n - 4, n) == ".tsx" then
-        1
-    else
-        0
+    if lc_am_detect_lang(name) != "unknown" then 1 else 0
 
 priv fn lc_rscan_split_lines(s: str, i: int, n: int, start: int, acc) =
     if i >= n then
@@ -84,17 +76,23 @@ priv fn lc_rscan_bump_layer(st, layer: str) =
   else if layer == "verification" then {st with c_verif: st.c_verif + 1}
   else {st with c_other: st.c_other + 1}
 
-priv fn lc_rscan_empty_acc() = {files: 0, lines: 0, imports: 0, fns: 0, layers: 0, seen: "", c_core: 0, c_runtime: 0, c_protocols: 0, c_intel: 0, c_orch: 0, c_desktop: 0, c_mcp: 0, c_dist: 0, c_verif: 0, c_other: 0}
+priv fn lc_rscan_empty_acc() = {files: 0, lines: 0, imports: 0, fns: 0, layers: 0, seen: "", c_core: 0, c_runtime: 0, c_protocols: 0, c_intel: 0, c_orch: 0, c_desktop: 0, c_mcp: 0, c_dist: 0, c_verif: 0, c_other: 0, items: Nil, item_cnt: 0}
 
 priv fn lc_rscan_scan_file(path: str, acc) =
   let src = fs_read_file(path) in
   let n = count(src) in
+  let lang = lc_am_detect_lang(path) in
   let lines = lc_rscan_count_lines(src, 0, n, 0) in
-  let uses = lc_rscan_count_pat(src, "\nuse ", 0, if n >= 4 and slice(src, 0, 4) == "use " then 1 else 0) in
-  let fns = lc_rscan_count_pat(src, "\nfn ", 0, if n >= 3 and slice(src, 0, 3) == "fn " then 1 else 0) in
+  let uses = lc_am_count_imports(src) in
+  let fns = lc_am_count_defs(src) in
+  let tgts = lc_am_extract_imports(lang, src) in
   let layer = lc_rg_layer_of(path) in
   let ls = lc_rscan_add_layer_seen(acc.seen, layer) in
   let b = lc_rscan_bump_layer(acc, layer) in
+  let n_items = if acc.item_cnt < 24 then
+    Cons({path: path, lang: lang, layer: layer, lines: lines, fns: fns, imports: uses, targets: tgts}, acc.items)
+  else acc.items in
+  let n_icnt = if acc.item_cnt < 24 then acc.item_cnt + 1 else acc.item_cnt in
   {
     b with
     files: b.files + 1,
@@ -102,7 +100,9 @@ priv fn lc_rscan_scan_file(path: str, acc) =
     imports: b.imports + uses,
     fns: b.fns + fns,
     layers: b.layers + ls.added,
-    seen: ls.seen
+    seen: ls.seen,
+    items: n_items,
+    item_cnt: n_icnt
   }
 
 priv fn lc_rscan_walk_entries(dir: str, entries, depth: int, max_files: int, acc) = if acc.files >= max_files then acc else match entries
@@ -131,10 +131,77 @@ fn lc_rscan_dir(root_dir: str, max_depth: int, max_files: int) =
         let acc = lc_rscan_walk_entries(root_dir, entries, safe_d, safe_m, lc_rscan_empty_acc()) in
         {ok: 1, root: root_dir, err: "", acc: acc}
 
+priv fn lc_rscan_rev_list(xs, acc) = match xs
+  Nil => acc
+  Cons(h, t) => lc_rscan_rev_list(t, Cons(h, acc))
+
+priv fn lc_rscan_stem(p: str) -> str =
+  let n = count(p) in
+  let s1 = lc_rscan_last_slash(p, n - 1) in
+  let base = slice(p, s1, n) in
+  let dot = str_find(base, ".", 0) in
+  if dot > 0 then slice(base, 0, dot) else base
+
+priv fn lc_rscan_last_slash(p: str, i: int) -> int =
+  if i < 0 then 0
+  else
+    let c = ord_at(p, i) in
+    if c == 47 or c == 92 then i + 1 else lc_rscan_last_slash(p, i - 1)
+
+priv fn lc_rscan_tgt_matches_path(tgt: str, path: str) -> int =
+  let clean = if count(tgt) >= 2 and slice(tgt, 0, 2) == "./" then slice(tgt, 2, count(tgt)) else tgt in
+  if count(clean) < 2 then 0
+  else if str_find(path, clean, 0) >= 0 then 1
+  else
+    let st_t = lc_rscan_stem(clean) in
+    let st_p = lc_rscan_stem(path) in
+    if count(st_t) >= 3 and st_t == st_p then 1 else 0
+
+priv fn lc_rscan_find_match_path(tgt: str, all_items, skip_p: str) -> str = match all_items
+  Nil => ""
+  Cons(it, rest) =>
+    if it.path != skip_p and lc_rscan_tgt_matches_path(tgt, it.path) == 1 then it.path
+    else lc_rscan_find_match_path(tgt, rest, skip_p)
+
+priv fn lc_rscan_edges_for_item(from_p: str, tgts, all_items, acc, cap: int) =
+  if cap <= 0 then acc
+  else match tgts
+    Nil => acc
+    Cons(t, rest) =>
+      let hit = lc_rscan_find_match_path(t, all_items, from_p) in
+      if count(hit) > 0 then
+        let ej = jv_obj([jv_field("from", jv_str(from_p)), jv_field("to", jv_str(hit)), jv_field("kind", jv_str("import"))]) in
+        lc_rscan_edges_for_item(from_p, rest, all_items, Cons(ej, acc), cap - 1)
+      else
+        lc_rscan_edges_for_item(from_p, rest, all_items, acc, cap)
+
+priv fn lc_rscan_build_edges_jv(items, all_items, acc, cap: int) =
+  if cap <= 0 then acc
+  else match items
+    Nil => acc
+    Cons(it, rest) =>
+      let next_acc = lc_rscan_edges_for_item(it.path, it.targets, all_items, acc, cap) in
+      lc_rscan_build_edges_jv(rest, all_items, next_acc, cap - 1)
+
+priv fn lc_rscan_items_to_jv(items) = match items
+  Nil => Nil
+  Cons(it, rest) =>
+    let fo = jv_obj([
+      jv_field("path", jv_str(it.path)),
+      jv_field("lang", jv_str(it.lang)),
+      jv_field("layer", jv_str(it.layer)),
+      jv_field("lines", jv_int(it.lines)),
+      jv_field("fns", jv_int(it.fns)),
+      jv_field("imports", jv_int(it.imports))
+    ]) in
+    Cons(fo, lc_rscan_items_to_jv(rest))
+
 fn lc_rscan_dir_json(root_dir: str, max_depth: int, max_files: int) -> str =
   let r = lc_rscan_dir(root_dir, max_depth, max_files) in
   let a = r.acc in
   let avg_imp_x100 = if a.files > 0 then (a.imports * 100) / a.files else 0 in
+  let ordered = lc_rscan_rev_list(a.items, Nil) in
+  let edges_jv = lc_rscan_build_edges_jv(ordered, ordered, Nil, 32) in
   let comm = jv_obj([
     jv_field("core", jv_int(a.c_core)),
     jv_field("runtime", jv_int(a.c_runtime)),
@@ -157,6 +224,8 @@ fn lc_rscan_dir_json(root_dir: str, max_depth: int, max_files: int) -> str =
     jv_field("distinct_layers", jv_int(a.layers)),
     jv_field("avg_imports_x100", jv_int(avg_imp_x100)),
     jv_field("communities", comm),
+    jv_field("files", jv_arr(lc_rscan_items_to_jv(ordered))),
+    jv_field("edges", jv_arr(edges_jv)),
     jv_field("err", jv_str(r.err))
   ]))
 

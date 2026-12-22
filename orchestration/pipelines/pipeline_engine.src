@@ -59,6 +59,60 @@ fn lc_pipe_sprint_round_json(project_id: str, round_num: int, phase_name: str, s
     jv_field("cost_micro_usd", jv_int(cost_micro_usd))
   ]))
 
+priv fn lc_pipe_mk_phase(name: str, agent_id: str, artifact: str, wipe: int, total: int, req_lock: int) =
+  {name: name, agent_id: agent_id, artifact: artifact, wipe_sprints: wipe, total: total, requires_design_lock: req_lock}
+
+## Real phase registry matching OmegaClaw v7.1.0 pipeline-engine/registry.ts
+fn lc_pipe_phase_spec(kind_str: str, phase_num: int) =
+  let p = if phase_num < 1 then 1 else phase_num in
+  if kind_str == "security" then
+    if p == 1 then lc_pipe_mk_phase("Manifest & Scope", "sec-spec", ".lumeclaw/manifest.json", 1, 7, 0)
+    else if p == 2 then lc_pipe_mk_phase("Threat Surface", "sec-owasp", "threat-surface.md", 1, 7, 0)
+    else if p == 3 then lc_pipe_mk_phase("Auth & Isolation", "sec-auth", "auth-findings.md", 1, 7, 0)
+    else if p == 4 then lc_pipe_mk_phase("Secrets & Logic", "sec-secrets", "secrets-logic.md", 0, 7, 0)
+    else if p == 5 then lc_pipe_mk_phase("Skeptic Triage", "sec-skeptic-sec", "verified-findings.md", 0, 7, 0)
+    else if p == 6 then lc_pipe_mk_phase("Deduplication", "sec-dedup", "dedup-report.md", 0, 7, 0)
+    else lc_pipe_mk_phase("Resolution Gate", "sec-resolution", "SECURITY_REPORT.md", 0, 7, 0)
+  else if kind_str == "feature" then
+    if p == 1 then lc_pipe_mk_phase("Feature Intake", "feat-intake", "stories-requisitos.md", 1, 5, 0)
+    else if p == 2 then lc_pipe_mk_phase("Planning & PRD", "feat-planner", "PRD.md", 1, 5, 0)
+    else if p == 3 then lc_pipe_mk_phase("Implementation", "feat-coder", "SPEC.md", 1, 5, 0)
+    else if p == 4 then lc_pipe_mk_phase("Review & Tests", "feat-reviewer", "review-diff.md", 0, 5, 0)
+    else lc_pipe_mk_phase("Release Gate", "feat-gate", "RELEASE_NOTE.md", 0, 5, 0)
+  else if kind_str == "architecture-review" then
+    if p == 1 then lc_pipe_mk_phase("Repo Profiler", "arch-profiler", "repo-profile.md", 1, 11, 0)
+    else if p == 2 then lc_pipe_mk_phase("Candidate A", "arch-candidate-a", "ArchitectureCandidates.md", 1, 11, 0)
+    else if p == 3 then lc_pipe_mk_phase("Candidate B", "arch-candidate-b", "ArchitectureDiagnosis.md", 1, 11, 0)
+    else if p == 4 then lc_pipe_mk_phase("Trade-off Critic", "arch-critic", "ArchitectureDecisions.md", 1, 11, 0)
+    else if p == 5 then lc_pipe_mk_phase("ADR Synthesis", "arch-synth", "SPEC.md", 1, 11, 0)
+    else lc_pipe_mk_phase("Boundary Validation", "arch-validator", "arch-validation.md", 0, 11, 0)
+  else if kind_str == "development-v2" or kind_str == "dev-v2" then
+    if p == 1 then lc_pipe_mk_phase("Design Brief", "pipe2-design", "design-brief.md", 1, 17, 0)
+    else if p == 2 then lc_pipe_mk_phase("Design Tokens", "pipe2-tokens", "design-tokens.dtcg.json", 1, 17, 0)
+    else if p == 3 then lc_pipe_mk_phase("Design Lock Audit", "pipe2-lock", "wcag-audit.md", 1, 17, 0)
+    else if p == 4 then lc_pipe_mk_phase("Implementation", "pipe2-coder", "src-patch", 1, 17, 1)
+    else if p == 5 then lc_pipe_mk_phase("Visual QA", "pipe2-qa", "qa-report.md", 0, 17, 1)
+    else if p == 6 then lc_pipe_mk_phase("Perf Audit", "pipe2-perf", "perf-report.md", 0, 17, 1)
+    else lc_pipe_mk_phase("Ship Gate", "pipe2-ship", "SHIP_CHECKLIST.md", 0, 17, 1)
+  else if kind_str == "bug" then
+    if p == 1 then lc_pipe_mk_phase("Bug Triage", "bug-intake", "repro.md", 1, 9, 0)
+    else if p == 2 then lc_pipe_mk_phase("Control-Flow RCA", "bug-analyst-1", "rca-a.md", 1, 9, 0)
+    else if p == 3 then lc_pipe_mk_phase("Data-State RCA", "bug-analyst-2", "rca-b.md", 1, 9, 0)
+    else if p == 4 then lc_pipe_mk_phase("Env/Concurrency RCA", "bug-analyst-3", "rca-c.md", 0, 9, 0)
+    else if p == 5 then lc_pipe_mk_phase("Minimal Patch", "bug-fixer", "fix.patch", 0, 9, 0)
+    else lc_pipe_mk_phase("Regression Verify", "bug-verifier", "verify-report.md", 0, 9, 0)
+  else
+    if p == 1 then lc_pipe_mk_phase("Discovery", "pipe-discovery", "SPEC.md", 1, 6, 0)
+    else if p == 2 then lc_pipe_mk_phase("Architecture Design", "pipe-design", "DESIGN.md", 1, 6, 0)
+    else if p == 3 then lc_pipe_mk_phase("Database Review", "tech-database", "db-review.md", 0, 6, 0)
+    else if p == 4 then lc_pipe_mk_phase("Backend & Security", "tech-security", "sec-review.md", 0, 6, 0)
+    else if p == 5 then lc_pipe_mk_phase("Implementation", "pipe-implement", "src-patch", 0, 6, 0)
+    else lc_pipe_mk_phase("Sprint Validation", "pipe-validator", "validation.md", 0, 6, 0)
+
 ## --- Tests ---
 
-fn test_lc_pipe_all_six_and_events() = lc_pipe_count() == 6 and lc_pipe_total_phases(PipeDevelopment) == 6 and lc_pipe_total_phases(PipeDevelopmentV2) == 17 and lc_pipe_total_phases(PipeFeature) == 5 and lc_pipe_total_phases(PipeSecurity) == 7 and lc_pipe_total_phases(PipeArchReview) == 11 and lc_pipe_total_phases(PipeBug) == 9 and lc_pipe_name(PipeDevelopmentV2) == "development-v2" and lc_pipe_auditor_concurrency_clamp(7) == 3 and lc_pipe_phase_advance(16, 17) == 17 and lc_pipe_phase_advance(17, 17) == 17 and json_valid(lc_pipe_sprint_round_json("proj-1", 2, "coder", "running", 12500))
+fn test_lc_pipe_all_six_and_events() =
+  let dv4 = lc_pipe_phase_spec("development-v2", 4) in
+  let sec1 = lc_pipe_phase_spec("security", 1) in
+  let bg5 = lc_pipe_phase_spec("bug", 5) in
+  lc_pipe_count() == 6 and lc_pipe_total_phases(PipeDevelopment) == 6 and lc_pipe_total_phases(PipeDevelopmentV2) == 17 and lc_pipe_total_phases(PipeFeature) == 5 and lc_pipe_total_phases(PipeSecurity) == 7 and lc_pipe_total_phases(PipeArchReview) == 11 and lc_pipe_total_phases(PipeBug) == 9 and lc_pipe_name(PipeDevelopmentV2) == "development-v2" and lc_pipe_auditor_concurrency_clamp(7) == 3 and lc_pipe_phase_advance(16, 17) == 17 and lc_pipe_phase_advance(17, 17) == 17 and dv4.requires_design_lock == 1 and dv4.agent_id == "pipe2-coder" and sec1.artifact == ".lumeclaw/manifest.json" and bg5.agent_id == "bug-fixer" and json_valid(lc_pipe_sprint_round_json("proj-1", 2, "coder", "running", 12500))

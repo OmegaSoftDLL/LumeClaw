@@ -233,14 +233,14 @@ fn lc_view_settings_real(st, cb) =
           ]),
           ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", if count(st.companion_job.buf) > 0 then st.companion_job.buf else "Companion idle.")
         ]),
-        lc_ui_section_card("Canais Omnichannel (Flags SQLite + Tokens no Vault)", "Tokens são configurados exclusivamente no OS Keychain (aba Vault)", [
+        lc_ui_section_card("Canais Omnichannel (Sem Poller/Webhook Ativo)", "Slots de token existem no Vault; gateway contínuo ainda não implementado", [
           ui_row([ui_gap(8), ui_wrap()], [
-            ui_button([ui_click(act("ch-toggle:telegram"))], "Telegram: " + (if st.ch_telegram == 1 then "ON" else "OFF")),
-            ui_button([ui_click(act("ch-toggle:discord"))], "Discord: " + (if st.ch_discord == 1 then "ON" else "OFF")),
-            ui_button([ui_click(act("ch-toggle:slack"))], "Slack: " + (if st.ch_slack == 1 then "ON" else "OFF")),
-            ui_button([ui_click(act("ch-toggle:whatsapp"))], "WhatsApp: " + (if st.ch_whatsapp == 1 then "ON" else "OFF"))
+            ui_button([ui_disabled(true)], "Telegram (sem poller/webhook)"),
+            ui_button([ui_disabled(true)], "Discord (sem gateway)"),
+            ui_button([ui_disabled(true)], "Slack (sem webhook)"),
+            ui_button([ui_disabled(true)], "WhatsApp (sem webhook)")
           ]),
-          ui_quiet("Nota: flags locais persistidas em settings; polling externo contínuo requer bot token válido no Vault.")
+          ui_quiet("Indisponível neste binário: configure tokens no Vault apenas para integrações futuras; nenhum bot escuta mensagens automaticamente.")
         ])
       ])
     else if st.set_tab == "seg" then
@@ -280,7 +280,8 @@ fn lc_view_settings_real(st, cb) =
     else if st.set_tab == "frota" then
       lc_ui_section_card("Frota ODSI, Pacotes & Licença", "Manifesto real via lumeclaw-release.exe --manifest-all", [
         ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
-          ui_button_main([ui_click(act("fleet-check"))], "Verificar Manifest Frota"),
+          ui_button_main([ui_click(act("fleet-check"))], "Verificar Manifesto Local (10 binários)"),
+          ui_button([ui_disabled(true)], "Rollout OTA / Blockmap (indisponível: sem servidor/assinatura prod)"),
           ui_badge("info", "Ed25519 kid: 1494178398f756ce"),
           ui_badge("ok", "Pacotes: " + st.mod_packs_str)
         ]),

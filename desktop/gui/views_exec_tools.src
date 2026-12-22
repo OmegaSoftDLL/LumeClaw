@@ -128,22 +128,23 @@ fn lc_view_usage_real(st, cb) =
 fn lc_view_pipeline_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
+  let ps = lc_pipe_phase_spec(st.pipe_kind, st.pipe_round_num) in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Pipelines & Harness", "6 fluxos estruturados com Design Lock, rounds e execução IA por fase (" + st.pipe_active_id + ")", "branch", str(st.pipeline_count) + " projetos", [
+    lc_ui_page_header("Pipelines & Harness", "6 pipelines reais com fases, agente, artefato e Design Lock (" + st.pipe_active_id + ")", "branch", str(st.pipeline_count) + " projetos", [
       ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "Design Lock: ON" else "Design Lock: OFF"),
-      ui_button([ui_click(act("pipe-advance"))], "Avançar Round"),
+      ui_button([ui_click(act("pipe-advance"))], "Avançar Fase"),
       ui_button_main([ui_click(act("pipe-run-phase"))], if st.pipe_job.active == 1 then "Executando..." else "Executar Fase (IA)"),
       ui_button([ui_click(act("pipe-create"))], "+ Criar Projeto")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
-      lc_ui_tab_btn(st.pipe_kind, "dev-v2", "Dev v2", act("pipe-dev-v2")),
+      lc_ui_tab_btn(st.pipe_kind, "development", "Development", act("pipe-development")),
+      lc_ui_tab_btn(st.pipe_kind, "development-v2", "Dev v2", act("pipe-development-v2")),
+      lc_ui_tab_btn(st.pipe_kind, "feature", "Feature", act("pipe-feature")),
       lc_ui_tab_btn(st.pipe_kind, "security", "Security Audit", act("pipe-security")),
-      lc_ui_tab_btn(st.pipe_kind, "refactor", "Refactor", act("pipe-refactor")),
-      lc_ui_tab_btn(st.pipe_kind, "migration", "Migration", act("pipe-migration")),
-      lc_ui_tab_btn(st.pipe_kind, "research", "Research", act("pipe-research")),
-      lc_ui_tab_btn(st.pipe_kind, "incident", "Incident", act("pipe-incident"))
+      lc_ui_tab_btn(st.pipe_kind, "architecture-review", "Arch Review", act("pipe-architecture-review")),
+      lc_ui_tab_btn(st.pipe_kind, "bug", "Bug RCA", act("pipe-bug"))
     ]),
-    lc_ui_section_card("Novo Projeto de Pipeline (" + st.pipe_kind + ")", "Auditores máx: " + str(lc_pipe_auditor_concurrency_clamp(9)), [
+    lc_ui_section_card("Fase Atual: " + str(st.pipe_round_num) + "/" + str(ps.total) + " — " + ps.name, "Agente: " + ps.agent_id + " | Artefato: " + ps.artifact + (if ps.requires_design_lock == 1 then " | Requer Design Lock" else "") + " | Auditores máx: " + str(lc_pipe_auditor_concurrency_clamp(9)), [
       ui_row([ui_gap(8), ui_align("center")], [
         ui_input([ui_id("pipe-in"), ui_grow(1), ui_submit(act("pipe-create"))], "Nome do projeto...", st.pipe_draft, fn(s) => inp("pipe", s)),
         ui_button_main([ui_click(act("pipe-create"))], "Criar em SQLite")

@@ -8,6 +8,7 @@ use core/db/schema_v178
 use core/db/repos
 use core/db/state_repo
 use core/security/kill_switch
+use core/security/policy_engine
 use core/security/redactor
 use intelligence/memory/heartbeat_and_import
 use intelligence/cognitive-os/event_triggers
@@ -69,6 +70,7 @@ priv fn lc_dmn_eval_due_task(db, tid: str, name: str, cron_expr: str, prompt: st
     let pf = lc_ajob_write_tmp_prompt("dmn-" + tid, prompt) in
     if count(pf) == 0 then
       let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, "falha ao gravar arquivo privado de prompt", "failed") in
+      let uf = sqlite_query(db, "UPDATE scheduled_tasks SET last_run_at = datetime(CAST(?2 AS INTEGER), 'unixepoch'), updated_at = datetime('now') WHERE id = ?1;", [tid, str(now_u)]) in
       {due: 1, ran: 0, invalid: 0, skipped: 0, failed: 1}
     else
       let raw_j = lc_aie_chat_exec(prov, mdl, "", "", pf) in
@@ -80,10 +82,7 @@ priv fn lc_dmn_eval_due_task(db, tid: str, name: str, cron_expr: str, prompt: st
       let out_s = slice(if ok then txt else er, 0, 500) in
       let st_s = if ok then "executed" else "failed" in
       let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, out_s, st_s) in
-      let u = if ok then
-        sqlite_query(db, "UPDATE scheduled_tasks SET last_run_at = datetime('now'), updated_at = datetime('now') WHERE id = ?1;", [tid])
-      else
-        sqlite_query(db, "UPDATE scheduled_tasks SET updated_at = datetime('now') WHERE id = ?1;", [tid]) in
+      let u = sqlite_query(db, "UPDATE scheduled_tasks SET last_run_at = datetime(CAST(?2 AS INTEGER), 'unixepoch'), updated_at = datetime('now') WHERE id = ?1;", [tid, str(now_u)]) in
       let au = lc_repo_audit_append(db, "daemon", "cron-run", "lumeclaw-daemon", tid + ":" + st_s) in
       {due: 1, ran: if ok then 1 else 0, invalid: 0, skipped: 0, failed: if ok then 0 else 1}
 
@@ -208,6 +207,49 @@ priv fn lc_dmn_run_goal_ai(db, tag: str, prompt: str) -> str =
     else
       "err:" + slice(lc_redact_text(if p.ok then json_str(json_get(p.value, "err")) else raw_j), 0, 200)
 
+priv fn lc_dmn_safe_cmd_go(s: str, i: int, n: int) -> int =
+  if i >= n then 1
+  else
+    let c = ord_at(s, i) in
+    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 37 or c == 94 or c == 10 or c == 13 or c == 0 then 0
+    else lc_dmn_safe_cmd_go(s, i + 1, n)
+
+priv fn lc_dmn_exec_step(db, tag: str, step, prev_out: str) =
+  if step.kind == "cmd" then
+    if lc_pol_is_dangerous_cmd(step.body) == 1 or lc_dmn_safe_cmd_go(step.body, 0, count(step.body)) != 1 then
+      {ok: 0, out: "policy blocked cmd: " + step.body}
+    else
+      let sh_bin = if os_platform() == "windows" then lc_dmn_resolve_bin("cmd") else lc_dmn_resolve_bin("sh") in
+      let flag = if os_platform() == "windows" then "/c" else "-c" in
+      let r = os_run_capture_limit(sh_bin, [flag, step.body], 8192, 15000) in
+      {ok: if r.exit_code == 0 then 1 else 0, out: slice(lc_redact_text(if count(r.out) > 0 then r.out else r.err), 0, 300)}
+  else
+    let pr = if count(prev_out) > 0 then step.body + "\nPrior step output:\n" + slice(prev_out, 0, 400) else step.body in
+    let res = lc_dmn_run_goal_ai(db, tag, pr) in
+    let is_err = count(res) >= 4 and slice(res, 0, 4) == "err:" in
+    {ok: if is_err then 0 else 1, out: res}
+
+priv fn lc_dmn_exec_steps_go(db, rid: str, steps, idx: int, prev_out: str, log_acc: str) = match steps
+  Nil => {ok: 1, log: log_acc}
+  Cons(st, rest) =>
+    let r = lc_dmn_exec_step(db, rid + "-s" + str(idx), st, prev_out) in
+    let entry = "[step " + str(idx) + " " + st.id + ":" + (if r.ok == 1 then "ok" else "failed") + "] " + slice(r.out, 0, 120) in
+    let lg = sqlite_query(db, "INSERT INTO activity_log (kind, summary, created_at) VALUES ('workflow-step', ?1, datetime('now'));", [rid + " " + entry]) in
+    let nlog = if count(log_acc) == 0 then entry else log_acc + " | " + entry in
+    if r.ok != 1 then {ok: 0, log: nlog}
+    else lc_dmn_exec_steps_go(db, rid, rest, idx + 1, r.out, nlog)
+
+priv fn lc_dmn_plan_and_exec_autopilot(db, id: str, goal: str) -> str =
+  let plan_raw = lc_dmn_run_goal_ai(db, "plan-" + id, "Decompose this goal into 2 to 4 concise action steps (one per line starting with '- '):\n" + goal) in
+  let is_err = count(plan_raw) >= 4 and slice(plan_raw, 0, 4) == "err:" in
+  if is_err then plan_raw
+  else
+    let steps = lc_rec_parse_steps(plan_raw) in
+    if steps == Nil then "plan:" + slice(plan_raw, 0, 200)
+    else
+      let er = lc_dmn_exec_steps_go(db, "ap-" + id, steps, 1, "", "") in
+      (if er.ok == 1 then "ok:" else "failed:") + slice(er.log, 0, 400)
+
 priv fn lc_dmn_dispatch_action(db, id: str, name: str, atype: str, atext: str, now_u: int) -> int =
   let eff = if count(atext) > 0 then atext else name in
   let ok_act =
@@ -215,7 +257,7 @@ priv fn lc_dmn_dispatch_action(db, id: str, name: str, atype: str, atext: str, n
       let b = sqlite_exec(db, "INSERT OR IGNORE INTO kanban_boards (id, name, created_at) VALUES ('main', 'Main', datetime('now'));") in
       (sqlite_query(db, "INSERT INTO kanban_cards (id, board_id, title, col_name, position, updated_at) VALUES (?1, 'main', ?2, 'backlog', 0, datetime('now'));", ["tk-" + id + "-" + str(now_u), eff])).ok
     else if atype == "autopilot_goal" then
-      let res = lc_dmn_run_goal_ai(db, "trig-" + id, eff) in
+      let res = lc_dmn_plan_and_exec_autopilot(db, id, eff) in
       (sqlite_query(db, "INSERT INTO activity_log (kind, summary, created_at) VALUES ('autopilot-goal', ?1, datetime('now'));", [slice(eff + " => " + res, 0, 500)])).ok
     else if atype == "recipe" then
       (sqlite_query(db, "INSERT INTO dynamic_workflow_runs (id, definition_id, state, started_at) VALUES (?1, ?2, 'queued', datetime('now'));", ["wfr-" + id + "-" + str(now_u), eff])).ok
@@ -304,8 +346,12 @@ priv fn lc_dmn_drain_wf_go(db, rows, dry_run: int, done_n: int) -> int = match r
           Cons(Cons(s, _), _) => if count(s) > 0 then s else def_id
           _ => def_id
         else def_id in
-        let out = lc_dmn_run_goal_ai(db, "wf-" + rid, "Execute workflow recipe:\n" + slice(src, 0, 1200)) in
-        let st_f = if count(out) >= 4 and slice(out, 0, 4) == "err:" then "failed" else "completed" in
+        let steps = lc_rec_parse_steps(src) in
+        let res = if steps == Nil then
+          {ok: 0, log: "empty recipe"}
+        else
+          lc_dmn_exec_steps_go(db, rid, steps, 1, "", "") in
+        let st_f = if res.ok == 1 then "completed" else "failed" in
         let u1 = sqlite_query(db, "UPDATE dynamic_workflow_runs SET state = ?2, finished_at = datetime('now') WHERE id = ?1;", [rid, st_f]) in
         lc_dmn_drain_wf_go(db, rest, dry_run, done_n + 1)
     _ => lc_dmn_drain_wf_go(db, rest, dry_run, done_n)
@@ -521,10 +567,16 @@ fn test_lc_dmn_due_cron_evaluation() =
       Cons(Cons(c, _), _) => c
       _ => ""
     else "" in
+    let t_fl = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-fail', 'FailNoRetry', '* * * * *', 1, datetime('now'));", Nil) in
+    let t_fm = lc_dmn_save_meta_status(o.db, "t-fail", "ping", "nonexistent-prov", "none", "", "pending") in
+    let tf1 = json_parse(lc_dmn_tick_db_at(o.db, 1735000300, 0)) in
+    let tf2 = json_parse(lc_dmn_tick_db_at(o.db, 1735000305, 0)) in
     let cl = sqlite_close(o.db) in
     lc_dmn_glob_match("*.log", "error.log") == 1 and
     lc_dmn_glob_match("*.log", "error.txt") == 0 and
-    s1.ok == 1 and s2 == 1 and et == 1 and a_log.ok == 1 and tr_ins.ok == 1 and tr_emp.ok == 1 and tr_fw.ok == 1 and dr_s.ok == 1 and dr_m.ok == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and t_dup.ok == 1 and cl == 1 and
+    s1.ok == 1 and s2 == 1 and et == 1 and a_log.ok == 1 and tr_ins.ok == 1 and tr_emp.ok == 1 and tr_fw.ok == 1 and dr_s.ok == 1 and dr_m.ok == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and t_dup.ok == 1 and t_fl.ok == 1 and t_fm == 1 and cl == 1 and
+    tf1.ok and json_int(json_get(tf1.value, "failed_tasks")) == 1 and
+    tf2.ok and json_int(json_get(tf2.value, "failed_tasks")) == 0 and
     t_f1.ok and json_int(json_get(t_f1.value, "triggers_fired")) == 2 and
     t_f1.ok and json_int(json_get(t_f1.value, "dreaming_ran")) == 1 and
     t_f2.ok and json_int(json_get(t_f2.value, "triggers_fired")) == 0 and

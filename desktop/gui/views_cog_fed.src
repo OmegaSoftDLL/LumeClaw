@@ -39,11 +39,13 @@ fn lc_view_cog_real(st, cb) =
       lc_ui_tab_btn(st.cog_tab, "calibration", "Frota & Calibração", act("cog-cal"))
     ]),
     if st.cog_tab == "race" then
-      lc_ui_section_card("Worktree Race (2 Candidatos em Git Worktrees)", "Cria worktrees temporários isolados, compara tempo/exit code e limpa ao terminar", [
+      lc_ui_section_card("Worktree Race (2 Candidatos + Adoção por Merge)", "Cria branches/worktrees isolados, preserva o vencedor e permite adotar (--no-ff) ou descartar", [
         ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
           ui_input([ui_id("rc-cmd"), ui_grow(1)], "cand1: lume --version", st.race_cmd_draft, fn(s) => inp("race-cmd", s)),
           ui_input([ui_id("rc-cmd2"), ui_grow(1)], "cand2: git status --short", st.race_cmd2_draft, fn(s) => inp("race-cmd2", s)),
           ui_button_main([ui_click(act("race-run-real"))], if st.race_job.active == 1 then "Rodando..." else "Executar Race Real"),
+          ui_button([ui_click(act("race-adopt")), ui_disabled(count(st.race_last_id) == 0 or count(st.race_last_winner) == 0 or st.race_last_winner == "none")], "Adotar Vencedor (Merge)"),
+          ui_button_quiet([ui_click(act("race-discard")), ui_disabled(count(st.race_last_id) == 0)], "Descartar Corrida"),
           ui_button([ui_click(act("git-worktree-list"))], "Listar Worktrees")
         ]),
         ui_code_numbered([ui_self("stretch"), ui_height(165)], "text", st.race_status)
@@ -59,21 +61,26 @@ fn lc_view_cog_real(st, cb) =
         ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.proc_cand_text)
       ])
     else if st.cog_tab == "ambient" then
-      lc_ui_section_card("Ambient DVR (Opt-In Janela Ativa Real)", "Captura sob demanda via PowerShell (nunca grava senhas -- redactor ativo)", [
-        ui_row([ui_gap(8)], [
-          ui_button([ui_click(act("toggle-ambient"))], if st.ambient_enabled == 1 then "Desativar Opt-In" else "Ativar Opt-In"),
-          ui_button_main([ui_click(act("ambient-capture-once"))], "Capturar Janela Agora")
+      lc_ui_section_card("Ambient DVR (Indisponível)", "Requer captura contínua de tela + OCR nativo (WinRT/Tesseract), não implementado neste binário", [
+        ui_row([ui_gap(8), ui_wrap()], [
+          ui_button([ui_disabled(true)], "Ativar Captura Contínua (indisponível: sem captura de tela/OCR)"),
+          ui_button([ui_disabled(true)], "Capturar Frame DVR (indisponível: sem OCR WinRT/Tesseract)")
         ]),
         ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.ambient_text)
       ])
     else if st.cog_tab == "mesh" then
-      lc_ui_section_card("Tailscale Mesh & Integridade", "Executa `tailscale status --json` real + política E2EE", [
-        ui_row([ui_gap(8), ui_wrap()], [
-          ui_button_main([ui_click(act("mesh-probe-async"))], "Sondar Tailscale Real"),
+      lc_ui_section_card("Tailscale Mesh & Despacho de Inferência", "Consulta tailscale status e despacha inferência HTTP com recibo Ed25519", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_button([ui_click(act("mesh-probe-async"))], "Status Tailscale (somente leitura)"),
           ui_badge("danger", "auth: " + (if lc_sync_table_allowed("auth") == 0 then "BLOCKED" else "LEAK")),
           ui_badge("info", "default allowRemote=" + str(lc_mesh_default_allow_remote()))
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.mesh_status_json)
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_input([ui_id("mesh-url"), ui_width(210)], "http://100.x.y.z:11434", st.mesh_peer_url, fn(s) => inp("mesh-peer-url", s)),
+          ui_input([ui_id("mesh-pr"), ui_grow(1)], "Prompt para inferência no peer Mesh...", st.mesh_prompt_draft, fn(s) => inp("mesh-prompt", s)),
+          ui_button_main([ui_click(act("mesh-dispatch"))], "Despachar Inferência Mesh")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(145)], "text", st.mesh_status_json)
       ])
     else if st.cog_tab == "calibration" then
       ui_col([ui_gap(10)], [
@@ -86,16 +93,17 @@ fn lc_view_cog_real(st, cb) =
             ui_input([ui_id("cal-id"), ui_width(120)], "cp-...", st.cal_target_id, fn(s) => inp("cal-id", s)),
             ui_button_main([ui_click(act("cal-approve"))], "Aprovar"),
             ui_button_quiet([ui_click(act("cal-reject"))], "Rejeitar"),
-            ui_button([ui_click(act("fleet-check"))], "Manifest Frota")
+            ui_button([ui_click(act("fleet-check"))], "Verificar Manifesto Local (10 binários)"),
+            ui_button([ui_disabled(true)], "Rollout OTA / Blockmap (indisponível: sem servidor/assinatura prod)")
           ]),
           ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.cal_props_text),
           ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.fleet_status)
         ])
       ])
     else
-      lc_ui_section_card("Night Shift -- Varredura Real Multi-Workspace", "Escaneia arquivos, funções e linhas reais via repo_scanner_engine", [
+      lc_ui_section_card("Night Shift (4 Tarefas Reais)", "todo-scan, repo-audit (confiança + git status), worktree-drafts e memory-consolidate (digest em memory/night-shift-digest.md)", [
         ui_text(st.night_briefing),
-        ui_row([ui_gap(8)], [ui_button_main([ui_click(act("night-shift"))], "Executar Varredura Real")])
+        ui_row([ui_gap(8)], [ui_button_main([ui_click(act("night-shift"))], "Rodar Night Shift (4 Tarefas)")])
       ])
   ])
 
@@ -196,12 +204,13 @@ fn lc_view_browser_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Browser & MCP Apps", "Guarda SSRF + fetch sanitizado (zero JS) + projeção declarativa ui://", "search", "Sandboxed", []),
-    lc_ui_section_card("Guarda SSRF & Fetch Sanitizado", "Bloqueia file://, 169.254.169.254 e IPs privados", [
-      ui_row([ui_gap(8), ui_align("center")], [
+    lc_ui_page_header("Guarda SSRF & Extrator HTTP (Sem Viewport)", "Validação SSRF + GET sanitizado de até 400 chars + projeção declarativa ui://", "search", "Sem Chromium", []),
+    lc_ui_section_card("Guarda SSRF & GET HTTP Sanitizado", "Bloqueia file://, 169.254.169.254 e IPs privados (sem execução de JS)", [
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
         ui_input([ui_id("ssrf-in"), ui_grow(1), ui_submit(act("run-ssrf"))], "https://example.com", st.ssrf_probe, fn(s) => inp("ssrf-probe", s)),
         ui_button([ui_click(act("run-ssrf"))], "Validar URL"),
-        ui_button_main([ui_click(act("browser-fetch"))], "Fetch Seguro")
+        ui_button_main([ui_click(act("browser-fetch"))], "GET HTTP Sanitizado (400 chars)"),
+        ui_button([ui_disabled(true)], "Browser Visual / WebMCP DOM (indisponível: sem Chromium/WebView2)")
       ]),
       ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.ssrf_result),
       ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.browser_result)
@@ -222,10 +231,11 @@ fn lc_view_design_real(st, cb) =
   let css = lc_theme_css_vars() in
   let dtcg = lc_theme_dtcg_json() in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("LumeDesign Studio", "Tokens Canônicos + Design Lock + Auditoria WCAG + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
+    lc_ui_page_header("Tokens de Design & WCAG (Sem Open Design Studio)", "Tokens Canônicos + Design Lock + Auditoria WCAG + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
       ui_button([ui_click(act("design-wcag"))], "Auditar WCAG"),
       ui_button_main([ui_click(act("design-export"))], "Exportar CSS/DTCG"),
-      ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "DESBLOQUEAR DESIGN" else "TRAVAR DESIGN")
+      ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "DESBLOQUEAR DESIGN" else "TRAVAR DESIGN"),
+      ui_button([ui_disabled(true)], "Open Design Visual Canvas (indisponível: requer WebView/runner externo)")
     ]),
     lc_ui_section_card("Auditoria WCAG 2.1 AA (Cálculo Real sRGB)", "Contrastes calculados dos tokens canônicos (theme_tokens.src)", [
       ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.design_wcag_report)

@@ -69,6 +69,87 @@ fn lc_emb_similarity(text_a: str, text_b: str) -> int =
         else
             s
 
+priv fn lc_emb_parse_digits(s: str, i: int, n: int, acc: int, seen: int) =
+  if i >= n or seen >= 4 then acc
+  else
+    let c = ord_at(s, i) in
+    if c >= 48 and c <= 57 then lc_emb_parse_digits(s, i + 1, n, acc * 10 + (c - 48), seen + 1)
+    else acc
+
+priv fn lc_emb_pad10k(seen: int, val: int) -> int =
+  if seen >= 4 then val else lc_emb_pad10k(seen + 1, val * 10)
+
+priv fn lc_emb_count_digits(s: str, i: int, n: int, acc: int) -> int =
+  if i >= n or acc >= 4 then acc
+  else
+    let c = ord_at(s, i) in
+    if c >= 48 and c <= 57 then lc_emb_count_digits(s, i + 1, n, acc + 1) else acc
+
+## Parse decimal float text (e.g. "-0.0123") into integer scaled by 10,000.
+fn lc_emb_parse_float_str_x10k(raw: str) -> int =
+  let n = count(raw) in
+  if n == 0 then 0
+  else
+    let neg = if ord_at(raw, 0) == 45 then 1 else 0 in
+    let st = if neg == 1 or ord_at(raw, 0) == 43 then 1 else 0 in
+    let dot = str_find(raw, ".", st) in
+    let ip = if dot > st then toint(slice(raw, st, dot))
+      else if dot == st then 0
+      else
+        let ep = str_find(raw, "e", st) in
+        let e2 = if ep >= 0 then ep else str_find(raw, "E", st) in
+        toint(slice(raw, st, if e2 > st then e2 else n)) in
+    let fp = if dot >= 0 and dot + 1 < n then
+      let dn = lc_emb_count_digits(raw, dot + 1, n, 0) in
+      lc_emb_pad10k(dn, lc_emb_parse_digits(raw, dot + 1, n, 0, 0))
+    else 0 in
+    let mag = (if ip < 0 then 0 - ip else ip) * 10000 + fp in
+    let exp_idx = let e1 = str_find(raw, "e", st) in if e1 >= 0 then e1 else str_find(raw, "E", st) in
+    let exp_v = if exp_idx >= 0 and exp_idx + 1 < n then toint(slice(raw, exp_idx + 1, n)) else 0 in
+    let scaled = if exp_v <= -4 then 0
+      else if exp_v == -3 then mag / 1000
+      else if exp_v == -2 then mag / 100
+      else if exp_v == -1 then mag / 10
+      else mag in
+    if neg == 1 then 0 - scaled else scaled
+
+priv fn lc_emb_vec_dot_scaled(a, b, acc: int) -> int = match a
+  Nil => acc
+  Cons(ha, ta) => match b
+    Nil => acc
+    Cons(hb, tb) => lc_emb_vec_dot_scaled(ta, tb, acc + (ha * hb) / 100)
+
+fn lc_emb_vec_cosine(va, vb) -> int =
+  let dot = lc_emb_vec_dot_scaled(va, vb, 0) in
+  let na2 = lc_emb_vec_dot_scaled(va, va, 0) in
+  let nb2 = lc_emb_vec_dot_scaled(vb, vb, 0) in
+  if na2 <= 0 or nb2 <= 0 or dot <= 0 then 0
+  else
+    let na = lc_emb_isqrt(na2) in
+    let nb = lc_emb_isqrt(nb2) in
+    if na <= 0 or nb <= 0 then 0
+    else
+      let s = (dot * 1000 / na) / nb in
+      if s > 1000 then 1000 else s
+
+priv fn lc_emb_ser_go(xs, acc: str) -> str = match xs
+  Nil => acc
+  Cons(h, t) => lc_emb_ser_go(t, if count(acc) == 0 then str(h) else acc + "," + str(h))
+
+fn lc_emb_serialize_vec(xs) -> str = lc_emb_ser_go(xs, "")
+
+priv fn lc_emb_deser_go(parts, cap: int) =
+  if cap <= 0 then Nil
+  else match parts
+    Nil => Nil
+    Cons(h, t) =>
+      if count(h) == 0 then lc_emb_deser_go(t, cap)
+      else Cons(toint(h), lc_emb_deser_go(t, cap - 1))
+
+fn lc_emb_deserialize_vec(csv: str) =
+  if count(csv) == 0 then Nil
+  else lc_emb_deser_go(str_split(csv, ","), 128)
+
 ## --- Tests ---
 
 fn test_lc_emb_deterministic_and_similarity() =
@@ -76,4 +157,10 @@ fn test_lc_emb_deterministic_and_similarity() =
     let near = lc_emb_similarity("lume sovereign ai", "lume sovereign runtime") in
     let far = lc_emb_similarity("lume sovereign ai", "xyz qqq rrr") in
     let empty = lc_emb_similarity("", "lume") in
-    same == 1000 and near > far and empty == 0
+    let v1 = [lc_emb_parse_float_str_x10k("0.5"), lc_emb_parse_float_str_x10k("-0.5"), lc_emb_parse_float_str_x10k("0.25")] in
+    let v2 = lc_emb_deserialize_vec(lc_emb_serialize_vec(v1)) in
+    let cos_same = lc_emb_vec_cosine(v1, v2) in
+    let cos_orth = lc_emb_vec_cosine([10000, 0], [0, 10000]) in
+    same == 1000 and near > far and empty == 0 and
+    lc_emb_parse_float_str_x10k("-0.0123") == -123 and
+    cos_same >= 950 and cos_orth == 0

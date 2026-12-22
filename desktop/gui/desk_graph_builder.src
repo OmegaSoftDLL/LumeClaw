@@ -31,11 +31,12 @@ fn lc_dgb_base(p: str) -> str = let n = count(p) in if n == 0 then "root" else l
 ## Builds a real dynamic ArchMap canvas from the files array returned by
 ## lc_rscan_dir_json (NO static hardcoded 8-node diagram!).
 priv fn lc_dgb_arch_nodes_go(arr, i: int, n: int) =
-    if i >= n or i >= 12 then
+    if i >= n or i >= 16 then
         Nil
     else
         let item = json_at(arr, i) in
         let p = json_str(json_get(item, "path")) in
+        let lang = json_str(json_get(item, "lang")) in
         let lines = json_int(json_get(item, "lines")) in
         let fns = json_int(json_get(item, "fns")) in
         let col = i % 4 in
@@ -44,15 +45,31 @@ priv fn lc_dgb_arch_nodes_go(arr, i: int, n: int) =
         let y = 30 + row * 105 in
         let id = "f" + str(i) in
         let lbl = lc_dgb_short(lc_dgb_base(p), 18) in
-        let note = str(lines) + "L | " + str(fns) + "fn" in
+        let note = (if count(lang) > 0 then lang + " | " else "") + str(lines) + "L | " + str(fns) + "fn" in
         Cons(ui_cnode_color(ui_cnode_note(ui_cnode(id, x, y, 175, 66, lbl), note), lc_dgb_color_for(i)), lc_dgb_arch_nodes_go(arr, i + 1, n))
 
 priv fn lc_dgb_arch_edges_go(i: int, n: int) =
-    if i >= n or i >= 12 then
+    if i >= n or i >= 16 then
         Nil
     else
         let id = "f" + str(i) in
         Cons(ui_cedge("root", id, "scan"), lc_dgb_arch_edges_go(i + 1, n))
+
+priv fn lc_dgb_find_fidx(arr, i: int, n: int, path_q: str) -> int =
+  if i >= n or i >= 16 then 0 - 1
+  else if json_str(json_get(json_at(arr, i), "path")) == path_q then i
+  else lc_dgb_find_fidx(arr, i + 1, n, path_q)
+
+priv fn lc_dgb_parsed_edges_go(f_arr, f_n: int, e_arr, i: int, e_n: int) =
+  if i >= e_n or i >= 32 then Nil
+  else
+    let e = json_at(e_arr, i) in
+    let fi = lc_dgb_find_fidx(f_arr, 0, f_n, json_str(json_get(e, "from"))) in
+    let ti = lc_dgb_find_fidx(f_arr, 0, f_n, json_str(json_get(e, "to"))) in
+    if fi >= 0 and ti >= 0 and fi != ti then
+      Cons(ui_cedge("f" + str(fi), "f" + str(ti), "import"), lc_dgb_parsed_edges_go(f_arr, f_n, e_arr, i + 1, e_n))
+    else
+      lc_dgb_parsed_edges_go(f_arr, f_n, e_arr, i + 1, e_n)
 
 fn lc_dgb_build_arch(dir_path: str, scan_json: str) =
   let p = json_parse(scan_json) in
@@ -69,7 +86,10 @@ fn lc_dgb_build_arch(dir_path: str, scan_json: str) =
       let s1 = ui_cnode_color(ui_cnode_note(ui_cnode("info", 240, 130, 220, 68, "Escaneie o Repo"), "Clique Escanear & Gerar ArchMap"), 0xFF4F46E5) in
       {nodes: [root, s1], edges: [ui_cedge("root", "info", "live")]}
     else
-      {nodes: Cons(root, lc_dgb_arch_nodes_go(arr, 0, n)), edges: lc_dgb_arch_edges_go(0, n)}
+      let ea = json_get(p.value, "edges") in
+      let parsed_e = if json_kind(ea) == "arr" then lc_dgb_parsed_edges_go(arr, n, ea, 0, json_len(ea)) else Nil in
+      let eff_edges = if parsed_e != Nil then Cons(ui_cedge("root", "f0", "root"), parsed_e) else lc_dgb_arch_edges_go(0, n) in
+      {nodes: Cons(root, lc_dgb_arch_nodes_go(arr, 0, n)), edges: eff_edges}
 
 ## Builds a real Memory Graph canvas from semantic_memories SQLite rows + disk notes.
 priv fn lc_dgb_mem_nodes_go(rows, i: int) = if i >= 12 then Nil else match rows
@@ -271,24 +291,37 @@ priv fn lc_dgb_join_str(xs, sep: str, acc: str) -> str = match xs
     Nil        => acc
     Cons(h, t) => lc_dgb_join_str(t, sep, if count(acc) == 0 then h else acc + sep + h)
 
-priv fn lc_dgb_kahn_go(nodes, edges, done_ids, wave_num: int, log: str, total: int, max_steps: int) =
+priv fn lc_dgb_has_self_loop(edges) -> int = match edges
+  Nil => 0
+  Cons(e, rest) => if e.from == e.to then 1 else lc_dgb_has_self_loop(rest)
+
+fn lc_dgb_has_failed_upstream(edges, failed_ids, nid: str) -> int = match edges
+  Nil => 0
+  Cons(e, rest) =>
+    if e.to == nid and lc_dgb_in_list(failed_ids, e.from) == 1 then 1
+    else lc_dgb_has_failed_upstream(rest, failed_ids, nid)
+
+priv fn lc_dgb_kahn_go(nodes, edges, done_ids, waves_acc, wave_num: int, log: str, total: int, max_steps: int) =
     let done_cnt = lc_dgb_len(done_ids, 0) in
     if done_cnt >= total then
-        {ok: 1, waves: wave_num, order: done_ids, summary: log, err: ""}
+        {ok: 1, waves: wave_num, order: done_ids, waves_list: waves_acc, summary: log, err: ""}
     else if max_steps <= 0 then
-        {ok: 0, waves: wave_num, order: done_ids, summary: log, err: "Ciclo detectado ou limite atingido"}
+        {ok: 0, waves: wave_num, order: done_ids, waves_list: waves_acc, summary: log, err: "Ciclo detectado ou limite atingido"}
     else
         let wave = lc_dgb_ready_wave(nodes, edges, done_ids) in
         if wave == Nil then
-            {ok: 0, waves: wave_num, order: done_ids, summary: log, err: "Ciclo detectado no DAG (Kahn fail-closed)"}
+            {ok: 0, waves: wave_num, order: done_ids, waves_list: waves_acc, summary: log, err: "Ciclo detectado no DAG (Kahn fail-closed)"}
         else
             let wline = "W" + str(wave_num + 1) + ": [" + lc_dgb_join_str(wave, ", ", "") + "]" in
             let next_log = if count(log) == 0 then wline else log + " -> " + wline in
-            lc_dgb_kahn_go(nodes, edges, lc_dgb_append_ids(done_ids, wave), wave_num + 1, next_log, total, max_steps - 1)
+            lc_dgb_kahn_go(nodes, edges, lc_dgb_append_ids(done_ids, wave), lc_dgb_append_ids(waves_acc, [wave]), wave_num + 1, next_log, total, max_steps - 1)
 
 fn lc_dgb_kahn_order(nodes, edges) =
-    let total = lc_dgb_len(nodes, 0) in
-    lc_dgb_kahn_go(nodes, edges, Nil, 0, "", total, total + 2)
+    if lc_dgb_has_self_loop(edges) == 1 then
+      {ok: 0, waves: 0, order: Nil, waves_list: Nil, summary: "", err: "Auto-ciclo detectado no DAG (Kahn fail-closed)"}
+    else
+      let total = lc_dgb_len(nodes, 0) in
+      lc_dgb_kahn_go(nodes, edges, Nil, Nil, 0, "", total, total + 2)
 
 ## --- Test ---
 
@@ -306,4 +339,5 @@ fn test_lc_dgb_kahn_and_wr_roundtrip() =
   let es2 = lc_dgb_wr_load_especs(ej) in
   let ko = lc_dgb_kahn_order(ns2, es2) in
   let cyc = lc_dgb_kahn_order([{id: "a", kind: "prompt", label: "A", note: "", x: 0, y: 0}, {id: "b", kind: "agent", label: "B", note: "", x: 0, y: 0}], [{from: "a", to: "b", label: ""}, {from: "b", to: "a", label: ""}]) in
-  lc_dgb_len(ns2, 0) == 7 and lc_dgb_len(es2, 0) == 8 and ko.ok == 1 and ko.waves == 5 and cyc.ok == 0
+  let slf = lc_dgb_kahn_order([{id: "a", kind: "prompt", label: "A", note: "", x: 0, y: 0}], [{from: "a", to: "a", label: ""}]) in
+  lc_dgb_len(ns2, 0) == 7 and lc_dgb_len(es2, 0) == 8 and ko.ok == 1 and ko.waves == 5 and cyc.ok == 0 and slf.ok == 0

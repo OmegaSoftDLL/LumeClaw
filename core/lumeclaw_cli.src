@@ -35,12 +35,18 @@ use core/telemetry/observe_bridge
 use orchestration/agents_catalog
 use protocols/mcp/catalog
 use protocols/a2a/live_a2a_client
+use protocols/a2a/tailscale_mesh
 use protocols/sync/live_sync_engine
 use intelligence/code-intel/repo_scanner_engine
+use intelligence/code-intel/archmap_langs
+use orchestration/workflows/recipes
+use runtime/local-ai/embeddings
+use core/auth/secrets_vault
+use core/crypto/ct_primitives
 use desktop/gui/seed_agents_data
 use core/security/redactor
 
-fn lc_cli_command_count() -> int = 43
+fn lc_cli_command_count() -> int = 49
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -110,7 +116,13 @@ fn lc_cli_help_json() -> str =
       jv_str("--seed-agents <db_path>"),
       jv_str("--kb-ingest <db_path> <scope> <file_path>"),
       jv_str("--mem-graph-json <db_path>"),
-      jv_str("--discover-models [provider] [base_url]")
+      jv_str("--discover-models [provider] [base_url]"),
+      jv_str("--night-shift <db_path> <workspace_dir>"),
+      jv_str("--race-adopt <db_path> <race_id> [cand_tag]"),
+      jv_str("--race-discard <db_path> <race_id>"),
+      jv_str("--workflow-run <db_path> <run_id> <def_id>"),
+      jv_str("--kb-search <db_path> <scope> <query>"),
+      jv_str("--mesh-dispatch <peer_url> <model> <prompt_file>")
     ]))
   ]))
 
@@ -406,20 +418,21 @@ priv fn lc_cli_resolve_bin(name: str) -> str =
   let r = lc_ajob_win_path_cli(hio_resolve(name)) in
   if count(r) > 0 then r else name
 
-priv fn lc_cli_race_one(rd: str, tag: str, vcmd: str) =
+priv fn lc_cli_race_one(rd: str, race_id: str, tag: str, vcmd: str) =
   let safe_tag = if count(tag) > 0 then tag else "cand1" in
   let cmd_s = if count(vcmd) > 0 then vcmd else "lume --version" in
   if lc_pol_is_dangerous_cmd(cmd_s) == 1 or lc_cli_safe_cmd_go(cmd_s, 0, count(cmd_s)) != 1 then
-    {ok: 0, tag: safe_tag, exit_code: 0 - 1, dur_ms: 0, out: "", err: "policy blocked or unsafe shell metacharacter in verify command"}
+    {ok: 0, tag: safe_tag, branch: "", wt_dir: "", diff_stat: "", exit_code: 0 - 1, dur_ms: 0, out: "", err: "policy blocked or unsafe shell metacharacter in verify command"}
   else
     let git_bin = lc_cli_resolve_bin("git") in
     let sh_bin = if os_platform() == "windows" then lc_cli_resolve_bin("cmd") else lc_cli_resolve_bin("sh") in
     let tmp_root = let t = os_getenv("TEMP") in if count(t) > 0 then t else "." in
+    let branch = "lc-race-" + race_id + "-" + safe_tag in
     let wt_dir = lc_ajob_win_path_cli(tmp_root + "\\lc_race_" + safe_tag + "_" + str(os_getpid()) + "_" + str(os_monotonic_ns() % 100000)) in
     let t0 = os_monotonic_ns() / 1000000 in
-    let add = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "add", "--detach", wt_dir, "HEAD"], 8192, 15000) in
+    let add = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "add", "-b", branch, wt_dir, "HEAD"], 8192, 15000) in
     if add.exit_code != 0 then
-      {ok: 0, tag: safe_tag, exit_code: add.exit_code, dur_ms: (os_monotonic_ns() / 1000000) - t0, out: slice(add.out, 0, 200), err: if count(add.err) > 0 then slice(add.err, 0, 250) else "git worktree add failed (" + git_bin + ")"}
+      {ok: 0, tag: safe_tag, branch: "", wt_dir: "", diff_stat: "", exit_code: add.exit_code, dur_ms: (os_monotonic_ns() / 1000000) - t0, out: slice(add.out, 0, 200), err: if count(add.err) > 0 then slice(add.err, 0, 250) else "git worktree add failed (" + git_bin + ")"}
     else
       let vr = if os_platform() == "windows" then
         if str_find(wt_dir, " ", 0) >= 0 then
@@ -428,41 +441,476 @@ priv fn lc_cli_race_one(rd: str, tag: str, vcmd: str) =
           os_run_capture_limit(sh_bin, ["/c", "cd /d " + wt_dir + " && " + cmd_s], 16384, 30000)
       else
         os_run_capture_limit(sh_bin, ["-c", "cd \"" + wt_dir + "\" && " + cmd_s], 16384, 30000) in
-      let rm = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "remove", "--force", wt_dir], 8192, 10000) in
+      let st_r = os_run_capture_limit(git_bin, ["-C", wt_dir, "status", "--porcelain"], 4096, 5000) in
+      let ds_r = os_run_capture_limit(git_bin, ["-C", wt_dir, "diff", "--stat"], 4096, 5000) in
       let dur = (os_monotonic_ns() / 1000000) - t0 in
-      {ok: if vr.exit_code == 0 then 1 else 0, tag: safe_tag, exit_code: vr.exit_code, dur_ms: dur, out: slice(lc_redact_text(vr.out), 0, 400), err: slice(lc_redact_text(vr.err), 0, 250)}
+      {ok: if vr.exit_code == 0 then 1 else 0, tag: safe_tag, branch: branch, wt_dir: wt_dir, diff_stat: slice(if count(ds_r.out) > 0 then ds_r.out else st_r.out, 0, 240), exit_code: vr.exit_code, dur_ms: dur, out: slice(lc_redact_text(vr.out), 0, 400), err: slice(lc_redact_text(vr.err), 0, 250)}
+
+priv fn lc_cli_race_cleanup(rd: str, branch: str, wt_dir: str) -> int =
+  let git_bin = lc_cli_resolve_bin("git") in
+  let r1 = if count(wt_dir) > 0 then os_run_capture_limit(git_bin, ["-C", rd, "worktree", "remove", "--force", wt_dir], 8192, 10000) else {exit_code: 0, out: "", err: ""} in
+  let r2 = if count(branch) > 0 then os_run_capture_limit(git_bin, ["-C", rd, "branch", "-D", branch], 4096, 5000) else {exit_code: 0, out: "", err: ""} in
+  if r1.exit_code == 0 then 1 else 0
 
 priv fn lc_cli_race_jv(r) =
   jv_obj([
     jv_field("ok", jv_bool(r.ok == 1)),
     jv_field("tag", jv_str(r.tag)),
+    jv_field("branch", jv_str(r.branch)),
+    jv_field("diff_stat", jv_str(r.diff_stat)),
     jv_field("exit_code", jv_int(r.exit_code)),
     jv_field("dur_ms", jv_int(r.dur_ms)),
     jv_field("out", jv_str(r.out)),
     jv_field("err", jv_str(r.err))
   ])
 
-fn lc_cli_race_worktree_json(repo_dir: str, tag1: str, cmd1: str, tag2: str, cmd2: str) -> str =
-  let rd = lc_ajob_win_path_cli(repo_dir) in
-  let r1 = lc_cli_race_one(rd, tag1, cmd1) in
-  if count(cmd2) == 0 then
-    json_write(jv_obj([
-      jv_field("ok", jv_bool(r1.ok == 1)),
-      jv_field("winner", jv_str(if r1.ok == 1 then r1.tag else "none")),
-      jv_field("cand1", lc_cli_race_jv(r1))
-    ]))
+priv fn lc_cli_race_save_state(db_path: str, race_id: str, status_s: str, rd: str, w_tag: str, w_branch: str, w_wt: str) -> int =
+  if count(db_path) == 0 or db_path == "-" then 0
   else
-    let r2 = lc_cli_race_one(rd, if count(tag2) > 0 then tag2 else "cand2", cmd2) in
-    let win = if r1.ok == 1 and r2.ok != 1 then r1.tag
-      else if r2.ok == 1 and r1.ok != 1 then r2.tag
-      else if r1.ok == 1 and r2.ok == 1 then (if r1.dur_ms < r2.dur_ms then r1.tag else if r2.dur_ms < r1.dur_ms then r2.tag else "tie")
-      else "none" in
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then 0
+    else
+      let sch = lc_db_apply_schema(o.db) in
+      let j = json_write(jv_obj([
+        jv_field("race_id", jv_str(race_id)),
+        jv_field("status", jv_str(status_s)),
+        jv_field("repo_dir", jv_str(rd)),
+        jv_field("winner_tag", jv_str(w_tag)),
+        jv_field("winner_branch", jv_str(w_branch)),
+        jv_field("winner_wt", jv_str(w_wt))
+      ])) in
+      let s1 = sqlite_query(o.db, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'));", ["race_state:" + race_id, j]) in
+      let s2 = sqlite_query(o.db, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('race_last_id', ?1, datetime('now'));", [race_id]) in
+      let cl = sqlite_close(o.db) in
+      if s1.ok == 1 and s2.ok == 1 and cl == 1 then 1 else 0
+
+fn lc_cli_race_worktree_json(repo_dir: str, tag1: str, cmd1: str, tag2: str, cmd2: str, db_path: str) -> str =
+  let rd = lc_ajob_win_path_cli(repo_dir) in
+  let race_id = "r-" + str(os_unix_time()) + "-" + str(os_getpid()) in
+  let r1 = lc_cli_race_one(rd, race_id, tag1, cmd1) in
+  let r2 = if count(cmd2) > 0 then lc_cli_race_one(rd, race_id, if count(tag2) > 0 then tag2 else "cand2", cmd2) else {ok: 0, tag: "", branch: "", wt_dir: "", diff_stat: "", exit_code: 0 - 1, dur_ms: 0, out: "", err: ""} in
+  let has2 = count(cmd2) > 0 in
+  let win = if not has2 then (if r1.ok == 1 then r1.tag else "none")
+    else if r1.ok == 1 and r2.ok != 1 then r1.tag
+    else if r2.ok == 1 and r1.ok != 1 then r2.tag
+    else if r1.ok == 1 and r2.ok == 1 then (if r1.dur_ms <= r2.dur_ms then r1.tag else r2.tag)
+    else "none" in
+  let w_br = if win == r1.tag then r1.branch else if win == r2.tag then r2.branch else "" in
+  let w_wt = if win == r1.tag then r1.wt_dir else if win == r2.tag then r2.wt_dir else "" in
+  let keep_w = count(db_path) > 0 and db_path != "-" and win != "none" and count(w_br) > 0 in
+  let c_l1 = if (not keep_w or win != r1.tag) and count(r1.wt_dir) > 0 then lc_cli_race_cleanup(rd, r1.branch, r1.wt_dir) else 0 in
+  let c_l2 = if has2 and (not keep_w or win != r2.tag) and count(r2.wt_dir) > 0 then lc_cli_race_cleanup(rd, r2.branch, r2.wt_dir) else 0 in
+  let git_bin = lc_cli_resolve_bin("git") in
+  let cmt = if keep_w then
+    let st_w = os_run_capture_limit(git_bin, ["-C", w_wt, "status", "--porcelain"], 4096, 5000) in
+    if count(st_w.out) > 0 then
+      let ga = os_run_capture_limit(git_bin, ["-C", w_wt, "add", "-A"], 4096, 5000) in
+      let gc = os_run_capture_limit(git_bin, ["-C", w_wt, "commit", "-m", "feat(race): winner " + win + " (" + race_id + ")"], 4096, 5000) in
+      gc.exit_code
+    else 0
+  else 0 in
+  let st_lbl = if keep_w then "ready" else if win != "none" then "completed" else "failed" in
+  let sv = if keep_w then lc_cli_race_save_state(db_path, race_id, "ready", rd, win, w_br, w_wt) else 0 in
+  let base_f = [
+    jv_field("ok", jv_bool(win != "none")),
+    jv_field("race_id", jv_str(race_id)),
+    jv_field("status", jv_str(st_lbl)),
+    jv_field("winner", jv_str(win)),
+    jv_field("winner_branch", jv_str(if keep_w then w_br else "")),
+    jv_field("cand1", lc_cli_race_jv(r1))
+  ] in
+  json_write(jv_obj(if has2 then Cons(jv_field("cand2", lc_cli_race_jv(r2)), base_f) else base_f))
+
+fn lc_cli_race_adopt_json(db_path: str, race_id: str, cand_tag: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let q = sqlite_query(o.db, "SELECT value FROM settings WHERE key = ?1 LIMIT 1;", ["race_state:" + race_id]) in
+    let raw = if q.ok == 1 then match q.rows
+      Cons(Cons(v, _), _) => v
+      _ => ""
+    else "" in
+    let cl0 = sqlite_close(o.db) in
+    let p = json_parse(raw) in
+    if not p.ok then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Corrida não encontrada: " + race_id))]))
+    else
+      let st_s = json_str(json_get(p.value, "status")) in
+      if st_s == "adopted" then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Esta corrida já teve um vencedor adotado."))]))
+      else if st_s == "discarded" then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Esta corrida já foi descartada."))]))
+      else
+        let rd = json_str(json_get(p.value, "repo_dir")) in
+        let wt = json_str(json_get(p.value, "winner_wt")) in
+        let br = json_str(json_get(p.value, "winner_branch")) in
+        let tag = if count(cand_tag) > 0 then cand_tag else json_str(json_get(p.value, "winner_tag")) in
+        let git_bin = lc_cli_resolve_bin("git") in
+        let dirty = os_run_capture_limit(git_bin, ["-C", rd, "status", "--porcelain"], 4096, 5000) in
+        if count(dirty.out) > 0 then
+          json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Working tree suja no repositório; faça commit/stash antes de adotar o vencedor."))]))
+        else
+          let mg = os_run_capture_limit(git_bin, ["-C", rd, "merge", "--no-ff", br, "-m", "feat(race): adopt winner " + tag + " (" + race_id + ")"], 8192, 15000) in
+          if mg.exit_code != 0 then
+            let ab = os_run_capture_limit(git_bin, ["-C", rd, "merge", "--abort"], 4096, 5000) in
+            json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Conflito ao mesclar vencedor: " + slice(mg.err, 0, 200)))]))
+          else
+            let cc = lc_cli_race_cleanup(rd, br, wt) in
+            let sv = lc_cli_race_save_state(db_path, race_id, "adopted", rd, tag, br, "") in
+            json_write(jv_obj([jv_field("ok", jv_bool(true)), jv_field("race_id", jv_str(race_id)), jv_field("status", jv_str("adopted")), jv_field("winner", jv_str(tag)), jv_field("branch", jv_str(br))]))
+
+fn lc_cli_race_discard_json(db_path: str, race_id: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let q = sqlite_query(o.db, "SELECT value FROM settings WHERE key = ?1 LIMIT 1;", ["race_state:" + race_id]) in
+    let raw = if q.ok == 1 then match q.rows
+      Cons(Cons(v, _), _) => v
+      _ => ""
+    else "" in
+    let cl0 = sqlite_close(o.db) in
+    let p = json_parse(raw) in
+    if not p.ok then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Corrida não encontrada: " + race_id))]))
+    else if json_str(json_get(p.value, "status")) == "adopted" then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Não é possível descartar uma corrida já adotada."))]))
+    else
+      let rd = json_str(json_get(p.value, "repo_dir")) in
+      let wt = json_str(json_get(p.value, "winner_wt")) in
+      let br = json_str(json_get(p.value, "winner_branch")) in
+      let cc = lc_cli_race_cleanup(rd, br, wt) in
+      let sv = lc_cli_race_save_state(db_path, race_id, "discarded", rd, "", br, "") in
+      json_write(jv_obj([jv_field("ok", jv_bool(true)), jv_field("race_id", jv_str(race_id)), jv_field("status", jv_str("discarded"))]))
+
+## --- Real Night Shift (4 tasks matching OmegaClaw v7/night-shift-engine.ts) ---
+
+priv fn lc_cli_ns_has_todo(line: str) -> int =
+  if str_find(line, "TODO", 0) >= 0 or str_find(line, "FIXME", 0) >= 0 or str_find(line, "HACK", 0) >= 0 or str_find(line, "XXX", 0) >= 0 then 1 else 0
+
+priv fn lc_cli_ns_scan_lines(rel_p: str, lines, ln_no: int, acc, cnt: int) =
+  if cnt >= 20 then {acc: acc, cnt: cnt}
+  else match lines
+    Nil => {acc: acc, cnt: cnt}
+    Cons(ln, rest) =>
+      if lc_cli_ns_has_todo(ln) == 1 then
+        let it = jv_obj([jv_field("file", jv_str(rel_p)), jv_field("line", jv_int(ln_no)), jv_field("text", jv_str(slice(lc_redact_text(ln), 0, 120)))]) in
+        lc_cli_ns_scan_lines(rel_p, rest, ln_no + 1, Cons(it, acc), cnt + 1)
+      else
+        lc_cli_ns_scan_lines(rel_p, rest, ln_no + 1, acc, cnt)
+
+priv fn lc_cli_ns_todo_walk(dir_p: str, entries, depth: int, f_acc: int, t_acc, t_cnt: int) =
+  if f_acc >= 60 or t_cnt >= 20 then {files: f_acc, todos: t_acc, t_cnt: t_cnt}
+  else match entries
+    Nil => {files: f_acc, todos: t_acc, t_cnt: t_cnt}
+    Cons(name, rest) =>
+      if count(name) == 0 or name == "." or name == ".." or name == ".git" or name == "build" or name == "node_modules" or name == "release" then
+        lc_cli_ns_todo_walk(dir_p, rest, depth, f_acc, t_acc, t_cnt)
+      else
+        let full = dir_p + "/" + name in
+        let is_src = lc_am_detect_lang(name) != "unknown" or (count(name) >= 3 and slice(name, count(name) - 3, count(name)) == ".md") in
+        if is_src then
+          let body = fs_read_file(full) in
+          let r = lc_cli_ns_scan_lines(full, str_split(body, "\n"), 1, t_acc, t_cnt) in
+          lc_cli_ns_todo_walk(dir_p, rest, depth, f_acc + 1, r.acc, r.cnt)
+        else if depth > 1 then
+          let sub = fs_read_dir(full) in
+          if count(sub) > 0 then
+            let sr = lc_cli_ns_todo_walk(full, str_split(sub, "\n"), depth - 1, f_acc, t_acc, t_cnt) in
+            lc_cli_ns_todo_walk(dir_p, rest, depth, sr.files, sr.todos, sr.t_cnt)
+          else lc_cli_ns_todo_walk(dir_p, rest, depth, f_acc, t_acc, t_cnt)
+        else lc_cli_ns_todo_walk(dir_p, rest, depth, f_acc, t_acc, t_cnt)
+
+priv fn lc_cli_ns_count_wt(out: str) -> int =
+  let lines = str_split(out, "\n") in
+  lc_cli_ns_wt_go(lines, 0)
+
+priv fn lc_cli_ns_wt_go(xs, acc: int) -> int = match xs
+  Nil => if acc > 0 then acc - 1 else 0
+  Cons(h, t) => lc_cli_ns_wt_go(t, acc + (if count(h) >= 9 and slice(h, 0, 9) == "worktree " then 1 else 0))
+
+priv fn lc_cli_ns_count_nonempty(xs, acc: int) -> int = match xs
+  Nil => acc
+  Cons(h, t) => lc_cli_ns_count_nonempty(t, acc + (if count(h) > 1 then 1 else 0))
+
+fn lc_cli_night_shift_json(db_path: str, ws_dir: str) -> str =
+  let ws = lc_ajob_win_path_cli(ws_dir) in
+  let git_bin = lc_cli_resolve_bin("git") in
+  ## 1. todo-scan
+  let raw_d = fs_read_dir(ws) in
+  let ts = lc_cli_ns_todo_walk(ws, str_split(raw_d, "\n"), 3, 0, Nil, 0) in
+  ## 2. repo-audit (trust markers + git status --porcelain)
+  let has_env = fs_path_exists(ws + "\\.env") in
+  let has_hooks = fs_path_exists(ws + "\\.git\\hooks\\pre-commit") in
+  let trust_st = if has_env == 1 or has_hooks == 1 then "review-markers" else "trusted" in
+  let gs = os_run_capture_limit(git_bin, ["-C", ws, "status", "--porcelain"], 8192, 6000) in
+  let dirty_n = if gs.exit_code == 0 then lc_cli_ns_count_nonempty(str_split(gs.out, "\n"), 0) else 0 in
+  ## 3. worktree-drafts
+  let wt = os_run_capture_limit(git_bin, ["-C", ws, "worktree", "list", "--porcelain"], 8192, 6000) in
+  let pending_wt = if wt.exit_code == 0 then lc_cli_ns_count_wt(wt.out) else 0 in
+  ## 4. memory-consolidate (flight_runs + ai_spend_ledger -> digest markdown)
+  let o = lc_db_open(db_path) in
+  let fl_tot = if o.ok == 1 then
+    let s = lc_db_apply_schema(o.db) in
+    let q = sqlite_query(o.db, "SELECT COUNT(*) FROM flight_runs;", Nil) in
+    if q.ok == 1 then match q.rows
+      Cons(Cons(c, _), _) => toint(c)
+      _ => 0
+    else 0
+  else 0 in
+  let fl_fail = if o.ok == 1 then
+    let q = sqlite_query(o.db, "SELECT COUNT(*) FROM flight_runs WHERE status = 'failed' OR status = 'err';", Nil) in
+    if q.ok == 1 then match q.rows
+      Cons(Cons(c, _), _) => toint(c)
+      _ => 0
+    else 0
+  else 0 in
+  let sp_micro = if o.ok == 1 then
+    let q = sqlite_query(o.db, "SELECT COALESCE(SUM(cost_micro_usd), 0) FROM ai_spend_ledger;", Nil) in
+    if q.ok == 1 then match q.rows
+      Cons(Cons(c, _), _) => toint(c)
+      _ => 0
+    else 0
+  else 0 in
+  let cl = if o.ok == 1 then sqlite_close(o.db) else 1 in
+  let mdir = ws + "\\memory" in
+  let mk = if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir) in
+  let dig_p = mdir + "\\night-shift-digest.md" in
+  let prev = if fs_path_exists(dig_p) == 1 then slice(fs_read_file(dig_p), 0, 2000) else "" in
+  let entry = "## Night Shift " + str(os_unix_time()) + "\n- todo-scan: " + str(ts.t_cnt) + " marcador(es) em " + str(ts.files) + " arquivo(s)\n- repo-audit: trust=" + trust_st + " | dirty=" + str(dirty_n) + "\n- worktree-drafts: " + str(pending_wt) + " worktree(s) pendente(s)\n- memory-consolidate: flight_runs=" + str(fl_tot) + " (falhas=" + str(fl_fail) + ") | spend_micro=" + str(sp_micro) + "\n" in
+  let wr = if mk == 1 then fs_write_sync(dig_p, entry + (if count(prev) > 0 then "\n" + prev else "")) else 0 in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(true)),
+    jv_field("workspace", jv_str(ws)),
+    jv_field("todo_files_scanned", jv_int(ts.files)),
+    jv_field("todo_findings", jv_int(ts.t_cnt)),
+    jv_field("todos", jv_arr(ts.todos)),
+    jv_field("trust_status", jv_str(trust_st)),
+    jv_field("dirty_files", jv_int(dirty_n)),
+    jv_field("pending_worktrees", jv_int(pending_wt)),
+    jv_field("flight_runs", jv_int(fl_tot)),
+    jv_field("flight_failures", jv_int(fl_fail)),
+    jv_field("spend_micro", jv_int(sp_micro)),
+    jv_field("digest_path", jv_str(if wr == 1 then dig_p else "")),
+    jv_field("digest_written", jv_bool(wr == 1))
+  ]))
+
+## --- Step-by-step Workflow Runner (--workflow-run) ---
+
+priv fn lc_cli_wf_exec_go(db, rid: str, steps, idx: int, prev_out: str, log_acc: str) = match steps
+  Nil => {ok: 1, steps_ran: idx - 1, log: log_acc}
+  Cons(st, rest) =>
+    let r = if st.kind == "cmd" then
+      if lc_pol_is_dangerous_cmd(st.body) == 1 or lc_cli_safe_cmd_go(st.body, 0, count(st.body)) != 1 then
+        {ok: 0, out: "policy blocked cmd: " + st.body}
+      else
+        let sh_bin = if os_platform() == "windows" then lc_cli_resolve_bin("cmd") else lc_cli_resolve_bin("sh") in
+        let flag = if os_platform() == "windows" then "/c" else "-c" in
+        let sr = os_run_capture_limit(sh_bin, [flag, st.body], 8192, 20000) in
+        {ok: if sr.exit_code == 0 then 1 else 0, out: slice(lc_redact_text(if count(sr.out) > 0 then sr.out else sr.err), 0, 300)}
+    else
+      let prov = let q = sqlite_query(db, "SELECT value FROM settings WHERE key = 'chat_provider' LIMIT 1;", Nil) in
+        if q.ok == 1 then match q.rows
+          Cons(Cons(v, _), _) => if count(v) > 0 then v else "agy"
+          _ => "agy"
+        else "agy" in
+      let mdl = let q = sqlite_query(db, "SELECT value FROM settings WHERE key = 'ollama_model' LIMIT 1;", Nil) in
+        if q.ok == 1 then match q.rows
+          Cons(Cons(v, _), _) => if count(v) > 0 then v else "default"
+          _ => "default"
+        else "default" in
+      let pr = if count(prev_out) > 0 then st.body + "\nPrior step:\n" + slice(prev_out, 0, 400) else st.body in
+      let tmp = (let t = os_getenv("TEMP") in if count(t) > 0 then t else ".") + "\\lc_wf_" + rid + "_" + str(idx) + ".tmp" in
+      let wr = fs_write_private(tmp, pr) in
+      let rj = if wr == 1 then lc_aie_chat_exec(prov, mdl, "", "", tmp) else "{\"ok\":false,\"err\":\"tmp prompt failed\"}" in
+      let rm = lc_aie_shred_remove(tmp) in
+      let p = json_parse(rj) in
+      if p.ok and json_bool(json_get(p.value, "ok")) then
+        {ok: 1, out: slice(lc_redact_text(json_str(json_get(p.value, "text"))), 0, 300)}
+      else
+        {ok: 0, out: slice(lc_redact_text(if p.ok then json_str(json_get(p.value, "err")) else rj), 0, 200)} in
+    let line = "[step " + str(idx) + " " + st.id + ":" + (if r.ok == 1 then "ok" else "failed") + "] " + slice(r.out, 0, 120) in
+    let lg = sqlite_query(db, "INSERT INTO activity_log (kind, summary, created_at) VALUES ('workflow-step', ?1, datetime('now'));", [rid + " " + line]) in
+    let nlog = if count(log_acc) == 0 then line else log_acc + "\n" + line in
+    if r.ok != 1 then {ok: 0, steps_ran: idx, log: nlog}
+    else lc_cli_wf_exec_go(db, rid, rest, idx + 1, r.out, nlog)
+
+fn lc_cli_workflow_run_json(db_path: str, run_id: str, def_id: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let rq = sqlite_query(o.db, "SELECT raw_source FROM workflow_recipes WHERE id = ?1 OR name = ?1 LIMIT 1;", [def_id]) in
+    let src = if rq.ok == 1 then match rq.rows
+      Cons(Cons(s, _), _) => s
+      _ => ""
+    else "" in
+    let eff_src = if count(src) > 0 then src else "{\"steps\":[{\"id\":\"status\",\"cmd\":\"git status --short\"}]}" in
+    let steps = lc_rec_parse_steps(eff_src) in
+    let res = if steps == Nil then {ok: 0, steps_ran: 0, log: "no executable steps"} else lc_cli_wf_exec_go(o.db, run_id, steps, 1, "", "") in
+    let st_s = if res.ok == 1 then "completed" else "failed" in
+    let u = sqlite_query(o.db, "UPDATE dynamic_workflow_runs SET state = ?2, finished_at = datetime('now') WHERE id = ?1;", [run_id, st_s]) in
+    let cl = sqlite_close(o.db) in
     json_write(jv_obj([
-      jv_field("ok", jv_bool(r1.ok == 1 or r2.ok == 1)),
-      jv_field("winner", jv_str(win)),
-      jv_field("cand1", lc_cli_race_jv(r1)),
-      jv_field("cand2", lc_cli_race_jv(r2))
+      jv_field("ok", jv_bool(res.ok == 1)),
+      jv_field("run_id", jv_str(run_id)),
+      jv_field("state", jv_str(st_s)),
+      jv_field("steps_ran", jv_int(res.steps_ran)),
+      jv_field("log", jv_str(res.log))
     ]))
+
+## --- Provider-Embedding Knowledge Search (--kb-search, with offline hash fallback) ---
+
+priv fn lc_cli_emb_jarr_to_vec(arr, i: int, n: int, acc) =
+  if i >= n or i >= 128 then acc
+  else
+    let raw = json_write(json_at(arr, i)) in
+    Cons(lc_emb_parse_float_str_x10k(raw), lc_cli_emb_jarr_to_vec(arr, i + 1, n, acc))
+
+priv fn lc_cli_emb_fetch_vec(provider: str, text: str) =
+  let clip = slice(text, 0, 1500) in
+  if provider == "openai" then
+    let g = lc_vault_get("OPENAI_API_KEY") in
+    if g.ok != 1 or count(g.value) == 0 then {ok: 0, vec: Nil}
+    else
+      let body = json_write(jv_obj([jv_field("model", jv_str("text-embedding-3-small")), jv_field("input", jv_str(clip))])) in
+      let hdrs = [{k: "Authorization", v: "Bearer " + g.value}, {k: "Content-Type", v: "application/json"}] in
+      let r = http_request_policy("POST", "https://api.openai.com/v1/embeddings", hdrs, body, http_policy(6000, 1048576, "https")) in
+      let p = if r.ok == 1 and r.status == 200 then json_parse(r.body) else {ok: false, value: jv_obj(Nil)} in
+      let emb = if p.ok then json_get(json_at(json_get(p.value, "data"), 0), "embedding") else jv_obj(Nil) in
+      if json_kind(emb) == "arr" and json_len(emb) > 0 then {ok: 1, vec: lc_cli_emb_jarr_to_vec(emb, 0, json_len(emb), Nil)}
+      else {ok: 0, vec: Nil}
+  else if provider == "gemini" then
+    let g = lc_vault_get("GEMINI_API_KEY") in
+    if g.ok != 1 or count(g.value) == 0 then {ok: 0, vec: Nil}
+    else
+      let body = json_write(jv_obj([jv_field("content", jv_obj([jv_field("parts", jv_arr([jv_obj([jv_field("text", jv_str(clip))])]))]))])) in
+      let hdrs = [{k: "x-goog-api-key", v: g.value}, {k: "Content-Type", v: "application/json"}] in
+      let r = http_request_policy("POST", "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent", hdrs, body, http_policy(6000, 1048576, "https")) in
+      let p = if r.ok == 1 and r.status == 200 then json_parse(r.body) else {ok: false, value: jv_obj(Nil)} in
+      let emb = if p.ok then json_get(json_get(p.value, "embedding"), "values") else jv_obj(Nil) in
+      if json_kind(emb) == "arr" and json_len(emb) > 0 then {ok: 1, vec: lc_cli_emb_jarr_to_vec(emb, 0, json_len(emb), Nil)}
+      else {ok: 0, vec: Nil}
+  else
+    let body = json_write(jv_obj([jv_field("model", jv_str("nomic-embed-text")), jv_field("prompt", jv_str(clip))])) in
+    let hdrs = [{k: "Content-Type", v: "application/json"}] in
+    let r = http_request_policy("POST", "http://127.0.0.1:11434/api/embeddings", hdrs, body, http_policy(2000, 1048576, "https+loopback")) in
+    let p = if r.ok == 1 and r.status == 200 then json_parse(r.body) else {ok: false, value: jv_obj(Nil)} in
+    let emb = if p.ok then json_get(p.value, "embedding") else jv_obj(Nil) in
+    if json_kind(emb) == "arr" and json_len(emb) > 0 then {ok: 1, vec: lc_cli_emb_jarr_to_vec(emb, 0, json_len(emb), Nil)}
+    else {ok: 0, vec: Nil}
+
+priv fn lc_cli_kb_pick_provider(query: str) =
+  let o = lc_cli_emb_fetch_vec("openai", query) in
+  if o.ok == 1 then {prov: "openai", vec: o.vec}
+  else
+    let gm = lc_cli_emb_fetch_vec("gemini", query) in
+    if gm.ok == 1 then {prov: "gemini", vec: gm.vec}
+    else
+      let ol = lc_cli_emb_fetch_vec("ollama", query) in
+      if ol.ok == 1 then {prov: "ollama", vec: ol.vec}
+      else {prov: "offline-hash-fallback", vec: Nil}
+
+priv fn lc_cli_kb_score_go(db, rows, prov: str, qvec, query: str, acc) = match rows
+  Nil => acc
+  Cons(r, rest) => match r
+    Cons(cid, Cons(src_id, Cons(txt, m))) =>
+      let score = if prov != "offline-hash-fallback" then
+        let cq = sqlite_query(db, "SELECT vec_csv FROM knowledge_chunk_embeddings WHERE chunk_id = ?1 AND provider = ?2 LIMIT 1;", [cid, prov]) in
+        let cached = if cq.ok == 1 then match cq.rows
+          Cons(Cons(v, _), _) => v
+          _ => ""
+        else "" in
+        let cvec = if count(cached) > 0 then lc_emb_deserialize_vec(cached)
+          else
+            let fv = lc_cli_emb_fetch_vec(prov, txt) in
+            let sv = if fv.ok == 1 then (sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunk_embeddings (chunk_id, provider, vec_csv, updated_at) VALUES (?1, ?2, ?3, datetime('now'));", [cid, prov, lc_emb_serialize_vec(fv.vec)])).ok else 0 in
+            fv.vec in
+        if cvec != Nil then lc_emb_vec_cosine(qvec, cvec) else lc_emb_similarity(query, txt)
+      else
+        let h_sc = lc_emb_similarity(query, txt) in
+        let lex = if count(query) > 0 and str_find(txt, query, 0) >= 0 then 250 else 0 in
+        let tot = h_sc + lex in
+        if tot > 1000 then 1000 else tot in
+      let hit = {id: cid, source: src_id, text: slice(txt, 0, 220), score: score} in
+      lc_cli_kb_score_go(db, rest, prov, qvec, query, Cons(hit, acc))
+    _ => lc_cli_kb_score_go(db, rest, prov, qvec, query, acc)
+
+priv fn lc_cli_kb_insert_sorted(item, sorted) = match sorted
+  Nil => [item]
+  Cons(h, t) => if item.score >= h.score then Cons(item, sorted) else Cons(h, lc_cli_kb_insert_sorted(item, t))
+
+priv fn lc_cli_kb_sort(xs, acc) = match xs
+  Nil => acc
+  Cons(h, t) => lc_cli_kb_sort(t, lc_cli_kb_insert_sorted(h, acc))
+
+priv fn lc_cli_kb_hits_jv(xs, cap: int) =
+  if cap <= 0 then Nil
+  else match xs
+    Nil => Nil
+    Cons(h, t) => Cons(jv_obj([jv_field("id", jv_str(h.id)), jv_field("source", jv_str(h.source)), jv_field("score", jv_int(h.score)), jv_field("text", jv_str(h.text))]), lc_cli_kb_hits_jv(t, cap - 1))
+
+fn lc_cli_kb_search_json(db_path: str, scope_v: str, query: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let tbl = sqlite_exec(o.db, "CREATE TABLE IF NOT EXISTS knowledge_chunk_embeddings (chunk_id TEXT PRIMARY KEY, provider TEXT NOT NULL, vec_csv TEXT NOT NULL, updated_at TEXT NOT NULL);") in
+    let q = sqlite_query(o.db, "SELECT id, source_id, text FROM knowledge_chunks WHERE scope = ?1 ORDER BY rowid DESC LIMIT 40;", [scope_v]) in
+    let pick = if count(query) > 0 then lc_cli_kb_pick_provider(query) else {prov: "offline-hash-fallback", vec: Nil} in
+    let scored = if q.ok == 1 then lc_cli_kb_sort(lc_cli_kb_score_go(o.db, q.rows, pick.prov, pick.vec, query, Nil), Nil) else Nil in
+    let cl = sqlite_close(o.db) in
+    let eng_lbl = if pick.prov == "offline-hash-fallback" then "offline-hash-fallback" else "provider-embedding:" + pick.prov in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(true)),
+      jv_field("engine", jv_str(eng_lbl)),
+      jv_field("scope", jv_str(scope_v)),
+      jv_field("query", jv_str(query)),
+      jv_field("hits", jv_arr(lc_cli_kb_hits_jv(scored, 10)))
+    ]))
+
+## --- Real Tailscale Mesh Inference Dispatch (--mesh-dispatch) ---
+
+fn lc_cli_mesh_dispatch_json(peer_url: str, model: str, prompt_file: str) -> str =
+  let vr = lc_mesh_validate_peer_url(peer_url) in
+  if vr.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("SSRF/Mesh blocked: " + vr.reason))]))
+  else if fs_path_exists(prompt_file) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("prompt file not found"))]))
+  else
+    let prompt = fs_read_file(prompt_file) in
+    let mdl = if count(model) > 0 and model != "default" then model else "qwen2.5:7b" in
+    let is_oai = str_find(peer_url, "/v1/", 0) >= 0 in
+    let url = if is_oai then peer_url else
+      (if count(peer_url) > 0 and ord_at(peer_url, count(peer_url) - 1) == 47 then slice(peer_url, 0, count(peer_url) - 1) else peer_url) + "/api/generate" in
+    let body = if is_oai then
+      json_write(jv_obj([jv_field("model", jv_str(mdl)), jv_field("messages", jv_arr([jv_obj([jv_field("role", jv_str("user")), jv_field("content", jv_str(prompt))])]))]))
+    else
+      json_write(jv_obj([jv_field("model", jv_str(mdl)), jv_field("prompt", jv_str(prompt)), jv_field("stream", jv_bool(false))])) in
+    let hdrs = [{k: "Content-Type", v: "application/json"}] in
+    let r = http_request_policy("POST", url, hdrs, body, http_policy(20000, 1048576, "https+loopback")) in
+    if r.ok != 1 or r.status < 200 or r.status >= 300 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("peer", jv_str(url)), jv_field("status", jv_int(r.status)), jv_field("err", jv_str(lc_redact_text(if count(r.err) > 0 then r.err else slice(r.body, 0, 200))))]))
+    else
+      let p = json_parse(r.body) in
+      let resp_txt = if p.ok then
+        let g1 = json_str(json_get(p.value, "response")) in
+        if count(g1) > 0 then g1 else json_str(json_get(json_get(json_at(json_get(p.value, "choices"), 0), "message"), "content"))
+      else r.body in
+      let seed = lc_crypto_sha256_raw("lumeclaw-mesh-dispatch-receipt") in
+      let rcpt = lc_mesh_seal_receipt(seed, "genesis", "mesh-dispatch", resp_txt) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(true)),
+        jv_field("peer", jv_str(url)),
+        jv_field("model", jv_str(mdl)),
+        jv_field("response", jv_str(slice(lc_redact_text(resp_txt), 0, 1200))),
+        jv_field("receipt_sig", jv_str(rcpt.sig_b64url))
+      ]))
 
 priv fn lc_cli_kb_chunk_go(db, scope_v: str, fpath: str, txt: str, pos: int, n: int, sz: int, seq: int, done_n: int) -> int =
   if pos >= n or done_n >= 40 then done_n
@@ -628,7 +1076,20 @@ fn lc_cli_dispatch() -> str =
       let c1 = if argc >= 5 then os_arg_at(4) else "lume --version" in
       let t2 = if argc >= 6 then os_arg_at(5) else "" in
       let c2 = if argc >= 7 then os_arg_at(6) else "" in
-      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), c1, t2, c2)
+      let dbp = if argc >= 8 then os_arg_at(7) else "" in
+      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), c1, t2, c2, dbp)
+    else if cmd == "--race-adopt" and argc >= 4 then
+      lc_cli_race_adopt_json(os_arg_at(2), os_arg_at(3), if argc >= 5 then os_arg_at(4) else "")
+    else if cmd == "--race-discard" and argc >= 4 then
+      lc_cli_race_discard_json(os_arg_at(2), os_arg_at(3))
+    else if cmd == "--night-shift" and argc >= 4 then
+      lc_cli_night_shift_json(os_arg_at(2), os_arg_at(3))
+    else if cmd == "--workflow-run" and argc >= 5 then
+      lc_cli_workflow_run_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
+    else if cmd == "--kb-search" and argc >= 5 then
+      lc_cli_kb_search_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
+    else if cmd == "--mesh-dispatch" and argc >= 5 then
+      lc_cli_mesh_dispatch_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
     else if cmd == "--kb-ingest" and argc >= 5 then
       lc_cli_kb_ingest_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
     else if cmd == "--mem-graph-json" and argc >= 3 then
@@ -683,7 +1144,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 43 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 49 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

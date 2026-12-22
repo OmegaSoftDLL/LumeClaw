@@ -227,17 +227,60 @@ priv fn lc_dth_fmt_race_cand(lbl: str, c) -> str =
     (if count(out) > 0 then "\n  Saída: " + slice(out, 0, 180) else "") +
     (if count(err) > 0 then "\n  Erro: " + slice(err, 0, 180) else "")
 
+priv fn lc_dth_fmt_kb_hits_go(arr, i: int, n: int, acc: str) -> str =
+  if i >= n then acc
+  else
+    let it = json_at(arr, i) in
+    let sc = json_int(json_get(it, "score")) in
+    let src = json_str(json_get(it, "source")) in
+    let txt = json_str(json_get(it, "text")) in
+    let line = "[" + str(sc) + "] " + src + ": " + txt in
+    lc_dth_fmt_kb_hits_go(arr, i + 1, n, if count(acc) == 0 then line else acc + "\n\n" + line)
+
+fn lc_dth_fmt_kb_search(j: str) -> str =
+  let p = json_parse(j) in
+  if not p.ok then if count(j) > 0 then j else "Sem resultados."
+  else
+    let eng = json_str(json_get(p.value, "engine")) in
+    let hits = json_get(p.value, "hits") in
+    let n = if json_kind(hits) == "arr" then json_len(hits) else 0 in
+    "Motor: " + eng + " (" + str(n) + " resultado(s))\n" +
+    (if n > 0 then lc_dth_fmt_kb_hits_go(hits, 0, n, "") else "Nenhum trecho encontrado.")
+
+fn lc_dth_fmt_night_shift(j: str) -> str =
+  let p = json_parse(j) in
+  if not p.ok or not json_bool(json_get(p.value, "ok")) then
+    "Falha no Night Shift: " + slice(j, 0, 200)
+  else
+    "Night Shift (4 tarefas reais)\n" +
+    "1) todo-scan: " + str(json_int(json_get(p.value, "todo_findings"))) + " marcador(es) em " + str(json_int(json_get(p.value, "todo_files_scanned"))) + " arquivo(s)\n" +
+    "2) repo-audit: trust=" + json_str(json_get(p.value, "trust_status")) + " | dirty=" + str(json_int(json_get(p.value, "dirty_files"))) + "\n" +
+    "3) worktree-drafts: " + str(json_int(json_get(p.value, "pending_worktrees"))) + " worktree(s) pendente(s)\n" +
+    "4) memory-consolidate: flight_runs=" + str(json_int(json_get(p.value, "flight_runs"))) + " (falhas=" + str(json_int(json_get(p.value, "flight_failures"))) + ") | spend=" + str(json_int(json_get(p.value, "spend_micro"))) + "u$\n" +
+    "Digest: " + json_str(json_get(p.value, "digest_path"))
+
 fn lc_dth_fmt_race(j: str) -> str =
   let p = json_parse(j) in
   if not p.ok then
     if count(j) > 0 then j else "Sem resultado da corrida de worktrees."
   else
-    let win = json_str(json_get(p.value, "winner")) in
-    let s1 = lc_dth_fmt_race_cand("Candidato 1", json_get(p.value, "cand1")) in
-    let s2 = lc_dth_fmt_race_cand("Candidato 2", json_get(p.value, "cand2")) in
-    "Vencedor: " + (if count(win) > 0 then win else "nenhum") +
-    (if count(s1) > 0 then "\n" + s1 else "") +
-    (if count(s2) > 0 then "\n" + s2 else "")
+    let st_s = json_str(json_get(p.value, "status")) in
+    let rid = json_str(json_get(p.value, "race_id")) in
+    if st_s == "adopted" then
+      "Corrida " + rid + " ADOTADA (merge --no-ff): vencedor=" + json_str(json_get(p.value, "winner")) + " branch=" + json_str(json_get(p.value, "branch"))
+    else if st_s == "discarded" then
+      "Corrida " + rid + " DESCARTADA (worktree e branch removidos)."
+    else if not json_bool(json_get(p.value, "ok")) and count(json_str(json_get(p.value, "err"))) > 0 then
+      "Erro: " + json_str(json_get(p.value, "err"))
+    else
+      let win = json_str(json_get(p.value, "winner")) in
+      let wbr = json_str(json_get(p.value, "winner_branch")) in
+      let s1 = lc_dth_fmt_race_cand("Candidato 1", json_get(p.value, "cand1")) in
+      let s2 = lc_dth_fmt_race_cand("Candidato 2", json_get(p.value, "cand2")) in
+      "Corrida: " + rid + " | Status: " + st_s + "\nVencedor: " + (if count(win) > 0 then win else "nenhum") +
+      (if count(wbr) > 0 then "\nBranch preservada para merge: " + wbr else "") +
+      (if count(s1) > 0 then "\n" + s1 else "") +
+      (if count(s2) > 0 then "\n" + s2 else "")
 
 priv fn lc_dth_fmt_fleet_files_go(arr, i: int, n: int, acc: str) -> str =
   if i >= n then acc
@@ -405,12 +448,22 @@ fn lc_dth_poll_all(st) =
     else
       let r = lc_ajob_poll(s8.mesh_job) in
       if r.done != 1 then {s8 with mesh_job: r.job}
-      else {s8 with mesh_job: r.job, mesh_status_json: lc_dth_fmt_mesh(r.job.buf), status_note: "Sondagem Tailscale concluída"} in
+      else if r.job.tag == "dispatch" then
+        let p = json_parse(r.job.buf) in
+        let txt = if p.ok and json_bool(json_get(p.value, "ok")) then
+          "Peer: " + json_str(json_get(p.value, "peer")) + "\nRecibo Ed25519: " + slice(json_str(json_get(p.value, "receipt_sig")), 0, 24) + "...\n\n" + json_str(json_get(p.value, "response"))
+        else
+          "Falha no dispatch Mesh: " + (if p.ok then json_str(json_get(p.value, "err")) else slice(r.job.buf, 0, 200)) in
+        {s8 with mesh_job: r.job, mesh_status_json: txt, status_note: "Dispatch Mesh concluído"}
+      else {s8 with mesh_job: r.job, mesh_status_json: lc_dth_fmt_mesh(r.job.buf), status_note: "Status Tailscale atualizado"} in
   let s10 =
     if s9.scan_job.active != 1 then s9
     else
       let r = lc_ajob_poll(s9.scan_job) in
       if r.done != 1 then {s9 with scan_job: r.job}
+      else if r.job.tag == "night-shift" then
+        let ns_txt = lc_dth_fmt_night_shift(r.job.buf) in
+        {s9 with scan_job: r.job, night_briefing: ns_txt, status_note: "Night Shift concluído (4 tarefas)"}
       else
         let j = r.job.buf in
         let p = json_parse(j) in
@@ -418,10 +471,7 @@ fn lc_dth_poll_all(st) =
         let summary = if p.ok and json_bool(json_get(p.value, "ok")) then
           "Scan '" + s9.repo_scan_dir + "': " + str(json_int(json_get(p.value, "files_scanned"))) + " arquivos, " + str(json_int(json_get(p.value, "total_lines"))) + " linhas, " + str(json_int(json_get(p.value, "total_fns"))) + " funções."
         else "Falha no scan de " + s9.repo_scan_dir in
-        let mdir = s9.repo_scan_dir + "\\memory" in
-        let mk_d = if p.ok and json_bool(json_get(p.value, "ok")) then (if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir)) else 0 in
-        let wd = if mk_d == 1 then fs_write_sync(mdir + "\\NIGHT_SHIFT.md", "# Night Shift Digest\n\n" + summary + "\n") else 0 in
-        {s9 with scan_job: r.job, repo_scan_json: lc_dth_fmt_repo_scan(s9.repo_scan_dir, j), night_briefing: summary, arch_nodes: ag.nodes, arch_edges: ag.edges, status_note: summary} in
+        {s9 with scan_job: r.job, repo_scan_json: lc_dth_fmt_repo_scan(s9.repo_scan_dir, j), arch_nodes: ag.nodes, arch_edges: ag.edges, status_note: summary} in
   let s11 =
     if s10.git_job.active != 1 then s10
     else
@@ -528,7 +578,16 @@ fn lc_dth_poll_all(st) =
     else
       let r = lc_ajob_poll(s20.race_job) in
       if r.done != 1 then {s20 with race_job: r.job}
-      else {s20 with race_job: r.job, race_status: lc_dth_fmt_race(r.job.buf), status_note: "Worktree Race concluído"} in
+      else
+        let p = json_parse(r.job.buf) in
+        let st_r = if p.ok then json_str(json_get(p.value, "status")) else "" in
+        let n_rid = if st_r == "ready" then json_str(json_get(p.value, "race_id"))
+          else if st_r == "adopted" or st_r == "discarded" then ""
+          else s20.race_last_id in
+        let n_win = if st_r == "ready" then json_str(json_get(p.value, "winner"))
+          else if st_r == "adopted" or st_r == "discarded" then ""
+          else s20.race_last_winner in
+        {s20 with race_job: r.job, race_last_id: n_rid, race_last_winner: n_win, race_status: lc_dth_fmt_race(r.job.buf), status_note: if st_r == "adopted" then "Vencedor adotado (merge)" else if st_r == "discarded" then "Corrida descartada" else "Worktree Race concluído"} in
   let s22 =
     if s21.fleet_job.active != 1 then s21
     else
@@ -553,10 +612,11 @@ fn lc_dth_poll_all(st) =
       let r = lc_ajob_poll(s23.wf_job) in
       if r.done != 1 then {s23 with wf_job: r.job}
       else
-        let sp = lc_dth_split_usage(r.job.buf) in
-        let st_w = if sp.ok == 1 and count(sp.text) > 0 then "completed" else "failed" in
-        let up = if s23.db_ok == 1 and count(s23.wf_run_id) > 0 then (sqlite_query(s23.db, "UPDATE dynamic_workflow_runs SET state = ?2 WHERE id = ?1;", [s23.wf_run_id, st_w])).ok else 0 in
-        {s23 with wf_job: r.job, wf_runs_list: if s23.db_ok == 1 then lc_pdb_list_text(s23.db, "SELECT id, definition_id, state, started_at FROM dynamic_workflow_runs ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhuma execução.") else s23.wf_runs_list, status_note: "Workflow " + s23.wf_run_id + ": " + st_w} in
+        let p = json_parse(r.job.buf) in
+        let st_w = if p.ok then json_str(json_get(p.value, "state")) else "failed" in
+        let n_st = if count(st_w) > 0 then st_w else "failed" in
+        let log_w = if p.ok then json_str(json_get(p.value, "log")) else slice(r.job.buf, 0, 120) in
+        {s23 with wf_job: r.job, wf_runs_list: if s23.db_ok == 1 then lc_pdb_list_text(s23.db, "SELECT id, definition_id, state, started_at FROM dynamic_workflow_runs ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhuma execução.") else s23.wf_runs_list, status_note: "Workflow " + s23.wf_run_id + ": " + n_st + " | " + slice(log_w, 0, 90)} in
   let s25 =
     if s24.mem_job.active != 1 then s24
     else
@@ -579,6 +639,8 @@ fn lc_dth_poll_all(st) =
     else
       let r = lc_ajob_poll(s25.kb_job) in
       if r.done != 1 then {s25 with kb_job: r.job}
+      else if r.job.tag == "search" then
+        {s25 with kb_job: r.job, kb_results: lc_dth_fmt_kb_search(r.job.buf), status_note: "Busca KB concluída"}
       else
         {s25 with kb_job: r.job, kb_count: if s25.db_ok == 1 then lc_pdb_count(s25.db, "SELECT COUNT(*) FROM knowledge_chunks;", Nil) else s25.kb_count, kb_results: if s25.db_ok == 1 then lc_dsi_kb_search_txt(s25.db, s25.kb_scope, s25.kb_query) else s25.kb_results, kb_sources_text: if s25.db_ok == 1 then lc_dbx_kb_src_text(s25.db, s25.kb_scope) else s25.kb_sources_text, status_note: lc_dth_fmt_kb_ingest(r.job.buf)} in
   let s27 =
@@ -645,28 +707,31 @@ fn lc_dth_safe_shell_cmd(s: str) -> int =
 
 fn lc_dth_wr_advance(st) = match st.wr_queue
   Nil =>
+    let has_fail = st.wr_failed_ids != Nil in
+    let final_st = if has_fail then "failed" else "completed" in
     let snip = slice(st.wr_prev_out, 0, 120) in
     let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
-      sqlite_query(st.db, "UPDATE swarm_runs SET status = 'completed', goal = goal || ' | out=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip])
+      sqlite_query(st.db, "UPDATE swarm_runs SET status = ?3, goal = goal || ' | out=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip, final_st])
     else {ok: 0, rows: Nil} in
     let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
-    {st with wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": completed"}
+    {st with wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": " + final_st}
   Cons(nid, rest) =>
     let nd = lc_dth_find_wr_node(st.wr_node_specs, nid) in
     let step_n = st.wr_step_idx + 1 in
-    if nd.kind == "rag" then
+    if lc_dgb_has_failed_upstream(st.wr_edge_specs, st.wr_failed_ids, nid) == 1 then
+      lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[skipped:" + nid + "] upstream failed"})
+    else if nd.kind == "rag" then
       let rag_ctx = if st.db_ok == 1 then lc_dbx_rag_query_text(st.db, nd.label) else "" in
       lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_rag_note: rag_ctx, wr_prev_out: st.wr_prev_out + "\n[rag:" + nd.id + "] " + rag_ctx})
     else if nd.kind == "gate" then
       let tn = lc_taint_scan_injection(st.wr_prev_out) in
       let pl = lc_pol_evaluate("operator", "wr-gate", st.repo_scan_dir, 0) in
-      if tn.suspicious == 1 or pl.allowed != 1 then
-        let why = if tn.suspicious == 1 then "taint detected" else pl.decision in
-        let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
-          sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | gate=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, why])
-        else {ok: 0, rows: Nil} in
-        let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
-        {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_t, status_note: "War-Room gate bloqueou: " + why}
+      let must_key = if count(nd.note) > 5 and slice(nd.note, 0, 5) == "must:" then slice(nd.note, 5, count(nd.note)) else "" in
+      let crit_ok = if count(must_key) > 0 then (if str_find(st.wr_prev_out, must_key, 0) >= 0 then 1 else 0)
+        else if count(st.wr_prev_out) > 0 and str_find(st.wr_prev_out, "[ERRO]", 0) < 0 then 1 else 0 in
+      if tn.suspicious == 1 or pl.allowed != 1 or crit_ok != 1 then
+        let why = if tn.suspicious == 1 then "taint detected" else if pl.allowed != 1 then pl.decision else "gate criterion not met" in
+        lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[gate:" + nd.id + ":failed:" + why + "]"})
       else
         lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + "\n[gate:" + nd.id + ":ok]"})
     else if nd.kind == "output" then

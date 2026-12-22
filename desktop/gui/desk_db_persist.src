@@ -174,15 +174,48 @@ priv fn lc_pdb_fmt_msgs(rows, acc: str) -> str = match rows
         _                               => "" in lc_pdb_fmt_msgs(rest, if count(acc) == 0 then line else acc + "\n\n---\n\n" + line)
 
 fn lc_pdb_load_chat_md(db, sid: str, empty_md: str) -> str =
+  let sum = lc_pdb_get_setting(db, "chat_summary:" + sid, "") in
   let q = sqlite_query(db, "SELECT role, content FROM messages WHERE session_id = ?1 ORDER BY rowid ASC LIMIT 60;", [sid]) in
   if q.ok != 1 then empty_md
   else
     let body = lc_pdb_fmt_msgs(q.rows, "") in
-    if count(body) == 0 then empty_md else body
+    let sum_blk = if count(sum) > 0 then "> **Resumo compactado:** " + sum else "" in
+    if count(body) == 0 and count(sum_blk) == 0 then empty_md
+    else if count(sum_blk) > 0 and count(body) > 0 then sum_blk + "\n\n---\n\n" + body
+    else if count(sum_blk) > 0 then sum_blk
+    else body
 
 fn lc_pdb_rewind_session(db, sid: str, keep_count: int) -> int =
-  let r = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid ASC LIMIT ?2);", [sid, str(if keep_count < 0 then 0 else keep_count)]) in
+  let r = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid ASC LIMIT CAST(?2 AS INTEGER));", [sid, str(if keep_count < 0 then 0 else keep_count)]) in
   r.ok
+
+priv fn lc_pdb_compact_lines(rows, acc: str, cnt: int) = match rows
+  Nil => {text: acc, cnt: cnt}
+  Cons(row, rest) => match row
+    Cons(role, Cons(content, m)) =>
+      let piece = role + ": " + slice(content, 0, 120) in
+      let next_acc = if count(acc) == 0 then piece else acc + " | " + piece in
+      lc_pdb_compact_lines(rest, slice(next_acc, 0, 1200), cnt + 1)
+    _ => lc_pdb_compact_lines(rest, acc, cnt)
+
+## Real chat compaction: summarizes dropped older messages into chat_summary:<sid>
+## and preserves the keep_recent MOST RECENT messages (ORDER BY rowid DESC).
+fn lc_pdb_compact_session(db, sid: str, keep_recent: int) =
+  let kr = if keep_recent < 2 then 2 else keep_recent in
+  let kr_s = str(kr) in
+  let prior = lc_pdb_get_setting(db, "chat_summary:" + sid, "") in
+  let q = sqlite_query(db, "SELECT role, content FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid DESC LIMIT CAST(?2 AS INTEGER)) ORDER BY rowid ASC LIMIT 40;", [sid, kr_s]) in
+  if q.ok != 1 then
+    {ok: 0, dropped: 0, summary: prior}
+  else
+    let cl = lc_pdb_compact_lines(q.rows, "", 0) in
+    if cl.cnt == 0 then
+      {ok: 1, dropped: 0, summary: prior}
+    else
+      let merged = slice(if count(prior) > 0 then prior + " | " + cl.text else cl.text, 0, 1200) in
+      let sv = lc_pdb_set_setting(db, "chat_summary:" + sid, merged) in
+      let d = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid DESC LIMIT CAST(?2 AS INTEGER));", [sid, kr_s]) in
+      {ok: if sv == 1 and d.ok == 1 then 1 else 0, dropped: cl.cnt, summary: merged}
 
 ## --- Kanban (Multi-Board + Full Card Metadata + Events + Attachments) ---
 
@@ -346,3 +379,27 @@ fn test_lc_pdb_single_handle_all_tables() =
         let sn = lc_pdb_snapshot(db) in
         let cl = sqlite_close(db) in
         w == 1 and s == 1 and g == "v1" and pw == 1 and hp == 1 and t1 == 1 and tr != Nil and kc == 1 and cg.ok == 1 and cg.prio == "Alta" and ca == 1 and sp == 1 and st.calls == 1 and st.tout == 200 and tp == 1 and te == 1 and sn.task_pending == 1 and sn.card_count == 1 and cl == 1
+
+fn test_lc_pdb_compact_keeps_recent_and_summarizes_past() =
+  let o = lc_pdb_open_ready(":memory:") in
+  if o.ok != 1 then false
+  else
+    let db = o.db in
+    let sid = "s-cmp" in
+    let a1 = lc_pdb_append_msg(db, "m1", sid, "user", "alpha-first-question", 0, 0) in
+    let a2 = lc_pdb_append_msg(db, "m2", sid, "assistant", "beta-answer", 0, 0) in
+    let a3 = lc_pdb_append_msg(db, "m3", sid, "user", "gamma-third", 0, 0) in
+    let a4 = lc_pdb_append_msg(db, "m4", sid, "assistant", "delta-fourth", 0, 0) in
+    let a5 = lc_pdb_append_msg(db, "m5", sid, "user", "epsilon-recent-1", 0, 0) in
+    let a6 = lc_pdb_append_msg(db, "m6", sid, "assistant", "zeta-recent-2", 0, 0) in
+    let cmp = lc_pdb_compact_session(db, sid, 2) in
+    let cnt = lc_pdb_count(db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [sid]) in
+    let md = lc_pdb_load_chat_md(db, sid, "EMPTY") in
+    let sum = lc_pdb_get_setting(db, "chat_summary:" + sid, "") in
+    let cl = sqlite_close(db) in
+    a1 == 1 and a2 == 1 and a3 == 1 and a4 == 1 and a5 == 1 and a6 == 1 and cl == 1 and
+    cmp.ok == 1 and cmp.dropped == 4 and cnt == 2 and
+    str_find(sum, "alpha-first-question", 0) >= 0 and
+    str_find(md, "epsilon-recent-1", 0) >= 0 and
+    str_find(md, "zeta-recent-2", 0) >= 0 and
+    str_find(md, "Resumo compactado:", 0) >= 0

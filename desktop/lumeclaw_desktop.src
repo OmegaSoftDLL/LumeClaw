@@ -473,10 +473,12 @@ priv fn lc_desk_send_chat_ex(st, text: str, close_qa: int, model_override: str) 
       let wr = if st.db_ok == 1 then lc_pdb_append_msg(st.db, "u-" + str(seq), sid, "user", clean_u, 0, 0) else 0 in
       let cmax = toint(st.set_compact_max) in
       let msg_cnt = if st.db_ok == 1 then lc_pdb_count(st.db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [sid]) else 0 in
-      let did_cmp = if st.db_ok == 1 and cmax >= 10 and msg_cnt > cmax then lc_pdb_rewind_session(st.db, sid, cmax) else 0 in
-      let compact_note = if did_cmp >= 1 then " (compactado p/ " + str(cmax) + " msgs)" else "" in
+      let cmp = if st.db_ok == 1 and cmax >= 10 and msg_cnt > cmax then lc_pdb_compact_session(st.db, sid, cmax) else {ok: 1, dropped: 0, summary: if st.db_ok == 1 then lc_pdb_get_setting(st.db, "chat_summary:" + sid, "") else ""} in
+      let sum_prefix = if count(cmp.summary) > 0 then "[Resumo da conversa até aqui]\n" + cmp.summary + "\n[/Resumo]\n\n" else "" in
+      let full_prompt_c = rule_prefix + sum_prefix + att_prefix + clean_u in
+      let compact_note = if cmp.dropped > 0 then " (compactado: " + str(cmp.dropped) + " antigas resumidas, últimas " + str(cmax) + " mantidas)" else "" in
       let eff_mdl = if count(model_override) > 0 then model_override else st.ollama_model in
-      let job = lc_dth_spawn_ai(st.chat_provider, eff_mdl, st.ollama_url, full_prompt, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
+      let job = lc_dth_spawn_ai(st.chat_provider, eff_mdl, st.ollama_url, full_prompt_c, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
       let err_blk = if job.active == 1 then "" else "\n\n**LUMECLAW (ERRO):** " + lc_redact_text(job.buf) in
       let blk = "\n\n---\n\n**Você:** " + clean_u + (if st.chat_attachments != Nil then "\n\n_Anexos lidos: " + lc_desk_join_nl(st.chat_attachments, "") + "_" else "") + err_blk in
       {
@@ -1169,8 +1171,8 @@ fn lc_desk_handle_action(st, act: str) =
     {st with status_note: if ok == 1 then "Teto diário salvo: " + st.daily_cap_draft + " cents" else "Erro"}
   ## --- Pipeline & Workflows & Recipes ---
   else if act == "toggle-design-lock" then {st with design_lock: if st.design_lock == 1 then 0 else 1}
-  else if act == "pipe-dev-v2" or act == "pipe-security" or act == "pipe-refactor" or act == "pipe-migration" or act == "pipe-research" or act == "pipe-incident" then
-    {st with pipe_kind: slice(act, 5, count(act))}
+  else if act == "pipe-development" or act == "pipe-development-v2" or act == "pipe-dev-v2" or act == "pipe-feature" or act == "pipe-security" or act == "pipe-architecture-review" or act == "pipe-bug" then
+    {st with pipe_kind: slice(act, 5, count(act)), pipe_round_num: 1}
   else if act == "pipe-create" then
     let pid = "pipe-" + str(st.seq_counter + 1) in
     let nm = if count(st.pipe_draft) > 0 then st.pipe_draft else st.pipe_kind + " #" + str(st.seq_counter + 1) in
@@ -1186,9 +1188,13 @@ fn lc_desk_handle_action(st, act: str) =
       let pm = lc_desk_perm_allow(st, "Task", "pipe-run-phase") in
       if pm.ok != 1 then {st with status_note: pm.reason}
       else
-        let ptxt = "Pipeline [" + st.pipe_active_id + "/" + st.pipe_kind + "] Round " + str(st.pipe_round_num) + ". Execute phase check and summarize next steps.\nContext:\n" + slice(st.pipe_msgs_text, 0, 800) in
-        let pj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, ptxt, "pipe-" + st.pipe_active_id, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
-        {st with pipe_job: pj, status_note: if pj.active == 1 then "Pipeline fase rodando em background..." else "Falha ao iniciar fase IA"}
+        let sp = lc_pipe_phase_spec(st.pipe_kind, st.pipe_round_num) in
+        if sp.requires_design_lock == 1 and st.design_lock != 1 then
+          {st with status_note: "Fase '" + sp.name + "' requer Design Lock ativo (dev_v2_lock)"}
+        else
+          let ptxt = "Pipeline [" + st.pipe_active_id + "/" + st.pipe_kind + "] Phase " + str(st.pipe_round_num) + "/" + str(sp.total) + ": " + sp.name + " | Agent: " + sp.agent_id + " | Artifact: " + sp.artifact + ".\nContext:\n" + slice(st.pipe_msgs_text, 0, 800) in
+          let pj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, ptxt, "pipe-" + st.pipe_active_id, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+          {st with pipe_job: pj, status_note: if pj.active == 1 then "Fase '" + sp.name + "' (" + sp.agent_id + ") em background..." else "Falha ao iniciar fase IA"}
   else if act == "pipe-msg-add" then
     if count(st.pipe_msg_draft) == 0 then st
     else
@@ -1207,14 +1213,12 @@ fn lc_desk_handle_action(st, act: str) =
       if pm.ok != 1 then {st with status_note: pm.reason}
       else
         let def_id = if count(st.wf_active_id) > 0 then st.wf_active_id else lc_pdb_str1(db, "SELECT id FROM workflow_recipes ORDER BY updated_at DESC LIMIT 1;", Nil, "default-wf") in
-        let rsrc = lc_pdb_str1(db, "SELECT raw_source FROM workflow_recipes WHERE id = ?1 LIMIT 1;", [def_id], "") in
         let rid = "wfr-" + str(st.seq_counter + 1) in
         let ok = lc_dbx_wf_run_add(db, rid, def_id, "running") in
-        let wpr = "Execute workflow/recipe [" + def_id + "].\nSource:\n" + (if count(rsrc) > 0 then slice(rsrc, 0, 1200) else "Check workspace status and report readiness.") in
-        let wj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, wpr, "wf-" + rid, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+        let wj = lc_ajob_start("wf", rid, lc_ajob_q(lc_ajob_cli_exe()) + " --workflow-run " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(rid) + " " + lc_ajob_q(def_id), "", 120, 30) in
         let final_st = if wj.active == 1 then "running" else "failed" in
         let fix_u = if wj.active != 1 then (sqlite_query(db, "UPDATE dynamic_workflow_runs SET state = 'failed' WHERE id = ?1;", [rid])).ok else 0 in
-        {st with seq_counter: st.seq_counter + 1, wf_run_id: rid, wf_job: wj, wf_runs_list: lc_pdb_list_text(db, "SELECT id, definition_id, state, started_at FROM dynamic_workflow_runs ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhuma execução."), status_note: "Workflow " + rid + ": " + final_st}
+        {st with seq_counter: st.seq_counter + 1, wf_run_id: rid, wf_job: wj, wf_runs_list: lc_pdb_list_text(db, "SELECT id, definition_id, state, started_at FROM dynamic_workflow_runs ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhuma execução."), status_note: "Workflow " + rid + " (etapas): " + final_st}
   else if act == "recipe-save" then
     if count(st.recipe_name_draft) == 0 then st
     else
@@ -1257,7 +1261,11 @@ fn lc_desk_handle_action(st, act: str) =
       let kj = lc_ajob_start("kb", "ingest", lc_ajob_q(lc_ajob_cli_exe()) + " --kb-ingest " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(st.kb_scope) + " " + lc_ajob_q(st.kb_file_draft), "", 120, 30) in
       {st with kb_job: kj, status_note: "Ingerindo arquivo em background..."}
   else if act == "kb-search" then
-    {st with kb_results: lc_dsi_kb_search_txt(db, st.kb_scope, st.kb_query)}
+    if st.db_path == ":memory:" or st.kb_job.active == 1 then
+      {st with kb_results: lc_dsi_kb_search_txt(db, st.kb_scope, st.kb_query)}
+    else
+      let kj = lc_ajob_start("kb", "search", lc_ajob_q(lc_ajob_cli_exe()) + " --kb-search " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(st.kb_scope) + " " + lc_ajob_q(st.kb_query), "", 120, 30) in
+      {st with kb_job: kj, status_note: "Buscando com embedding do provedor (fallback offline)..."}
   else if count(act) > 8 and slice(act, 0, 8) == "mem-tab:" then
     let nt = slice(act, 8, count(act)) in
     {st with mem_tab: nt, mem_file_buf: if nt == "soul" or nt == "user" or nt == "rules" or nt == "memory" then lc_dsi_load_mem_file(st.repo_scan_dir, nt) else st.mem_file_buf}
@@ -1328,13 +1336,20 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "repo-tab-scan" then {st with repo_tab: "scan"}
   else if act == "repo-tab-arch" then {st with repo_tab: "archmap"}
   else if act == "repo-tab-diff" then {st with repo_tab: "diff"}
-  else if act == "night-shift" or act == "repo-scan" then
+  else if act == "night-shift" then
+    let pm = lc_desk_perm_allow(st, "Read", st.repo_scan_dir) in
+    if pm.ok != 1 then {st with status_note: pm.reason}
+    else if st.scan_job.active == 1 then st
+    else
+      let j = lc_ajob_start("scan", "night-shift", lc_ajob_q(lc_ajob_cli_exe()) + " --night-shift " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(st.repo_scan_dir), "", 120, 30) in
+      {st with scan_job: j, status_note: "Executando Night Shift (4 tarefas reais) em background..."}
+  else if act == "repo-scan" then
     let pm = lc_desk_perm_allow(st, "Read", st.repo_scan_dir) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else if st.scan_job.active == 1 then st
     else
       let j = lc_ajob_start("scan", "scan", lc_ajob_q(lc_ajob_cli_exe()) + " --repo-scan " + lc_ajob_q(st.repo_scan_dir), "", 120, 30) in
-      {st with scan_job: j, status_note: "Escaneando diretório em background..."}
+      {st with scan_job: j, status_note: "Escaneando repositório (parse de imports) em background..."}
   else if act == "git-diff" then
     let pm = lc_desk_perm_allow(st, "Bash", "git diff") in
     if pm.ok != 1 then {st with status_note: pm.reason}
@@ -1457,8 +1472,23 @@ fn lc_desk_handle_action(st, act: str) =
     else if pm2.ok != 1 then {st with status_note: pm2.reason}
     else if st.race_job.active == 1 then st
     else
-      let j = lc_ajob_start("race", "race", lc_ajob_q(lc_ajob_cli_exe()) + " --race-worktree " + lc_ajob_q(st.repo_scan_dir) + " cand1 " + lc_ajob_q(cmd_v) + " cand2 " + lc_ajob_q(cmd2_v), "", 120, 30) in
+      let j = lc_ajob_start("race", "race", lc_ajob_q(lc_ajob_cli_exe()) + " --race-worktree " + lc_ajob_q(st.repo_scan_dir) + " cand1 " + lc_ajob_q(cmd_v) + " cand2 " + lc_ajob_q(cmd2_v) + " " + lc_ajob_q(st.db_path), "", 120, 30) in
       {st with race_job: j, status_note: "Executando Worktree Race (2 candidatos) em background..."}
+  else if act == "race-adopt" then
+    if count(st.race_last_id) == 0 then {st with status_note: "Nenhuma corrida pendente para adotar"}
+    else if st.race_job.active == 1 then st
+    else
+      let pm = lc_desk_perm_allow(st, "Bash", "git merge") in
+      if pm.ok != 1 then {st with status_note: pm.reason}
+      else
+        let j = lc_ajob_start("race", "adopt", lc_ajob_q(lc_ajob_cli_exe()) + " --race-adopt " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(st.race_last_id) + " " + lc_ajob_q(st.race_last_winner), "", 120, 30) in
+        {st with race_job: j, status_note: "Mesclando worktree vencedor (" + st.race_last_winner + ")..."}
+  else if act == "race-discard" then
+    if count(st.race_last_id) == 0 then {st with status_note: "Nenhuma corrida pendente para descartar"}
+    else if st.race_job.active == 1 then st
+    else
+      let j = lc_ajob_start("race", "discard", lc_ajob_q(lc_ajob_cli_exe()) + " --race-discard " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(st.race_last_id), "", 120, 30) in
+      {st with race_job: j, status_note: "Descartando worktree da corrida..."}
   else if act == "git-worktree-list" then
     let pm = lc_desk_perm_allow(st, "Bash", "git worktree list") in
     if pm.ok != 1 then {st with status_note: pm.reason}
@@ -1508,19 +1538,22 @@ fn lc_desk_handle_action(st, act: str) =
     let ok = lc_pdb_set_setting(db, "ambient_recall", str(na)) in
     {st with ambient_enabled: na}
   else if act == "ambient-capture-once" then
-    let pm = lc_desk_perm_allow(st, "Bash", "ambient-snapshot") in
-    if pm.ok != 1 then {st with status_note: pm.reason}
-    else if st.ambient_enabled != 1 then {st with status_note: "Ative o Opt-In primeiro"}
-    else if st.ambient_job.active == 1 then st
-    else
-      let j = lc_ajob_start("ambient", "amb", lc_ajob_q(lc_ajob_cli_exe()) + " --ambient-snapshot", "", 120, 30) in
-      {st with ambient_job: j, status_note: "Capturando snapshot em background..."}
+    {st with status_note: "Ambient DVR indisponível: requer captura contínua de tela + OCR nativo (WinRT/Tesseract)."}
   else if act == "mesh-probe-async" then
     let pm = lc_desk_perm_allow(st, "Bash", "tailscale status") in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else
       let j = lc_ajob_start("mesh", "ts", "tailscale status --json", "", 120, 30) in
-      {st with mesh_job: j, status_note: "Consultando Tailscale..."}
+      {st with mesh_job: j, status_note: "Consultando status Tailscale (somente leitura)..."}
+  else if act == "mesh-dispatch" then
+    let pm = lc_desk_perm_allow(st, "WebFetch", st.mesh_peer_url) in
+    if pm.ok != 1 then {st with status_note: pm.reason}
+    else if count(st.mesh_prompt_draft) == 0 then {st with status_note: "Informe um prompt para despachar ao peer Mesh"}
+    else if st.mesh_job.active == 1 then st
+    else
+      let pf = lc_ajob_write_tmp_prompt("mesh", st.mesh_prompt_draft) in
+      let j = lc_ajob_start("mesh", "dispatch", lc_ajob_q(lc_ajob_cli_exe()) + " --mesh-dispatch " + lc_ajob_q(st.mesh_peer_url) + " " + lc_ajob_q(st.ollama_model) + " " + lc_ajob_q(pf), pf, 120, 30) in
+      {st with mesh_job: j, status_note: "Despachando inferência para peer Tailscale..."}
   ## --- War-Room (Real JSON Serialize / Load / Kahn Wave Sort, P0.6) ---
   else if act == "wr-save" then
     let nm = if count(st.wr_name_draft) > 0 then st.wr_name_draft else "topo-" + str(st.seq_counter + 1) in
@@ -1574,7 +1607,7 @@ fn lc_desk_handle_action(st, act: str) =
           {st with status_note: "War-Room excede swarm_max_workers (" + str(n_ag) + " agentes > " + str(max_w) + ")"}
         else
           let ok = lc_dbx_swarm_run_add(db, sid, ko.summary, "running") in
-          let s_run = {st with seq_counter: st.seq_counter + 1, wr_run_id: sid, wr_queue: ko.order, wr_prev_out: "", wr_step_idx: 0, wr_total_steps: n_tot} in
+          let s_run = {st with seq_counter: st.seq_counter + 1, wr_run_id: sid, wr_queue: ko.order, wr_failed_ids: Nil, wr_prev_out: "", wr_step_idx: 0, wr_total_steps: n_tot} in
           lc_dth_wr_advance(s_run)
   ## --- A2A (Non-Blocking CLI Subprocess, P0.7) ---
   else if act == "a2a-probe" then
@@ -1710,6 +1743,8 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
     else if k == "arena-ma" then {st with arena_model_a: v}
     else if k == "arena-mb" then {st with arena_model_b: v}
     else if k == "arena-mc" then {st with arena_model_c: v}
+    else if k == "mesh-peer-url" then {st with mesh_peer_url: v}
+    else if k == "mesh-prompt" then {st with mesh_prompt_draft: v}
     else if k == "chat-effort" then {st with chat_effort: v}
     else if k == "rewind-keep" then {st with rewind_keep_draft: v}
     else if k == "ollama-url" then {st with ollama_url: v}

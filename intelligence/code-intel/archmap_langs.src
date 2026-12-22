@@ -87,6 +87,73 @@ fn lc_am_count_imports(source_text: str) -> int = lc_am_count_lines(str_split(so
 
 fn lc_am_count_defs(source_text: str) -> int = lc_am_count_lines(str_split(source_text, "\n"), 1, 0)
 
+priv fn lc_am_extract_quoted(s: str, qch: int) -> str =
+  let q1 = str_find(s, chr(qch), 0) in
+  if q1 < 0 then ""
+  else
+    let q2 = str_find(s, chr(qch), q1 + 1) in
+    if q2 <= q1 + 1 then "" else slice(s, q1 + 1, q2)
+
+priv fn lc_am_first_tok(s: str, i: int, n: int) -> int =
+  if i >= n then n
+  else
+    let c = ord_at(s, i) in
+    if c == 32 or c == 9 or c == 59 or c == 13 or c == 10 or c == 123 then i
+    else lc_am_first_tok(s, i + 1, n)
+
+priv fn lc_am_parse_import_target(lang: str, line: str) -> str =
+  let t = lc_am_trim_l(line, 0) in
+  if lang == "lume" then
+    if lc_am_starts(t, "use ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 4, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else ""
+  else if lang == "ts-js" or lang == "dart" then
+    if lc_am_starts(t, "import ") == 1 or lc_am_starts(t, "export ") == 1 then
+      let q1 = lc_am_extract_quoted(t, 39) in
+      if count(q1) > 0 then q1 else lc_am_extract_quoted(t, 34)
+    else ""
+  else if lang == "python" then
+    if lc_am_starts(t, "from ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 5, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else if lc_am_starts(t, "import ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 7, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else ""
+  else if lang == "rust" then
+    if lc_am_starts(t, "use ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 4, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else ""
+  else if lang == "go" then
+    if lc_am_starts(t, "import ") == 1 then lc_am_extract_quoted(t, 34) else ""
+  else if lang == "cpp" then
+    if lc_am_starts(t, "#include ") == 1 then lc_am_extract_quoted(t, 34) else ""
+  else if lang == "csharp" then
+    if lc_am_starts(t, "using ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 6, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else ""
+  else if lang == "java" or lang == "kotlin" or lang == "scala" or lang == "swift" then
+    if lc_am_starts(t, "import ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 7, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else ""
+  else ""
+
+priv fn lc_am_extract_go(lang: str, lines, acc, cap: int) =
+  if cap <= 0 then acc
+  else match lines
+    Nil => acc
+    Cons(h, t) =>
+      let tgt = lc_am_parse_import_target(lang, h) in
+      if count(tgt) > 0 then lc_am_extract_go(lang, t, Cons(tgt, acc), cap - 1)
+      else lc_am_extract_go(lang, t, acc, cap)
+
+fn lc_am_extract_imports(lang: str, source_text: str) =
+  lc_am_extract_go(lang, str_split(source_text, "\n"), Nil, 32)
+
 ## --- Tests ---
 
 fn test_lc_am_fifteen_languages() = lc_am_lang_count() == 15 and lc_am_detect_lang("app.src") == "lume" and lc_am_detect_lang("main.ts") == "ts-js" and lc_am_detect_lang("run.py") == "python" and lc_am_detect_lang("lib.rs") == "rust" and lc_am_detect_lang("srv.go") == "go" and lc_am_detect_lang("App.java") == "java" and lc_am_detect_lang("Prog.cs") == "csharp" and lc_am_detect_lang("core.cpp") == "cpp" and lc_am_detect_lang("idx.php") == "php" and lc_am_detect_lang("app.rb") == "ruby" and lc_am_detect_lang("Main.kt") == "kotlin" and lc_am_detect_lang("App.scala") == "scala" and lc_am_detect_lang("ui.dart") == "dart" and lc_am_detect_lang("View.swift") == "swift" and lc_am_detect_lang("ci.yaml") == "shell-yaml" and lc_am_detect_lang("notes.txt") == "unknown"
@@ -94,4 +161,14 @@ fn test_lc_am_fifteen_languages() = lc_am_lang_count() == 15 and lc_am_detect_la
 fn test_lc_am_import_and_def_counts() =
     let lume_src = "use std/json\nuse core/auth/licensing\nfn a() = 1\npub fn b() = 2\npriv fn c() = 3\n" in
     let py_src = "from os import path\nimport sys\ndef hello():\n  return 1\n" in
+    let ts_src = "import { foo } from './bar'\nexport function run() {}\n" in
+    let li = lc_am_extract_imports("lume", lume_src) in
+    let ti = lc_am_extract_imports("ts-js", ts_src) in
+    let has_lic = match li
+      Cons(a, Cons(b, _)) => a == "core/auth/licensing" or b == "core/auth/licensing"
+      _ => false in
+    let has_bar = match ti
+      Cons(a, _) => a == "./bar"
+      _ => false in
+    has_lic and has_bar and
     lc_am_count_imports(lume_src) == 2 and lc_am_count_defs(lume_src) == 3 and lc_am_count_imports(py_src) == 2 and lc_am_count_defs(py_src) == 1
