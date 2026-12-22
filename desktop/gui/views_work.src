@@ -25,6 +25,7 @@ priv fn lc_vw_agent_row(r, sel_id: str, act) = match r
         ui_label([ui_bold(), ui_size(12), ui_fg(tk_text())], nm),
         ui_label([ui_size(10), ui_mono(), ui_fg(tk_muted())], id + " | squad=" + role + (if count(mdl) > 0 then " | " + mdl else ""))
       ]),
+      ui_button_main([ui_click(act("ag-run:" + id))], "Executar"),
       ui_button_quiet([ui_click(act("ag-edit:" + id))], "Editar"),
       ui_button([ui_click(act("ag-toggle:" + id))], if on then "Pausar" else "Ativar"),
       ui_button_quiet([ui_click(act("ag-del:" + id))], "Excluir")
@@ -128,7 +129,7 @@ fn lc_view_skills_real(st, cb) =
       ui_button([ui_click(act("skill-create"))], "+ Criar Skill"),
       ui_button_quiet([ui_click(act("skill-delete"))], "Excluir Atual")
     ]),
-    ui_row([ui_gap(6), ui_wrap()], lc_vw_skill_btns(st.selected_skill, lc_vw_skill_list(), act)),
+    ui_row([ui_gap(6), ui_wrap()], lc_vw_skill_btns(st.selected_skill, st.skill_slugs, act)),
     if st.skill_edit_mode == 1 then
       ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(8), ui_gap(6)], [
         ui_label([ui_size(11), ui_fg(tk_muted()), ui_mono()], "skills/" + st.selected_skill + "/SKILL.md"),
@@ -291,7 +292,7 @@ fn lc_view_scheduler_real(st, cb) =
       lc_view_tasks_real(st, cb)
     else if st.sched_tab == "triggers" then
       ui_col([ui_gap(10)], [
-        lc_ui_section_card("Novo Gatilho de Evento", "Dispara ação quando padrão/evento ocorrer", [
+        lc_ui_section_card("Novo Gatilho de Evento", "Avaliado pelo daemon no --tick / --loop com cooldown (event_triggers.src)", [
           ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
             ui_input([ui_id("tr-nm"), ui_width(180)], "Nome do gatilho", st.trig_name_draft, fn(s) => inp("trig-name", s)),
             ui_input([ui_id("tr-pt"), ui_grow(1)], "Padrão (ex.: *.log ou git:push)", st.trig_pat_draft, fn(s) => inp("trig-pat", s)),
@@ -312,7 +313,7 @@ fn lc_view_scheduler_real(st, cb) =
             ui_input([ui_id("sc-pr"), ui_grow(1)], "Prompt executado quando o cron vencer...", st.sched_prompt_draft, fn(s) => inp("sched-prompt", s)),
             ui_button_main([ui_click(act("sched-add"))], "Salvar Cron")
           ]),
-          ui_quiet("Validação: " + st.cron_status + " | Daemon: lumeclaw-daemon.exe --tick <db> (ou --loop <db> 5000 10)")
+          ui_quiet("Validação: " + st.cron_status + " | Daemon: lumeclaw-daemon.exe --tick <db> (ou --loop <db> 10000 0 contínuo)")
         ]),
         lc_ui_section_card("Tarefas Agendadas (SQLite scheduled_tasks + meta)", "Mostra status, último disparo e saída real quando o daemon executa", [
           ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [

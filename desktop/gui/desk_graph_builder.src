@@ -100,6 +100,35 @@ fn lc_dgb_build_mem_graph(db) =
   else
     {nodes: Cons(hub, lc_dgb_mem_nodes_go(rows, 0)), edges: lc_dgb_mem_edges_go(0, cnt)}
 
+priv fn lc_dgb_mem_jnodes_go(arr, i: int, n: int) =
+  if i >= n or i >= 12 then Nil
+  else
+    let it = json_at(arr, i) in
+    let id = json_str(json_get(it, "id")) in
+    let tier = json_str(json_get(it, "tier")) in
+    let txt = json_str(json_get(it, "content")) in
+    let col = i % 4 in
+    let row = i / 4 in
+    let x = 215 + col * 190 in
+    let y = 30 + row * 100 in
+    let nid = "m" + str(i) in
+    Cons(ui_cnode_color(ui_cnode_note(ui_cnode(nid, x, y, 170, 62, lc_dgb_short(txt, 18)), tier + " | " + lc_dgb_short(id, 10)), lc_dgb_color_for(i + 2)), lc_dgb_mem_jnodes_go(arr, i + 1, n))
+
+fn lc_dgb_build_mem_graph_from_json(j: str) =
+  let p = json_parse(j) in
+  let hub = ui_cnode_color(ui_cnode_note(ui_cnode("brain", 20, 125, 165, 68, "LUMECLAW Brain"), "SQLite + memory/*.md"), 0xFF7C3AED) in
+  if not p.ok then
+    let hint = ui_cnode_color(ui_cnode_note(ui_cnode("empty", 240, 125, 225, 66, "Sem memórias ainda"), "Adicione na aba Semântica"), 0xFF0EA5E9) in
+    {nodes: [hub, hint], edges: [ui_cedge("brain", "empty", "ready")]}
+  else
+    let arr = json_get(p.value, "items") in
+    let cnt = json_len(arr) in
+    if cnt <= 0 then
+      let hint = ui_cnode_color(ui_cnode_note(ui_cnode("empty", 240, 125, 225, 66, "Sem memórias ainda"), "Adicione na aba Semântica"), 0xFF0EA5E9) in
+      {nodes: [hub, hint], edges: [ui_cedge("brain", "empty", "ready")]}
+    else
+      {nodes: Cons(hub, lc_dgb_mem_jnodes_go(arr, 0, cnt)), edges: lc_dgb_mem_edges_go(0, cnt)}
+
 priv fn lc_dgb_len(xs, acc: int) -> int = match xs
     Nil        => acc
     Cons(h, t) => lc_dgb_len(t, acc + 1)

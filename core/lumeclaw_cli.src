@@ -40,7 +40,7 @@ use intelligence/code-intel/repo_scanner_engine
 use desktop/gui/seed_agents_data
 use core/security/redactor
 
-fn lc_cli_command_count() -> int = 40
+fn lc_cli_command_count() -> int = 42
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -106,8 +106,10 @@ fn lc_cli_help_json() -> str =
       jv_str("--ambient-snapshot"),
       jv_str("--otlp-push <db_path> <url>"),
       jv_str("--audio-transcribe <audio_path> [provider]"),
-      jv_str("--race-worktree <repo_dir> <tag> <verify_cmd>"),
-      jv_str("--seed-agents <db_path>")
+      jv_str("--race-worktree <repo_dir> <tag1> <cmd1> [tag2] [cmd2]"),
+      jv_str("--seed-agents <db_path>"),
+      jv_str("--kb-ingest <db_path> <scope> <file_path>"),
+      jv_str("--mem-graph-json <db_path>")
     ]))
   ]))
 
@@ -392,34 +394,117 @@ fn lc_cli_audio_transcribe_json(audio_path: str, provider: str) -> str =
           let txt = if p.ok then json_str(json_get(p.value, "text")) else r.body in
           json_write(jv_obj([jv_field("ok", jv_bool(count(txt) > 0)), jv_field("provider", jv_str(pv)), jv_field("text", jv_str(lc_redact_text(txt)))]))
 
-fn lc_cli_race_worktree_json(repo_dir: str, tag: str, verify_cmd: str) -> str =
-  let safe_tag = if count(tag) > 0 then tag else "cand1" in
-  let vcmd = if count(verify_cmd) > 0 then verify_cmd else "lume --version" in
-  if lc_pol_is_dangerous_cmd(vcmd) == 1 then
-    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("policy blocked dangerous verify command"))]))
+priv fn lc_cli_safe_cmd_go(s: str, i: int, n: int) -> int =
+  if i >= n then 1
   else
+    let c = ord_at(s, i) in
+    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 10 or c == 13 or c == 0 then 0
+    else lc_cli_safe_cmd_go(s, i + 1, n)
+
+priv fn lc_cli_resolve_bin(name: str) -> str =
+  let r = lc_ajob_win_path_cli(hio_resolve(name)) in
+  if count(r) > 0 then r else name
+
+priv fn lc_cli_race_one(rd: str, tag: str, vcmd: str) =
+  let safe_tag = if count(tag) > 0 then tag else "cand1" in
+  let cmd_s = if count(vcmd) > 0 then vcmd else "lume --version" in
+  if lc_pol_is_dangerous_cmd(cmd_s) == 1 or lc_cli_safe_cmd_go(cmd_s, 0, count(cmd_s)) != 1 then
+    {ok: 0, tag: safe_tag, exit_code: 0 - 1, dur_ms: 0, out: "", err: "policy blocked or unsafe shell metacharacter in verify command"}
+  else
+    let git_bin = lc_cli_resolve_bin("git") in
+    let sh_bin = if os_platform() == "windows" then lc_cli_resolve_bin("cmd") else lc_cli_resolve_bin("sh") in
     let tmp_root = let t = os_getenv("TEMP") in if count(t) > 0 then t else "." in
-    let wt_dir = lc_ajob_win_path_cli(tmp_root + "\\lc_race_" + safe_tag + "_" + str(os_getpid())) in
-    let rd = lc_ajob_win_path_cli(repo_dir) in
+    let wt_dir = lc_ajob_win_path_cli(tmp_root + "\\lc_race_" + safe_tag + "_" + str(os_getpid()) + "_" + str(os_monotonic_ns() % 100000)) in
     let t0 = os_monotonic_ns() / 1000000 in
-    let add = os_run_capture_limit("git", ["-C", rd, "worktree", "add", "--detach", wt_dir, "HEAD"], 8192, 15000) in
+    let add = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "add", "--detach", wt_dir, "HEAD"], 8192, 15000) in
     if add.exit_code != 0 then
-      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("exit_code", jv_int(add.exit_code)), jv_field("dur_ms", jv_int((os_monotonic_ns() / 1000000) - t0)), jv_field("err", jv_str(add.err))]))
+      {ok: 0, tag: safe_tag, exit_code: add.exit_code, dur_ms: (os_monotonic_ns() / 1000000) - t0, out: slice(add.out, 0, 200), err: if count(add.err) > 0 then slice(add.err, 0, 250) else "git worktree add failed (" + git_bin + ")"}
     else
       let vr = if os_platform() == "windows" then
-        os_run_capture_limit("cmd", ["/c", "cd /d \"" + wt_dir + "\" && " + vcmd], 16384, 30000)
+        os_run_capture_limit(sh_bin, ["/c", "cd /d " + wt_dir + " && " + cmd_s], 16384, 30000)
       else
-        os_run_capture_limit("sh", ["-c", "cd \"" + wt_dir + "\" && " + vcmd], 16384, 30000) in
-      let rm = os_run_capture_limit("git", ["-C", rd, "worktree", "remove", "--force", wt_dir], 8192, 10000) in
+        os_run_capture_limit(sh_bin, ["-c", "cd \"" + wt_dir + "\" && " + cmd_s], 16384, 30000) in
+      let rm = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "remove", "--force", wt_dir], 8192, 10000) in
       let dur = (os_monotonic_ns() / 1000000) - t0 in
-      json_write(jv_obj([
-        jv_field("ok", jv_bool(vr.exit_code == 0)),
-        jv_field("tag", jv_str(safe_tag)),
-        jv_field("exit_code", jv_int(vr.exit_code)),
-        jv_field("dur_ms", jv_int(dur)),
-        jv_field("out", jv_str(slice(lc_redact_text(vr.out), 0, 500))),
-        jv_field("err", jv_str(slice(lc_redact_text(vr.err), 0, 300)))
-      ]))
+      {ok: if vr.exit_code == 0 then 1 else 0, tag: safe_tag, exit_code: vr.exit_code, dur_ms: dur, out: slice(lc_redact_text(vr.out), 0, 400), err: slice(lc_redact_text(vr.err), 0, 250)}
+
+priv fn lc_cli_race_jv(r) =
+  jv_obj([
+    jv_field("ok", jv_bool(r.ok == 1)),
+    jv_field("tag", jv_str(r.tag)),
+    jv_field("exit_code", jv_int(r.exit_code)),
+    jv_field("dur_ms", jv_int(r.dur_ms)),
+    jv_field("out", jv_str(r.out)),
+    jv_field("err", jv_str(r.err))
+  ])
+
+fn lc_cli_race_worktree_json(repo_dir: str, tag1: str, cmd1: str, tag2: str, cmd2: str) -> str =
+  let rd = lc_ajob_win_path_cli(repo_dir) in
+  let r1 = lc_cli_race_one(rd, tag1, cmd1) in
+  if count(cmd2) == 0 then
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(r1.ok == 1)),
+      jv_field("winner", jv_str(if r1.ok == 1 then r1.tag else "none")),
+      jv_field("cand1", lc_cli_race_jv(r1))
+    ]))
+  else
+    let r2 = lc_cli_race_one(rd, if count(tag2) > 0 then tag2 else "cand2", cmd2) in
+    let win = if r1.ok == 1 and r2.ok != 1 then r1.tag
+      else if r2.ok == 1 and r1.ok != 1 then r2.tag
+      else if r1.ok == 1 and r2.ok == 1 then (if r1.dur_ms < r2.dur_ms then r1.tag else if r2.dur_ms < r1.dur_ms then r2.tag else "tie")
+      else "none" in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(r1.ok == 1 or r2.ok == 1)),
+      jv_field("winner", jv_str(win)),
+      jv_field("cand1", lc_cli_race_jv(r1)),
+      jv_field("cand2", lc_cli_race_jv(r2))
+    ]))
+
+priv fn lc_cli_kb_chunk_go(db, scope_v: str, fpath: str, txt: str, pos: int, n: int, sz: int, seq: int, done_n: int) -> int =
+  if pos >= n or done_n >= 40 then done_n
+  else
+    let end_p = if pos + sz > n then n else pos + sz in
+    let piece = lc_redact_text(slice(txt, pos, end_p)) in
+    let cid = "kbf-" + str(seq) + "-" + str(done_n) in
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunks (id, source_id, scope, scope_id, chunk_index, text) VALUES (?1, ?2, ?3, 'ws-desktop', ?4, ?5);", [cid, fpath, scope_v, str(done_n), piece]) in
+    lc_cli_kb_chunk_go(db, scope_v, fpath, txt, end_p, n, sz, seq, done_n + (if r.ok == 1 then 1 else 0))
+
+fn lc_cli_kb_ingest_json(db_path: str, scope_v: str, fpath: str) -> str =
+  if lc_pol_is_sensitive_target(fpath) == 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("policy blocked sensitive target"))]))
+  else if fs_path_exists(fpath) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("file not found: " + fpath))]))
+  else
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+    else
+      let sch = lc_db_apply_schema(o.db) in
+      let s2 = sqlite_exec(o.db, "CREATE TABLE IF NOT EXISTS knowledge_sources_ext (id TEXT PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'workspace', scope_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, file_path TEXT NOT NULL DEFAULT '', strategy TEXT NOT NULL DEFAULT 'recursive', chunk_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);") in
+      let txt = fs_read_file(fpath) in
+      let n_ch = if sch.ok == 1 and count(txt) > 0 then lc_cli_kb_chunk_go(o.db, scope_v, fpath, txt, 0, count(txt), 1200, os_unix_time(), 0) else 0 in
+      let s_ok = if n_ch > 0 then (sqlite_query(o.db, "INSERT OR REPLACE INTO knowledge_sources_ext (id, scope, scope_id, title, file_path, strategy, chunk_count, created_at) VALUES (?1, ?2, 'ws-desktop', ?3, ?4, 'fixed-1200', ?5, datetime('now'));", ["kbs-" + str(os_unix_time()), scope_v, fpath, fpath, str(n_ch)])).ok else 0 in
+      let cl = sqlite_close(o.db) in
+      json_write(jv_obj([jv_field("ok", jv_bool(sch.ok == 1 and s2.ok == 1 and cl == 1)), jv_field("chunks", jv_int(n_ch)), jv_field("file", jv_str(fpath))]))
+
+priv fn lc_cli_mg_rows_go(rows, acc) = match rows
+  Nil => acc
+  Cons(r, rest) => match r
+    Cons(id, Cons(tier, Cons(txt, m))) =>
+      let item = jv_obj([jv_field("id", jv_str(id)), jv_field("tier", jv_str(tier)), jv_field("content", jv_str(txt))]) in
+      lc_cli_mg_rows_go(rest, Cons(item, acc))
+    _ => lc_cli_mg_rows_go(rest, acc)
+
+fn lc_cli_mem_graph_json(db_path: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("items", jv_arr(Nil)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let q = if sch.ok == 1 then sqlite_query(o.db, "SELECT id, COALESCE(tier,'L2'), content FROM semantic_memories ORDER BY rowid DESC LIMIT 12;", Nil) else {ok: 0, rows: Nil} in
+    let items = if q.ok == 1 then lc_cli_mg_rows_go(q.rows, Nil) else Nil in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([jv_field("ok", jv_bool(sch.ok == 1 and cl == 1)), jv_field("items", jv_arr(items))]))
 
 priv fn lc_ajob_win_path_cli(p: str) -> str = lc_aie_win_path(p)
 
@@ -510,24 +595,25 @@ fn lc_cli_dispatch() -> str =
     else if cmd == "--repo-scan" and argc >= 3 then
       lc_rscan_dir_json(os_arg_at(2), 5, 120)
     else if cmd == "--git-diff" and argc >= 3 then
-      let d = os_arg_at(2) in
-      let sr = os_run_capture_limit("git", ["-C", d, "status", "--short"], 16384, 5000) in
-      let dr = os_run_capture_limit("git", ["-C", d, "diff"], 65536, 5000) in
+      let d = lc_ajob_win_path_cli(os_arg_at(2)) in
+      let git_bin = lc_cli_resolve_bin("git") in
+      let sr = os_run_capture_limit(git_bin, ["-C", d, "status", "--short"], 16384, 5000) in
+      let dr = os_run_capture_limit(git_bin, ["-C", d, "diff"], 65536, 5000) in
       json_write(jv_obj([jv_field("ok", jv_bool(dr.exit_code == 0)), jv_field("summary", jv_str(if count(sr.out) > 0 then "git status:\n" + sr.out else "git status: limpo")), jv_field("diff", jv_str(if count(dr.out) > 0 then dr.out else "## Sem diff pendente\n"))]))
     else if cmd == "--git-revert" and argc >= 4 then
-      let d = os_arg_at(2) in
+      let d = lc_ajob_win_path_cli(os_arg_at(2)) in
       let rel = os_arg_at(3) in
       let pc = lc_path_check_relative(rel) in
       if pc.ok != 1 then
         json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("path_guard: " + pc.reason))]))
       else
-        let r = os_run_capture_limit("git", ["-C", d, "checkout", "--", rel], 4096, 5000) in
+        let r = os_run_capture_limit(lc_cli_resolve_bin("git"), ["-C", d, "checkout", "--", rel], 4096, 5000) in
         json_write(jv_obj([jv_field("ok", jv_bool(r.exit_code == 0)), jv_field("file", jv_str(rel)), jv_field("err", jv_str(r.err))]))
     else if cmd == "--git-worktrees" and argc >= 3 then
-      let r = os_run_capture_limit("git", ["-C", os_arg_at(2), "worktree", "list"], 16384, 5000) in
+      let r = os_run_capture_limit(lc_cli_resolve_bin("git"), ["-C", lc_ajob_win_path_cli(os_arg_at(2)), "worktree", "list"], 16384, 5000) in
       json_write(jv_obj([jv_field("ok", jv_bool(r.exit_code == 0)), jv_field("out", jv_str(r.out)), jv_field("err", jv_str(r.err))]))
     else if cmd == "--ambient-snapshot" then
-      let ps = os_run_capture_limit("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 5 -ExpandProperty MainWindowTitle"], 4096, 5000) in
+      let ps = os_run_capture_limit(lc_cli_resolve_bin("powershell"), ["-NoProfile", "-Command", "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 5 -ExpandProperty MainWindowTitle"], 4096, 5000) in
       let clean = lc_redact_text(if count(ps.out) > 0 then ps.out else "Sem janela ativa") in
       json_write(jv_obj([jv_field("ok", jv_bool(ps.exit_code == 0)), jv_field("text", jv_str(clean))]))
     else if cmd == "--otlp-push" and argc >= 4 then
@@ -535,7 +621,14 @@ fn lc_cli_dispatch() -> str =
     else if cmd == "--audio-transcribe" and argc >= 3 then
       lc_cli_audio_transcribe_json(os_arg_at(2), if argc >= 4 then os_arg_at(3) else "openai")
     else if cmd == "--race-worktree" and argc >= 4 then
-      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), if argc >= 5 then os_arg_at(4) else "lume --version")
+      let c1 = if argc >= 5 then os_arg_at(4) else "lume --version" in
+      let t2 = if argc >= 6 then os_arg_at(5) else "" in
+      let c2 = if argc >= 7 then os_arg_at(6) else "" in
+      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), c1, t2, c2)
+    else if cmd == "--kb-ingest" and argc >= 5 then
+      lc_cli_kb_ingest_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
+    else if cmd == "--mem-graph-json" and argc >= 3 then
+      lc_cli_mem_graph_json(os_arg_at(2))
     else if cmd == "--seed-agents" and argc >= 3 then
       let o = lc_db_open(os_arg_at(2)) in
       if o.ok != 1 then
@@ -582,7 +675,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 40 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 42 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

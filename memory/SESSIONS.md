@@ -1,5 +1,21 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-22 (External-Audit Remediation + Zero Raw JSON in Desktop UI)
+
+- **Zero Raw JSON in Desktop Pages (`desktop/gui/desk_state_init.src`, `desk_tick_and_helpers.src`, `views_*.src`, `lumeclaw_desktop.src`):**
+  - Replaced all 10 raw JSON initial placeholders (`{"ready":true,"hint":"Clique Executar Scan Real"}` and siblings) with clean Portuguese text.
+  - Added 8 pure-Lume formatters (`lc_dth_fmt_clis`, `lc_dth_fmt_vault_or_prov`, `lc_dth_fmt_repo_scan`, `lc_dth_fmt_mesh`, `lc_dth_fmt_a2a`, `lc_dth_fmt_race`, `lc_dth_fmt_fleet`, `lc_dth_fmt_kb_ingest`) plus synchronous formatters for `sync-e2ee-test`, `mcp-*`, `run-policy`, `run-taint`, `run-ssrf`, and `a2ui-proj`. Kept raw JSON passed to `lc_dgb_build_arch`.
+  - Switched all 13 status/result `ui_code_numbered` widgets from `"json"` to `"text"` (kept only `views_cog_fed.src:237` `W3C DTCG JSON` preview as `"json"`). Visually verified `hoje`, `mcp`, `a2a`, `repositories`, and `eval-lab` PNG screenshots.
+- **External Audit Remediation (`aa18ab4`) + Live Windows CLI Fix:**
+  - `lc_aie_safe_mode` mapping (`Plan` -> `plan`, `Agent` -> `accept-edits`), real `event_triggers` evaluation in `lumeclaw_daemon.src`, `42` CLI cmds (`--kb-ingest`, `--mem-graph-json`, 2-candidate `--race-worktree`), estimated `cost_micro` + Budget/Adversarial Guard + promoted Darwin-Gödel rules, redacted inlined attachments, lane-preserving queue, ConPTY `"Abrir Shell"`, dynamic `skill_slugs`, SubAgent execute, async Pipeline/Workflows/Dreaming/Resumos/KB/Graph/Seed/Auto-Heal, full-file Obsidian pull, Design CSS/DTCG export + WCAG report, real Prometheus tokens, editable A2A, Calibration applying `compact_max_msgs`, specialized War-Room nodes.
+  - Caught & fixed real Windows bug in `core/lumeclaw_cli.src`: added `lc_cli_resolve_bin` (`hio_resolve` + `lc_ajob_win_path_cli`) for `git`, `cmd`, and `powershell` and removed backslash-escaped quotes in `cmd /c cd /d`. Live-verified `--git-worktrees` (`ok:true`), `--git-diff` (`ok:true`), `--ambient-snapshot` (`ok:true`), `--race-worktree` (2 cand, `ok:true, winner:cand1, 786ms/791ms`).
+- **Verification & Packaging:**
+  - `lume check --full` PASS on all 16 modified files + all 7 UI-formatter files (`TOTAL_FAIL=0`).
+  - `lume test` PASS on all `test_lc_*` (`ai_live_exec`, `daemon`, `cli`, `master_gate`; only the 7 known unrelated stdlib failures: `test_capture_gdi`, `test_capture_open_and_frames`, `test_calls_and_sessions_run_confined_node`, `test_every_language_runs_confined`, `test_run_flags_reach_the_compiler`, `test_isolated_c_when_installed`, `test_isolated_cpp_when_installed`, plus expected subprocess `test_stack_limit`). Removed `std_process_stdin_probe`.
+  - Live checks: `--version` (`42`), `--kb-ingest` (`11` chunks), `--mem-graph-json`, `--ai-stream agy` (`2200/65`), daemon `--self-test`, desktop `--p0-self-test` (`{"ok":true}`), `--headless-check` (`pages:29, agents_seeded:107, boot_ms:639`), gates `wave26` (8/8), `wave27` (7/7), `master` (10/10).
+  - Rebuilt `lumeclaw-cli.exe` (`2,678,272` B, `ec760faa...`), `lumeclaw-daemon.exe` (`2,248,704` B, `e379e798...`), `lumeclaw-desktop.exe` (`6,818,816` B, `b7d956d5...`), regenerated pure-LF `build/SHA256SUMS` (`BUILD_HASH_ALL_MATCH=True`), rebuilt `release/LUMECLAW-Setup-1.0.0.exe` (**`4,430,310` B**, SHA-256 `60547de9fda0916ea88d8eb6bd76c9767958335d543ba01441078e28f6abc4d5`, `RELEASE_HASH_MATCH=True`), isolated silent E2E PASS (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `command_count:42`, `P0 ok:true`, `HC boot_ms:836`, `ISO_UNINSTALL_EXIT=0`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`).
+  - Honest open finding: `lumeclaw-release.exe --manifest-all` currently returns `{"ok":false,"err":"unknown command"}` (displayed cleanly in Portuguese, tracked in `MASTER_TRACKING.md` #14). `docs/11` untouched.
+
 ## 2026-12-22 (Password Masking + Eye Toggle in Auth & Vault)
 
 - Masked all password/secret inputs with `ui_input_with(..., password: 1)` and crisp vector eye/eye-off buttons (`lc_desk_eye_icon` / `lc_desk_eye_off_icon`, `w: 2400, wide: 200`): Setup (`Senha mestra`, `Confirmar senha`), Login (`Senha`), and Vault (`Valor secreto`, `Senha atual`, `Nova senha`). Always hidden by default (`0`) and reset on `auth-setup`, `auth-login`, `toggle-lock`, `vault-keychain-save`, and `vault-pw-change`.

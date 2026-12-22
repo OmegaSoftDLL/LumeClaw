@@ -1,10 +1,10 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_V1_0_0_WAVE8_AUDIT_REMEDIATED_2026_12_22`
+> **Phase Marker:** `LUMECLAW_V1_0_0_EXT_AUDIT_CLEAN_UI_2026_12_22`
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
-> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) — rebuilt `LUMECLAW-Setup-1.0.0.exe` (`4,403,174` B, SHA-256 `b971c095ebd0af7042f28585ce5469f5a1b1beae4c6b9fa79c896cb80af929a5`, matched in `release/SHA256SUMS`), `29` routes, `40` CLI cmds, `2/10` `badge: "verified"` `.lcert` (`archmap`, `installer`), clean JSONL `--ai-stream` (`codex`/`grok-cli`/`agy` w/ real tokens + `conversation_id`), JSON `--ai-chat agy`, `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:974` (`841` installed E2E), `--agy-status` `remaining_pct:77`. See honest remaining limits in `MASTER_TRACKING.md`.
+> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline) — rebuilt `LUMECLAW-Setup-1.0.0.exe` (`4,430,310` B, SHA-256 `60547de9fda0916ea88d8eb6bd76c9767958335d543ba01441078e28f6abc4d5`, matched in `release/SHA256SUMS`, `DIR_STILL_EXISTS=False`), `29` routes (zero raw JSON placeholders/dumps), `42` CLI cmds (`hio_resolve` fix, 2-cand `--race-worktree`, `--kb-ingest`, `--mem-graph-json`), `2/10` `badge: "verified"` `.lcert` (`archmap`, `installer`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:639` (`836` installed E2E), `--ai-stream agy` (`2200/65`). See honest remaining limits in `MASTER_TRACKING.md`.
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 

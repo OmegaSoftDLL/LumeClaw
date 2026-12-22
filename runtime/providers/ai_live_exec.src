@@ -307,9 +307,9 @@ priv fn lc_aie_emit_footer(ok: int, tin: int, tout: int, reported: int, err: str
   lc_aie_emit_footer_cid(ok, tin, tout, reported, err, "")
 
 priv fn lc_aie_safe_mode(mode: str) -> str =
-    if mode == "plan" then
+    if mode == "plan" or mode == "Plan" then
         "plan"
-    else if mode == "accept-edits" then
+    else if mode == "accept-edits" or mode == "Agent" or mode == "agent" then
         "accept-edits"
     else
         "auto"
@@ -835,6 +835,8 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
     let p_res = lc_aie_parse_agy_stream_line("{\"event\":\"result\",\"result\":{\"response\":\"Done\",\"usage\":{\"input_tokens\":42,\"output_tokens\":19}}}") in
     let cmd_c = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "auto", "C:\\ws", "medium", "auto", "conv-42") in
     let cmd_m = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "Gemini Helium (High)", "C:\\ws", "high", "plan", "") in
+    let cmd_p = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "auto", "C:\\ws", "medium", "Plan", "") in
+    let cmd_a = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "auto", "C:\\ws", "medium", "Agent", "") in
     let wp_ok = if os_platform() == "windows" then lc_aie_win_path("/c/Users/demo/agy.exe") == "C:\\Users\\demo\\agy.exe" else true in
     let sp = lc_aie_split_complete_lines("ln1\nln2\npartial") in
     let n_lines = match sp.lines
@@ -885,6 +887,8 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
     str_find(cmd_c, "--model", 0) < 0 and
     str_find(cmd_c, "--effort", 0) < 0 and
     str_find(cmd_m, "--model \"Gemini Helium (High)\"", 0) >= 0 and
+    str_find(cmd_p, "--mode plan", 0) >= 0 and
+    str_find(cmd_a, "--mode accept-edits", 0) >= 0 and
     str_find(codex_cmd, "--json -", 0) >= 0 and str_find(codex_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and
     str_find(grok_cmd, "--prompt-file", 0) >= 0 and str_find(grok_cmd, "stream-json", 0) >= 0 and
     sp_bad1 and sp_bad2 and sp_ok and

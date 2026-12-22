@@ -76,7 +76,7 @@ fn lc_view_usage_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   let cap_micro = toint(st.daily_cap_draft) * 10000 in
-  let dec = lc_bud_check(st.spend_today, cap_micro, st.spend_total, cap_micro * 30, 0, BudgetWarn) in
+  let dec = lc_bud_check(st.spend_today, cap_micro, st.spend_total, cap_micro * 30, 1000, BudgetWarn) in
   let dec_lbl = if lc_bud_decision_code(dec) == 0 then "ALLOW" else "WARN (acima do teto)" in
   let ch = ui_chart(
     [ui_height(175), ui_self("stretch")],
@@ -125,10 +125,11 @@ fn lc_view_pipeline_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Pipelines & Harness", "6 fluxos estruturados com Design Lock, rounds e mensagens persistidas", "branch", str(st.pipeline_count) + " projetos", [
+    lc_ui_page_header("Pipelines & Harness", "6 fluxos estruturados com Design Lock, rounds e execução IA por fase (" + st.pipe_active_id + ")", "branch", str(st.pipeline_count) + " projetos", [
       ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "Design Lock: ON" else "Design Lock: OFF"),
       ui_button([ui_click(act("pipe-advance"))], "Avançar Round"),
-      ui_button_main([ui_click(act("pipe-create"))], "+ Criar Projeto")
+      ui_button_main([ui_click(act("pipe-run-phase"))], if st.pipe_job.active == 1 then "Executando..." else "Executar Fase (IA)"),
+      ui_button([ui_click(act("pipe-create"))], "+ Criar Projeto")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
       lc_ui_tab_btn(st.pipe_kind, "dev-v2", "Dev v2", act("pipe-dev-v2")),
@@ -163,8 +164,8 @@ fn lc_view_workflows_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Workflows Dinâmicos & Receitas", "Execução segura (std/embed caps SMT) + editor real YAML/JSON em SQLite", "settings", str(st.workflow_count) + " defs", [
-      ui_button([ui_click(act("wf-run"))], "Executar Receita"),
+    lc_ui_page_header("Workflows Dinâmicos & Receitas", "Execução assíncrona via worker IA (running -> completed/failed) + editor YAML/JSON em SQLite", "settings", str(st.workflow_count) + " defs", [
+      ui_button([ui_click(act("wf-run"))], if st.wf_job.active == 1 then "Executando..." else "Executar Receita"),
       ui_button_main([ui_click(act("wf-save"))], "+ Salvar Workflow")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
@@ -225,7 +226,7 @@ fn lc_view_mcp_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(10), ui_grow(1)], [
-    lc_ui_page_header("MCP Servers (18/29 Live + Custom CRUD)", "JSON-RPC 2.0 real em SQLite/FS + servidores externos stdio/http", "terminal", st.mcp_sel_server, [
+    lc_ui_page_header("MCP Servers (18/29 Live + Custom CRUD)", "In-process JSON-RPC 2.0 sobre SQLite/FS (18/29); servidores custom salvos em SQLite", "terminal", st.mcp_sel_server, [
       ui_button([ui_click(act("mcp-list-tools"))], "tools/list"),
       ui_button_main([ui_click(act("mcp-test"))], "Testar tools/call")
     ]),
@@ -250,7 +251,7 @@ fn lc_view_mcp_real(st, cb) =
         lc_ve_mcp_btn(st.mcp_sel_server, "jev-files", "jev-files", act),
         lc_ve_mcp_btn(st.mcp_sel_server, "skills", "skills", act)
       ]),
-      ui_code_numbered([ui_self("stretch"), ui_height(115)], "json", st.mcp_test_result)
+      ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.mcp_test_result)
     ]),
     lc_ui_section_card("Adicionar Servidor MCP Customizado (stdio / http)", "Salvo em SQLite mcp_custom_servers", [
       ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [

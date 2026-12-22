@@ -98,12 +98,19 @@ fn lc_view_memory_real(st, cb) =
         ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.obsidian_status)
       ])
     else if t == "dreaming" then
-      lc_ui_section_card("Dreaming & Candidatos Procedurais", "Quarentena anti-alucinação antes de promover para RULES/MEMORY", [
-        ui_code_numbered([ui_self("stretch"), ui_height(180)], "text", st.proc_cand_text)
+      lc_ui_section_card("Dreaming & Candidatos Procedurais", "Extrai candidatos via IA em quarentena antes de promover para RULES/MEMORY", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_button_main([ui_click(act("mem-run-dreaming"))], if st.mem_job.active == 1 then "Executando..." else "Executar Ciclo Dreaming")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(165)], "text", st.proc_cand_text)
       ])
     else if t == "summaries" then
-      lc_ui_section_card("Resumos & Atas Recentes", "Consolidado de reuniões e logs de sessão", [
-        ui_code_numbered([ui_self("stretch"), ui_height(180)], "text", st.meetings_list)
+      lc_ui_section_card("Resumos & Atas Recentes", "Gera resumo via IA (salvo em L1 + memory\\SUMMARIES.md) e lista atas", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_button_main([ui_click(act("mem-gen-summary"))], if st.mem_job.active == 1 then "Gerando..." else "Gerar Resumo (IA)")
+        ]),
+        if count(st.mem_summary_text) > 0 then ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.mem_summary_text) else ui_none(),
+        ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.meetings_list)
       ])
     else
       ui_col([ui_gap(10)], [
@@ -188,7 +195,7 @@ fn lc_view_repositories_real(st, cb) =
           ui_button([ui_click(act("ws-save"))], "Definir Workspace"),
           ui_button_main([ui_click(act("repo-scan"))], "Executar Scan Real")
         ]),
-        ui_code_numbered([ui_grow(1), ui_self("stretch")], "json", st.repo_scan_json)
+        ui_code_numbered([ui_grow(1), ui_self("stretch")], "text", st.repo_scan_json)
       ])
   ])
 
@@ -244,7 +251,7 @@ fn lc_view_eval_real(st, cb) =
           ui_input([ui_id("taint-in"), ui_grow(1), ui_submit(act("run-taint"))], "Texto para escanear...", st.taint_probe, fn(s) => inp("taint-probe", s)),
           ui_button_main([ui_click(act("run-taint"))], "Escanear")
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.taint_result)
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.taint_result)
       ])
     else if st.eval_tab == "rules" then
       ui_col([ui_gap(10)], [
@@ -286,6 +293,6 @@ fn lc_view_eval_real(st, cb) =
           ui_button([ui_click(act("eval-toggle-jit"))], if st.policy_jit == 1 then "JIT: ON" else "JIT: OFF"),
           ui_button_main([ui_click(act("run-policy"))], "Avaliar")
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.policy_result)
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.policy_result)
       ])
   ])

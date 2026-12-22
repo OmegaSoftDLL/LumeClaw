@@ -38,9 +38,10 @@ fn lc_view_cog_real(st, cb) =
       lc_ui_tab_btn(st.cog_tab, "calibration", "Frota & Calibração", act("cog-cal"))
     ]),
     if st.cog_tab == "race" then
-      lc_ui_section_card("Worktree Race (Git Worktrees Reais)", "Cria worktree temporário isolado, executa verificação e limpa ao terminar", [
+      lc_ui_section_card("Worktree Race (2 Candidatos em Git Worktrees)", "Cria worktrees temporários isolados, compara tempo/exit code e limpa ao terminar", [
         ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
-          ui_input([ui_id("rc-cmd"), ui_grow(1)], "lume --version", st.race_cmd_draft, fn(s) => inp("race-cmd", s)),
+          ui_input([ui_id("rc-cmd"), ui_grow(1)], "cand1: lume --version", st.race_cmd_draft, fn(s) => inp("race-cmd", s)),
+          ui_input([ui_id("rc-cmd2"), ui_grow(1)], "cand2: git status --short", st.race_cmd2_draft, fn(s) => inp("race-cmd2", s)),
           ui_button_main([ui_click(act("race-run-real"))], if st.race_job.active == 1 then "Rodando..." else "Executar Race Real"),
           ui_button([ui_click(act("git-worktree-list"))], "Listar Worktrees")
         ]),
@@ -71,7 +72,7 @@ fn lc_view_cog_real(st, cb) =
           ui_badge("danger", "auth: " + (if lc_sync_table_allowed("auth") == 0 then "BLOCKED" else "LEAK")),
           ui_badge("info", "default allowRemote=" + str(lc_mesh_default_allow_remote()))
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(155)], "json", st.mesh_status_json)
+        ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.mesh_status_json)
       ])
     else if st.cog_tab == "calibration" then
       ui_col([ui_gap(10)], [
@@ -87,7 +88,7 @@ fn lc_view_cog_real(st, cb) =
             ui_button([ui_click(act("fleet-check"))], "Manifest Frota")
           ]),
           ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.cal_props_text),
-          ui_code_numbered([ui_self("stretch"), ui_height(85)], "json", st.fleet_status)
+          ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.fleet_status)
         ])
       ])
     else
@@ -151,10 +152,12 @@ fn lc_view_a2a_real(st, cb) =
     lc_ui_section_card("Descoberta & Envio de Task A2A", "SSRF Guard ativo em todas as chamadas HTTP", [
       ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
         ui_input([ui_id("a2a-url"), ui_grow(1), ui_submit(act("a2a-probe"))], "http://127.0.0.1:18130", st.a2a_url, fn(s) => inp("a2a-url", s)),
+        ui_input([ui_id("a2a-sk"), ui_width(145)], "skill (ex.: code-review)", st.a2a_skill_draft, fn(s) => inp("a2a-skill", s)),
+        ui_input([ui_id("a2a-pr"), ui_grow(1)], "prompt da task...", st.a2a_prompt_draft, fn(s) => inp("a2a-prompt", s)),
         ui_button_main([ui_click(act("a2a-probe"))], "Descobrir"),
         ui_button([ui_click(act("a2a-submit"))], "Enviar Task")
       ]),
-      ui_code_numbered([ui_self("stretch"), ui_height(110)], "json", st.a2a_result)
+      ui_code_numbered([ui_self("stretch"), ui_height(110)], "text", st.a2a_result)
     ]),
     lc_ui_section_card("Histórico de Tasks A2A (SQLite a2a_task_history)", "Últimas 25 trocas", [
       ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.a2a_hist_text)
@@ -199,7 +202,7 @@ fn lc_view_browser_real(st, cb) =
         ui_button([ui_click(act("run-ssrf"))], "Validar URL"),
         ui_button_main([ui_click(act("browser-fetch"))], "Fetch Seguro")
       ]),
-      ui_code_numbered([ui_self("stretch"), ui_height(90)], "json", st.ssrf_result),
+      ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.ssrf_result),
       ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.browser_result)
     ]),
     lc_ui_section_card("Projeção A2UI ui://", "Whitelist declarativa (script sempre bloqueado)", [
@@ -209,7 +212,7 @@ fn lc_view_browser_real(st, cb) =
         ui_spacer(),
         ui_button_main([ui_click(act("a2ui-proj"))], "Projetar ui:// Card")
       ]),
-      ui_code_numbered([ui_self("stretch"), ui_height(85)], "json", st.a2ui_result)
+      ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.a2ui_result)
     ])
   ])
 
@@ -218,9 +221,11 @@ fn lc_view_design_real(st, cb) =
   let css = ":root {\n" + lc_dlock_export_css_var("bg", "#09090B") + "\n" + lc_dlock_export_css_var("surface", "#18181B") + "\n" + lc_dlock_export_css_var("accent", "#7C3AED") + "\n" + lc_dlock_export_css_var("ok", "#10B981") + "\n" + lc_dlock_export_css_var("warn", "#F59E0B") + "\n}" in
   let dtcg = "[\n  " + lc_dlock_export_dtcg_json("bg", "#09090B") + ",\n  " + lc_dlock_export_dtcg_json("surface", "#18181B") + ",\n  " + lc_dlock_export_dtcg_json("accent", "#7C3AED") + ",\n  " + lc_dlock_export_dtcg_json("ok", "#10B981") + "\n]" in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("LumeDesign Studio", "Tokens Zinc/Violet + Design Lock + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
+    lc_ui_page_header("LumeDesign Studio", "Tokens Zinc/Violet + Design Lock + Auditoria WCAG + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
+      ui_button_main([ui_click(act("design-export"))], "Exportar CSS/DTCG"),
       ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "DESBLOQUEAR DESIGN" else "TRAVAR DESIGN")
     ]),
+    ui_quiet(st.design_wcag_report),
     ui_row([ui_gap(10), ui_wrap()], [
       ui_card([ui_width(135), ui_bg(0xFF09090B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-950"), ui_quiet("#09090B")]),
       ui_card([ui_width(135), ui_bg(0xFF18181B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-900"), ui_quiet("#18181B")]),
@@ -253,13 +258,13 @@ fn lc_view_logs_real(st, cb) =
       lc_ui_kpi_tile("RAM Livre", str(st.avail_mb) + " MB", "de " + str(st.total_mb) + " MB", "ok", str(st.cores) + " cores", act("logs-refresh"))
     ]),
     lc_ui_section_card("Auditoria Recente", "Últimos eventos", [ui_code_numbered([ui_self("stretch"), ui_height(125)], "text", st.audit_list)]),
-    lc_ui_section_card("Prometheus (std/observe)", "Exposição 0.0.4", [ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.prom_metrics)])
+    lc_ui_section_card("Prometheus (std/observe)", "Snapshot local 0.0.4 com tokens/custo reais do SQLite; endpoint HTTP em GET /metrics do Companion", [ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.prom_metrics)])
   ])
 
 fn lc_view_help_real(st, cb) =
   let act = cb.act in
   let nav = cb.nav in
-  let md_manual = "## Manual Operacional LUMECLAW v1.0.0\n\nApp desktop nativo em Lume (`std/uikit` + `std/uidraw`, SQLite v178 do sistema operacional, OS Keychain via `std/keychain`).\n\n### O que já está operacional neste binário\n- **Auth Gate:** Argon2id (`std/password`) com lockout persistido no SQLite.\n- **Vault:** armazena segredos no OS Keychain (`std/keychain`) e audita `.npmrc`.\n- **Chat:** 4 lanes, provedores HTTP/SSE/NDJSON e CLIs (`agy`, `codex`, `kimi-cli`, `grok-cli`), streaming incremental de chunks, `Parar`, uso real quando informado pelo provedor.\n- **Permissões:** 12 switches e bypass global consultados antes de ações de shell, rede e escrita.\n- **Operação & Inteligência:** SubAgentes (107 seeds), Skills em disco, Kanban/CardModal, Tasks, Agendador, Pipeline/Workflows, Arena paralela, Codeburn (ledger real), RAG local, Memória (disco + SQLite + Obsidian push/pull), ArchMap a partir do scan, War-Room com serialização JSON e ordenação Kahn, Flight Recorder com spans e chave Ed25519 no Keychain, Eval Lab com suítes JSON.\n\n### Limitações conhecidas (documentadas sem stub)\n- Não embute Chromium/WebView2: Browser & Apps usa fetch sanitizado SSRF + projeção declarativa `ui://`.\n- Ambient DVR captura títulos de janelas via PowerShell (sem WinRT OCR).\n- Reuniões salva/publica texto em disco e SQLite (sem transcrição Whisper integrada).\n- PQC / qubit linear dependem do roteiro da linguagem Lume (ADR-009)." in
+  let md_manual = "## Manual Operacional LUMECLAW v1.0.0 (Honesto)\n\nApp desktop nativo em Lume (`std/uikit` + `std/uidraw`, SQLite v178 do sistema operacional, OS Keychain via `std/keychain`).\n\n### O que executa ao vivo neste binário\n- **Auth Gate:** Argon2id (`std/password`) com lockout persistido, TOTP RFC 6238 opcional (`pendência 571`: `std/hash` não é constant-time) e senhas mascaradas com olhinho.\n- **Vault:** armazena segredos no OS Keychain (`std/keychain`) com olhinho e audita `.npmrc`.\n- **Chat:** 4 lanes, provedores HTTP/SSE/NDJSON e CLIs (`agy`, `codex`, `grok-cli` JSONL limpo; `kimi-cli` ainda usa `-p`), fila FIFO por lane, anexos lidos/redigidos, Budget Guard e Adversarial Guard.\n- **Terminais:** 8 abas ConPTY (`T1`..`T8`) com `Abrir Shell` interativo ou comando único.\n- **Permissões:** 12 switches + Datalog dinâmico com caminhos reais e Kill Switch.\n- **Operação & Inteligência:** SubAgentes (107 seeds + botão `Executar`), Skills dinâmicas em disco, Kanban/CardModal, Tasks, Agendador (cron + triggers + daemon contínuo `--loop ... 0`), Arena paralela, Codeburn (custo estimado micro-USD), RAG local (ingestão async via `--kb-ingest`), Memória (`SOUL/USER/RULES/MEMORY.md` + `Resumos`/`Dreaming` via IA + Obsidian), Memory Graph async, ArchMap dinâmico, War-Room Kahn (`terminal`/`rag`/`gate`/`agent`/`output`), Flight Recorder Ed25519 + OTLP async, Eval Lab e Race 2 candidatos (`--race-worktree`).\n\n### Limitações conhecidas (ainda parciais)\n- **Pipeline & Workflows:** executam worker IA por fase/receita, sem orquestrador autônomo multi-coder/evaluator completo.\n- **Browser & Apps:** sem Chromium/WebView2; usa fetch sanitizado SSRF + projeção `ui://`.\n- **Ambient DVR:** captura títulos de janelas sob demanda via PowerShell (sem WinRT OCR).\n- **Voz:** HTTP Whisper (OpenAI/Groq) com chave no Keychain; sem microfone ou Whisper local.\n- **Canais (TG/DC/SL/WA):** flags locais + tokens no Vault; sem polling/webhook contínuo.\n- **Certificados:** `2/10` binários `badge: verified` (`archmap`, `installer`); demais aguardam correção `[K0014]` na Lume." in
   let md_keys = "## Atalhos & Slash Commands\n\n### Atalhos Globais\n- **Ctrl+K** -- Command Palette (rotas, workspaces, sessões e skills)\n- **F1** -- Abrir este Manual\n- **Ctrl+L** -- Bloquear sessão (Argon2id)\n- **Alt+M** -- Sondar áudio WASAPI\n\n### Slash Commands no Chat\n- `/help` -- Manual\n- `/diff` -- Visual Diff Git\n- `/arena` -- Arena paralela\n- `/meetings` -- Reuniões\n- `/health` -- Saúde & Kill Switch\n- `/checkpoint` -- Flight Recorder" in
   let md_fix = "## Solução de Problemas\n\n- **Provedor retorna 401:** abra **Vault** e salve a chave (A-Z, 0-9 e _, 2-64 chars) no OS Keychain.\n- **CLI `agy`, `codex`, `kimi` ou `grok` ausente:** instale no PATH e clique **Re-escanear CLIs** em **Configurações**.\n- **Ação bloqueada por permissão:** confira os switches em **Permissões**.\n- **Selo Ed25519 recusado no Flight Recorder:** execute ao menos um turno de chat ou ação que gere spans em `flight_spans`.\n- **Ciclo detectado no War-Room:** a ordenação topológica Kahn bloqueia DAGs com ciclo." in
   ui_col([ui_gap(10), ui_grow(1)], [

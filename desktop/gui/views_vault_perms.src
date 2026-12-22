@@ -89,7 +89,7 @@ fn lc_view_vault_real(st, cb) =
       ),
       if count(st.vault_audit_json) > 0 then
         lc_ui_section_card("Resultado da Auditoria & Teste de Conexão", "Executado via lumeclaw-cli.exe (não-bloqueante)", [
-          ui_code_numbered([ui_self("stretch"), ui_height(90)], "json", st.vault_audit_json)
+          ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.vault_audit_json)
         ])
       else ui_none(),
       lc_ui_section_card("Salvar ou Atualizar Segredo no OS Keychain", "Qualquer chave built-in ou customizada (gravada via std/keychain)", [
@@ -268,13 +268,13 @@ fn lc_view_settings_real(st, cb) =
         ])
       ])
     else if st.set_tab == "sync" then
-      lc_ui_section_card("Sync E2EE Multi-PC (X25519 + AES-256-GCM)", "Constrói e verifica bundle assinado via live_sync_engine.src", [
+      lc_ui_section_card("Sync E2EE Multi-PC (X25519 + AES-256-GCM)", "Roundtrip criptográfico local entre chaves de teste; peers salvos em SQLite (sem sync remoto automático)", [
         ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
           ui_input([ui_id("sync-peers"), ui_grow(1)], "Dell-G3,NOTACER,950NBK", st.set_sync_peers, fn(s) => inp("sync-peers", s)),
           ui_button([ui_click(act("sync-peers-save"))], "Salvar Peers"),
           ui_button_main([ui_click(act("sync-e2ee-test"))], "Testar Roundtrip E2EE Agora")
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sync_test_result)
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.sync_test_result)
       ])
     else if st.set_tab == "frota" then
       lc_ui_section_card("Frota ODSI, Pacotes & Licença", "Manifesto real via lumeclaw-release.exe --manifest-all", [
@@ -283,7 +283,7 @@ fn lc_view_settings_real(st, cb) =
           ui_badge("info", "Ed25519 kid: 1494178398f756ce"),
           ui_badge("ok", "Pacotes: " + st.mod_packs_str)
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.fleet_status)
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.fleet_status)
       ])
     else if st.set_tab == "diag" then
       lc_ui_section_card("Diagnóstico & Auto-Heal", "Sondagem Win32 / SQLite / Integridade", [
@@ -327,7 +327,7 @@ fn lc_view_settings_real(st, cb) =
             ui_spacer(),
             ui_badge("info", if st.cli_job.active == 1 then "Escaneando PATH..." else str(st.providers_found) + " CLIs")
           ]),
-          ui_code_numbered([ui_self("stretch"), ui_height(110)], "json", st.cli_discovery_json)
+          ui_code_numbered([ui_self("stretch"), ui_height(110)], "text", st.cli_discovery_json)
         ])
       ])
   ])

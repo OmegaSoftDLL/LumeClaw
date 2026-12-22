@@ -1,11 +1,12 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`v1.0.0` WAVE 8 & 3RD-AUDIT REMEDIATED — `PARTIAL` (2026-12-22): `29/32` Desktop routes (`--headless-check` `boot_ms: 974`, `841` installed, `--p0-self-test` `{"ok":true}`), `40` CLI commands (`codex`/`grok-cli`/`agy` clean JSONL + real tokens + `conversation_id`; JSON `--ai-chat agy` for daemon; `--seed-agents` async), `10` PE64 executables (`2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,403,174` B, SHA-256 `b971c095ebd0af7042f28585ce5469f5a1b1beae4c6b9fa79c896cb80af929a5`, matched in `release/SHA256SUMS`).**
+> **Current Phase:** **`v1.0.0` EXTERNAL-AUDIT + CLEAN-UI REMEDIATED — `PARTIAL` (2026-12-22): `29/32` Desktop routes (zero raw JSON placeholders/dumps, `--headless-check` `boot_ms: 639`, `836` installed, `--p0-self-test` `{"ok":true}`), `42` CLI commands (`hio_resolve` fix for git/worktree/ambient, 2-cand `--race-worktree`, `--kb-ingest`, `--mem-graph-json`, `--ai-stream agy`), `10` PE64 executables (`2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,430,310` B, SHA-256 `60547de9fda0916ea88d8eb6bd76c9767958335d543ba01441078e28f6abc4d5`, matched in `release/SHA256SUMS`, clean `DIR_STILL_EXISTS=False`).**
 > **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** (including the full **"Known Limitations & Open Pendencies (NOT Completed)"** table).
 
 ## Open Pendencies & Known Limitations (NOT Done)
 
 - **Never claim `DONE` for items below** — full details and status table live in [MASTER_TRACKING.md](MASTER_TRACKING.md):
+  - `lumeclaw-release.exe --manifest-all` currently returns `unknown command` (displayed cleanly in Portuguese inside the UI; fleet rollout still pending).
   - `kimi-cli` (`2.4.1`) still uses `-p` on argv and local auth grant returned invalid; `ollama` (`127.0.0.1:11434`) was offline during verification.
   - Omnichannel (`Telegram`/`Discord`/`Slack`/`WhatsApp`): flags + Vault slots only (no live polling/webhook daemon).
   - Voice STT: requires OpenAI/Groq API key in Keychain (no local Whisper binary or live mic capture).
@@ -14,8 +15,8 @@
   - Desktop UI: `29/32` OmegaClaw routes (`Limpar` wraps at `1360px`); `11/29` external OAuth MCP servers not live-wired.
   - Formal binary certs: only `2/10` `badge: "verified"` (`lumeclaw-archmap.exe`, `lumeclaw-installer.exe`); `8/10` blocked by Lume `[K0014]`.
   - TOTP: `std/hash` `hmac_sha1` and Base32 decode are not constant-time in the key (**`pendência 571`**, CT HMAC planned after `2026.51.27`; `key_raw`/`key_b32` silences `[C0009]` without removing timing risk; `std/lcrypto_tls` `lcs_*` is CT today if migrating to SHA-256).
-  - Lume toolchain open items: `pendência 564`, `pendência 571`, `6` unrelated stdlib test failures, and post-`2026.51.26` items `426`–`436` / `442`–`444` (`std/pqc`, linear `qubit`).
-  - Release & rollout pending: production Ed25519 signing (`kid 1494178398f756ce`), tri-machine deploy (`NOTACER`, `950NBK`), and silent uninstall E2E timing (`DIR_STILL_EXISTS=True` at 800ms).
+  - Lume toolchain open items: `pendência 564`, `pendência 571`, `7` unrelated stdlib test failures (`test_capture_gdi`, `test_capture_open_and_frames`, `test_calls_and_sessions_run_confined_node`, `test_every_language_runs_confined`, `test_run_flags_reach_the_compiler`, `test_isolated_c_when_installed`, `test_isolated_cpp_when_installed`, plus expected subprocess `test_stack_limit`), and post-`2026.51.26` items `426`–`436` / `442`–`444` (`std/pqc`, linear `qubit`).
+  - Release & rollout pending: production Ed25519 signing (`kid 1494178398f756ce`) and tri-machine deploy (`NOTACER`, `950NBK`).
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---

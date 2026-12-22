@@ -92,6 +92,36 @@ priv fn lc_dmn_run_tasks_go(db, rows, now_u: int, dry_run: int, checked: int, du
       lc_dmn_run_tasks_go(db, rest, now_u, dry_run, checked + 1, due_n + res.due, ran_n + res.ran, inv_n + res.invalid, skip_n + res.skipped, fail_n + res.failed)
     _ => lc_dmn_run_tasks_go(db, rest, now_u, dry_run, checked, due_n, ran_n, inv_n, skip_n, fail_n)
 
+priv fn lc_dmn_eval_trigger(db, id: str, name: str, ttype: str, pat: str, atype: str, en: int, cd_sec: int, last_s: int, now_u: int, dry_run: int) -> int =
+  if lc_trig_should_fire(en, now_u, last_s, cd_sec) != 1 then 0
+  else
+    let file_hit = if count(pat) > 0 and fs_path_exists(pat) == 1 then 1 else 0 in
+    let aud_hit = if file_hit == 0 and count(pat) > 0 then
+      let q = sqlite_query(db, "SELECT COUNT(*) FROM audit_log WHERE detail LIKE ?1 OR action LIKE ?1;", ["%" + pat + "%"]) in
+      if q.ok == 1 then match q.rows
+        Cons(Cons(c, _), _) => if toint(c) > 0 then 1 else 0
+        _ => 0
+      else 0
+    else 0 in
+    if file_hit == 1 or aud_hit == 1 then
+      if dry_run == 1 then 1
+      else
+        let au = lc_repo_audit_append(db, "trigger", atype, "lumeclaw-daemon", id + ":" + name + ":" + pat) in
+        let up = sqlite_query(db, "UPDATE event_triggers SET last_fired_at = datetime(?2, 'unixepoch') WHERE id = ?1;", [id, str(now_u)]) in
+        if au == 1 and up.ok == 1 then 1 else 0
+    else 0
+
+priv fn lc_dmn_run_triggers_go(db, rows, now_u: int, dry_run: int, checked: int, fired: int) = match rows
+  Nil => {checked: checked, fired: fired}
+  Cons(r, rest) => match r
+    Cons(id, Cons(nm, Cons(tt, Cons(pat, Cons(at, Cons(en_s, Cons(cd_s, Cons(lf_s, m)))))))) =>
+      let f = lc_dmn_eval_trigger(db, id, nm, tt, pat, at, toint(en_s), toint(cd_s), toint(lf_s), now_u, dry_run) in
+      lc_dmn_run_triggers_go(db, rest, now_u, dry_run, checked + 1, fired + f)
+    _ => lc_dmn_run_triggers_go(db, rest, now_u, dry_run, checked, fired)
+
+priv fn lc_dmn_ensure_triggers(db) -> int =
+  (sqlite_exec(db, "CREATE TABLE IF NOT EXISTS event_triggers (id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger_type TEXT NOT NULL, target_pattern TEXT NOT NULL, action_type TEXT NOT NULL, action_text TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, cooldown_sec INTEGER NOT NULL DEFAULT 60, last_fired_at TEXT, created_at TEXT NOT NULL);")).ok
+
 fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
   let ks = lc_srepo_kill_switch_get(db) in
   if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
@@ -104,13 +134,16 @@ fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
     ]))
   else
     let em = lc_dmn_ensure_meta(db) in
+    let et = lc_dmn_ensure_triggers(db) in
     let au = lc_repo_audit_append(db, "daemon", "heartbeat-tick", "lumeclaw-daemon", "ok") in
     let acnt = lc_repo_audit_count(db) in
     let q = sqlite_query(db, "SELECT s.id, s.name, s.cron_expr, COALESCE(m.prompt,''), COALESCE(m.provider,'ollama'), COALESCE(m.model,'qwen2.5:7b'), COALESCE(CAST(strftime('%s', s.last_run_at) AS INTEGER), 0) FROM scheduled_tasks s LEFT JOIN scheduled_task_meta m ON m.task_id = s.id WHERE s.enabled = 1;", Nil) in
     let stats = if q.ok == 1 then lc_dmn_run_tasks_go(db, q.rows, now_u, dry_run, 0, 0, 0, 0, 0, 0) else {checked: 0, due: 0, ran: 0, invalid: 0, skipped: 0, failed: 0} in
+    let qt = sqlite_query(db, "SELECT id, name, trigger_type, target_pattern, action_type, COALESCE(enabled,1), COALESCE(cooldown_sec,60), COALESCE(CAST(strftime('%s', last_fired_at) AS INTEGER), 0) FROM event_triggers WHERE enabled = 1;", Nil) in
+    let tstats = if qt.ok == 1 then lc_dmn_run_triggers_go(db, qt.rows, now_u, dry_run, 0, 0) else {checked: 0, fired: 0} in
     let prom = lc_obs_record_genai_metrics("lumeclaw-daemon", OpBuildVerify, "local", "heartbeat", 0, 0, 0, 100) in
     json_write(jv_obj([
-      jv_field("ok", jv_bool(em == 1 and au == 1 and q.ok == 1)),
+      jv_field("ok", jv_bool(em == 1 and et == 1 and au == 1 and q.ok == 1)),
       jv_field("executed", jv_bool(true)),
       jv_field("kill_switch_engaged", jv_bool(false)),
       jv_field("enabled_scheduled_tasks", jv_int(stats.checked)),
@@ -119,6 +152,8 @@ fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
       jv_field("invalid_cron_tasks", jv_int(stats.invalid)),
       jv_field("skipped_tasks", jv_int(stats.skipped)),
       jv_field("failed_tasks", jv_int(stats.failed)),
+      jv_field("triggers_checked", jv_int(tstats.checked)),
+      jv_field("triggers_fired", jv_int(tstats.fired)),
       jv_field("audit_count", jv_int(acnt)),
       jv_field("metrics_bytes", jv_int(count(prom)))
     ]))
@@ -258,8 +293,14 @@ fn test_lc_dmn_due_cron_evaluation() =
       _ => ""
     else "" in
     let lp = json_parse(lc_dmn_loop_path_json(":memory:", 10, 2)) in
+    let et = lc_dmn_ensure_triggers(o.db) in
+    let tr_ins = sqlite_query(o.db, "INSERT INTO event_triggers (id, name, trigger_type, target_pattern, action_type, action_text, enabled, cooldown_sec, created_at) VALUES ('tr-t1', 'HeartbeatWatch', 'event', 'heartbeat-tick', 'notify', 'check', 1, 60, datetime('now'));", Nil) in
+    let t_f1 = json_parse(lc_dmn_tick_db_at(o.db, 1735000100, 0)) in
+    let t_f2 = json_parse(lc_dmn_tick_db_at(o.db, 1735000110, 0)) in
     let cl = sqlite_close(o.db) in
-    s1.ok == 1 and s2 == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and t_dup.ok == 1 and cl == 1 and
+    s1.ok == 1 and s2 == 1 and et == 1 and tr_ins.ok == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and t_dup.ok == 1 and cl == 1 and
+    t_f1.ok and json_int(json_get(t_f1.value, "triggers_fired")) == 1 and
+    t_f2.ok and json_int(json_get(t_f2.value, "triggers_fired")) == 0 and
     p.ok and json_int(json_get(p.value, "enabled_scheduled_tasks")) == 4 and
     json_int(json_get(p.value, "invalid_cron_tasks")) == 1 and
     json_int(json_get(p.value, "due_tasks")) == 1 and

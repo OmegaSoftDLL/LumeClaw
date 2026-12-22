@@ -25,7 +25,7 @@ fn lc_view_hoje(st, cb) =
         ui_button_quiet([ui_click(nav("arena"))], "Arena 2x-4x"),
         ui_button_quiet([ui_click(nav("tasks"))], "Tasks"),
         ui_button_quiet([ui_click(nav("meetings"))], "Reuniões"),
-        ui_button_quiet([ui_click(act("probe-audio"))], "Áudio WASAPI"),
+        ui_button_quiet([ui_click(act("probe-audio"))], "Sondar Mudo WASAPI"),
         ui_button_quiet([ui_click(nav("a2a"))], "Federação A2A"),
         ui_button([ui_click(act("palette"))], "Buscar Ctrl+K"),
         ui_button([ui_click(act("quick-ask"))], "Quick-Ask"),
@@ -58,7 +58,7 @@ fn lc_view_hoje(st, cb) =
       ui_row([ui_align("center"), ui_gap(10)], [
         ui_col([ui_grow(1), ui_gap(2)], [
           ui_text(st.night_briefing),
-          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 40 comandos")
+          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 42 comandos")
         ]),
         ui_row([ui_gap(6), ui_shrink(0), ui_align("center")], [
           ui_button_main([ui_click(act("night-shift"))], "Rodar agora"),
@@ -66,7 +66,7 @@ fn lc_view_hoje(st, cb) =
         ])
       ])
     ]),
-    lc_ui_section_card("Autopilot Command Bar", "Envia direto para o provedor real ativo no Chat ou /help, /diff, /arena, /meetings", [
+    lc_ui_section_card("Autopilot Command Bar", "Envia comando direto ao Chat ativo (ou /help, /diff, /arena, /meetings)", [
       ui_row([ui_gap(8), ui_align("center")], [
         ui_input([ui_id("auto-in"), ui_grow(1), ui_submit(act("auto-send"))], "O que o LUMECLAW deve executar agora?", st.autopilot_draft, fn(s) => inp("autopilot", s)),
         ui_button_main([ui_click(act("auto-send"))], "Executar")
@@ -150,7 +150,7 @@ fn lc_view_chat(st, cb) =
       ui_spacer(),
       ui_button_quiet([ui_click(act("chat-attach-toggle"))], "Anexar"),
       ui_button_quiet([ui_click(act("chat-voice-toggle"))], "Voz"),
-      ui_button_quiet([ui_click(act("chat-checkpoint"))], "+ CK"),
+      ui_button_quiet([ui_click(act("chat-checkpoint"))], "+ Snapshot"),
       ui_button_quiet([ui_click(act("toggle-ck-drawer"))], if st.ck_drawer_open == 1 then "Fechar CK" else "CKs"),
       ui_button_quiet([ui_click(act("toggle-diff-dock"))], if st.diff_open == 1 then "Fechar Diff" else "Diff"),
       ui_button_quiet([ui_click(act("toggle-term-dock"))], if st.term_dock_open == 1 then "Fechar Term" else "Term"),
@@ -225,6 +225,7 @@ fn lc_view_chat(st, cb) =
           lc_ui_tab_btn(str(st.term_tab), "7", "T7", act("term-tab:7")),
           lc_ui_tab_btn(str(st.term_tab), "8", "T8", act("term-tab:8")),
           ui_input([ui_id("term-cmd"), ui_grow(1), ui_submit(act("term-run-custom"))], "Comando (ex.: dir, git status, lume --version)...", st.term_cmd_draft, fn(s) => inp("term-cmd", s)),
+          ui_button([ui_click(act("term-open-shell"))], "Abrir Shell"),
           ui_button_main([ui_click(act("term-run-custom"))], "Rodar"),
           ui_button_quiet([ui_click(act("term-stop"))], "Kill"),
           ui_button_quiet([ui_click(act("term-clear"))], "Clear")
