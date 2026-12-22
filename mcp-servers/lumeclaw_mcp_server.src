@@ -9,10 +9,10 @@ use protocols/mcp/mcp_stdio
 use protocols/mcp/mcp_2026_spec
 use orchestration/agents_catalog
 
-fn lc_mcpsrv_supported_count() -> int = 10
+fn lc_mcpsrv_supported_count() -> int = 18
 
 fn lc_mcpsrv_is_supported(server_name: str) -> int =
-    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" or server_name == "knowledge-base" or server_name == "lumeclaw-skills" or server_name == "lumeclaw-pipeline-control" or server_name == "lumeclaw-swarm" or server_name == "lumeclaw-dynamic-workflows" or server_name == "repo-graph" or server_name == "lumeclaw-preview" then
+    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" or server_name == "knowledge-base" or server_name == "lumeclaw-skills" or server_name == "lumeclaw-pipeline-control" or server_name == "lumeclaw-swarm" or server_name == "lumeclaw-dynamic-workflows" or server_name == "repo-graph" or server_name == "lumeclaw-preview" or server_name == "lumeclaw-telegram" or server_name == "lumeclaw-toolscript" or server_name == "lumeclaw-user-question" or server_name == "graph-search" or server_name == "local-agents" or server_name == "local-llm" or server_name == "jev-files" or server_name == "skills" then
         1
     else
         0
@@ -41,7 +41,15 @@ fn lc_mcpsrv_version_json() -> str =
       jv_str("lumeclaw-swarm"),
       jv_str("lumeclaw-dynamic-workflows"),
       jv_str("repo-graph"),
-      jv_str("lumeclaw-preview")
+      jv_str("lumeclaw-preview"),
+      jv_str("lumeclaw-telegram"),
+      jv_str("lumeclaw-toolscript"),
+      jv_str("lumeclaw-user-question"),
+      jv_str("graph-search"),
+      jv_str("local-agents"),
+      jv_str("local-llm"),
+      jv_str("jev-files"),
+      jv_str("skills")
     ])),
     jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
     jv_field("platform", jv_str(os_platform()))
@@ -128,6 +136,6 @@ fn lc_mcpsrv_dispatch() -> str =
 fn test_lc_mcpsrv_self_test() =
     let st = lc_mcpsrv_self_test_json() in
     let p = json_parse(st) in
-    lc_mcpsrv_is_supported("lumeclaw-kanban") == 1 and lc_mcpsrv_is_supported("unknown-mcp") == 0 and p.ok and json_bool(json_get(p.value, "ok")) and json_bool(json_get(p.value, "board_list_ok"))
+    lc_mcpsrv_supported_count() == 18 and lc_mcpsrv_is_supported("lumeclaw-kanban") == 1 and lc_mcpsrv_is_supported("jev-files") == 1 and lc_mcpsrv_is_supported("unknown-mcp") == 0 and p.ok and json_bool(json_get(p.value, "ok")) and json_bool(json_get(p.value, "board_list_ok"))
 
 print lc_mcpsrv_dispatch()

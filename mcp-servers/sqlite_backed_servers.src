@@ -7,6 +7,7 @@ use protocols/mcp/mcp_stdio
 use mcp-servers/shared/server_core
 use core/db/schema_v178
 use core/db/repos
+use core/security/path_guard
 
 priv fn lc_mcpsq_tools_for(server_name: str) =
   if server_name == "lumeclaw-kanban" then
@@ -61,7 +62,57 @@ priv fn lc_mcpsq_tools_for(server_name: str) =
       lc_mcps_tool_def("eval_suite_save", "Save eval suite specification"),
       lc_mcps_tool_def("eval_suite_count", "Count eval suites")
     ])
+  else if server_name == "lumeclaw-telegram" then
+    jv_arr([
+      lc_mcps_tool_def("telegram_queue", "Queue outbound Telegram notification"),
+      lc_mcps_tool_def("telegram_count", "Count queued Telegram messages")
+    ])
+  else if server_name == "lumeclaw-toolscript" then
+    jv_arr([
+      lc_mcps_tool_def("toolscript_save", "Save sandboxed ToolScript definition"),
+      lc_mcps_tool_def("toolscript_count", "Count saved ToolScript definitions")
+    ])
+  else if server_name == "lumeclaw-user-question" then
+    jv_arr([
+      lc_mcps_tool_def("question_record", "Record interactive user confirmation"),
+      lc_mcps_tool_def("question_count", "Count recorded user confirmations")
+    ])
+  else if server_name == "graph-search" then
+    jv_arr([
+      lc_mcps_tool_def("graph_link", "Store memory graph edge"),
+      lc_mcps_tool_def("graph_edge_count", "Count memory graph edges")
+    ])
+  else if server_name == "local-agents" then
+    jv_arr([
+      lc_mcps_tool_def("local_agent_dispatch", "Record local sub-agent dispatch"),
+      lc_mcps_tool_def("local_agent_runs", "Count dispatched local agent runs")
+    ])
+  else if server_name == "local-llm" then
+    jv_arr([
+      lc_mcps_tool_def("local_llm_log", "Log local Ollama/LM Studio event"),
+      lc_mcps_tool_def("local_llm_event_count", "Count local LLM router events")
+    ])
+  else if server_name == "jev-files" then
+    jv_arr([
+      lc_mcps_tool_def("file_check_path", "Validate workspace path against traversal/UNC"),
+      lc_mcps_tool_def("file_exists_guarded", "Check file existence strictly inside workspace root")
+    ])
+  else if server_name == "skills" then
+    jv_arr([
+      lc_mcps_tool_def("skills_list_dir", "List built-in skill entries in skills/"),
+      lc_mcps_tool_def("skills_read_guarded", "Read a skill markdown file safely")
+    ])
   else jv_arr(Nil)
+
+priv fn lc_mcpsq_count_nl_entries(s: str, i: int, n: int, in_tok: int, acc: int) -> int =
+    if i >= n then
+        (if in_tok == 1 then acc + 1 else acc)
+    else
+        let c = ord_at(s, i) in
+        if c == 10 or c == 13 then
+            lc_mcpsq_count_nl_entries(s, i + 1, n, 0, if in_tok == 1 then acc + 1 else acc)
+        else
+            lc_mcpsq_count_nl_entries(s, i + 1, n, 1, acc)
 
 priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
   let tool = prep.tool_name in
@@ -186,6 +237,97 @@ priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
         Nil => 0
         Cons(cell, more) => toint(cell) in
     lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-telegram" and tool == "telegram_queue" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO omnichannel_messages (id, channel, external_id, sender, body, verified, created_at) VALUES (?1, 'telegram', ?2, ?3, ?4, 1, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "chat_id")), json_str(json_get(args, "sender")), json_str(json_get(args, "body"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-telegram" and tool == "telegram_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM omnichannel_messages WHERE channel = 'telegram';", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-toolscript" and tool == "toolscript_save" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'));", ["toolscript:" + json_str(json_get(args, "id")), json_str(json_get(args, "source"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-toolscript" and tool == "toolscript_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM settings WHERE key LIKE 'toolscript:%';", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-user-question" and tool == "question_record" then
+    let r = sqlite_query(db, "INSERT INTO activity_log (kind, summary, created_at) VALUES ('user-question', ?1, datetime('now'));", [json_str(json_get(args, "question"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-user-question" and tool == "question_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM activity_log WHERE kind = 'user-question';", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "graph-search" and tool == "graph_link" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO semantic_memories (id, scope, scope_id, tier, content, created_at) VALUES (?1, ?2, ?3, 'L1-edge', ?4, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "scope")), json_str(json_get(args, "scope_id")), json_str(json_get(args, "edge"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "graph-search" and tool == "graph_edge_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM semantic_memories WHERE tier = 'L1-edge';", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "local-agents" and tool == "local_agent_dispatch" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO flight_runs (id, label, status, started_at) VALUES (?1, ?2, 'dispatched', datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "label"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "local-agents" and tool == "local_agent_runs" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM flight_runs;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "local-llm" and tool == "local_llm_log" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO router_events (id, session_id, provider, model, reason, latency_ms, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "session_id")), json_str(json_get(args, "provider")), json_str(json_get(args, "model")), json_str(json_get(args, "reason")), str(json_int(json_get(args, "latency_ms")))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "local-llm" and tool == "local_llm_event_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM router_events;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "jev-files" and tool == "file_check_path" then
+    let g = lc_path_within_root(json_str(json_get(args, "root")), json_str(json_get(args, "path"))) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("allowed", jv_bool(g.ok == 1)), jv_field("normalized", jv_str(g.normalized)), jv_field("reason", jv_str(g.reason))])), if g.ok == 1 then 0 else 1))
+  else if server_name == "jev-files" and tool == "file_exists_guarded" then
+    let g = lc_path_within_root(json_str(json_get(args, "root")), json_str(json_get(args, "path"))) in
+    if g.ok != 1 then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("allowed", jv_bool(false)), jv_field("exists", jv_bool(false)), jv_field("reason", jv_str(g.reason))])), 1))
+    else
+      let ex = if fs_path_exists(g.normalized) == 1 then true else false in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("allowed", jv_bool(true)), jv_field("exists", jv_bool(ex)), jv_field("normalized", jv_str(g.normalized))])), 0))
+  else if server_name == "skills" and tool == "skills_list_dir" then
+    let raw = if fs_path_exists("skills") == 1 then fs_read_dir("skills") else "" in
+    let cnt = lc_mcpsq_count_nl_entries(raw, 0, count(raw), 0, 0) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("dir", jv_str("skills")), jv_field("entries", jv_int(cnt))])), 0))
+  else if server_name == "skills" and tool == "skills_read_guarded" then
+    let slug = json_str(json_get(args, "slug")) in
+    let rel = slug + ".md" in
+    let g = lc_path_within_root("skills", rel) in
+    if g.ok != 1 then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("allowed", jv_bool(false)), jv_field("reason", jv_str(g.reason))])), 1))
+    else if fs_path_exists(g.normalized) != 1 then
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("allowed", jv_bool(true)), jv_field("found", jv_bool(false))])), 1))
+    else
+      let body = fs_read_file(g.normalized) in
+      lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("allowed", jv_bool(true)), jv_field("found", jv_bool(true)), jv_field("bytes", jv_int(count(body)))])), 0))
   else lc_mcps_err_envelope(prep.id_val, 0 - 32602, "unknown tool: " + tool)
 
 fn lc_mcpsq_handle_raw(db, server_name: str, req_json: str) -> str =
@@ -267,3 +409,36 @@ fn test_lc_mcpsq_live_framed_roundtrip() =
     lc_mcpsq_is_err(r_wf) == 0 and str_find(r_wfc, "1", 0) >= 0 and
     lc_mcpsq_is_err(r_rg) == 0 and str_find(r_rgc, "1", 0) >= 0 and
     lc_mcpsq_is_err(r_pv) == 0 and str_find(r_pvc, "1", 0) >= 0 and cl == 1
+
+fn test_lc_mcpsq_extended_8_servers_and_path_guard() =
+  let o = lc_db_open(":memory:") in
+  if o.ok != 1 then false
+  else
+    let db = o.db in
+    let s = lc_db_apply_schema(db) in
+    let r_tg = lc_mcpsq_handle_raw(db, "lumeclaw-telegram", lc_mcpsq_make_req(1, "telegram_queue", jv_obj([jv_field("id", jv_str("tg1")), jv_field("chat_id", jv_str("c1")), jv_field("sender", jv_str("bot")), jv_field("body", jv_str("hi"))]), 1)) in
+    let r_tgc = lc_mcpsq_handle_raw(db, "lumeclaw-telegram", lc_mcpsq_make_req(2, "telegram_count", jv_obj(Nil), 1)) in
+    let r_ts = lc_mcpsq_handle_raw(db, "lumeclaw-toolscript", lc_mcpsq_make_req(3, "toolscript_save", jv_obj([jv_field("id", jv_str("s1")), jv_field("source", jv_str("fn f()=1"))]), 1)) in
+    let r_tsc = lc_mcpsq_handle_raw(db, "lumeclaw-toolscript", lc_mcpsq_make_req(4, "toolscript_count", jv_obj(Nil), 1)) in
+    let r_uq = lc_mcpsq_handle_raw(db, "lumeclaw-user-question", lc_mcpsq_make_req(5, "question_record", jv_obj([jv_field("question", jv_str("Proceed?"))]), 1)) in
+    let r_uqc = lc_mcpsq_handle_raw(db, "lumeclaw-user-question", lc_mcpsq_make_req(6, "question_count", jv_obj(Nil), 1)) in
+    let r_gs = lc_mcpsq_handle_raw(db, "graph-search", lc_mcpsq_make_req(7, "graph_link", jv_obj([jv_field("id", jv_str("e1")), jv_field("scope", jv_str("workspace")), jv_field("scope_id", jv_str("w1")), jv_field("edge", jv_str("a->b"))]), 1)) in
+    let r_gsc = lc_mcpsq_handle_raw(db, "graph-search", lc_mcpsq_make_req(8, "graph_edge_count", jv_obj(Nil), 1)) in
+    let r_la = lc_mcpsq_handle_raw(db, "local-agents", lc_mcpsq_make_req(9, "local_agent_dispatch", jv_obj([jv_field("id", jv_str("la1")), jv_field("label", jv_str("audit"))]), 1)) in
+    let r_lac = lc_mcpsq_handle_raw(db, "local-agents", lc_mcpsq_make_req(10, "local_agent_runs", jv_obj(Nil), 1)) in
+    let r_ll = lc_mcpsq_handle_raw(db, "local-llm", lc_mcpsq_make_req(11, "local_llm_log", jv_obj([jv_field("id", jv_str("ll1")), jv_field("session_id", jv_str("s1")), jv_field("provider", jv_str("ollama")), jv_field("model", jv_str("qwen2.5")), jv_field("reason", jv_str("local")), jv_field("latency_ms", jv_int(42))]), 1)) in
+    let r_llc = lc_mcpsq_handle_raw(db, "local-llm", lc_mcpsq_make_req(12, "local_llm_event_count", jv_obj(Nil), 1)) in
+    let r_jf_ok = lc_mcpsq_handle_raw(db, "jev-files", lc_mcpsq_make_req(13, "file_check_path", jv_obj([jv_field("root", jv_str("C:\\work\\app")), jv_field("path", jv_str("core\\main.src"))]), 1)) in
+    let r_jf_bad = lc_mcpsq_handle_raw(db, "jev-files", lc_mcpsq_make_req(14, "file_check_path", jv_obj([jv_field("root", jv_str("C:\\work\\app")), jv_field("path", jv_str("..\\..\\etc\\passwd"))]), 1)) in
+    let r_sk_dir = lc_mcpsq_handle_raw(db, "skills", lc_mcpsq_make_req(15, "skills_list_dir", jv_obj(Nil), 1)) in
+    let r_sk_bad = lc_mcpsq_handle_raw(db, "skills", lc_mcpsq_make_req(16, "skills_read_guarded", jv_obj([jv_field("slug", jv_str("../../MEMORY"))]), 1)) in
+    let cl = sqlite_close(db) in
+    s.ok == 1 and
+    lc_mcpsq_is_err(r_tg) == 0 and str_find(r_tgc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_ts) == 0 and str_find(r_tsc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_uq) == 0 and str_find(r_uqc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_gs) == 0 and str_find(r_gsc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_la) == 0 and str_find(r_lac, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_ll) == 0 and str_find(r_llc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_jf_ok) == 0 and lc_mcpsq_is_err(r_jf_bad) == 1 and
+    lc_mcpsq_is_err(r_sk_dir) == 0 and lc_mcpsq_is_err(r_sk_bad) == 1 and cl == 1
