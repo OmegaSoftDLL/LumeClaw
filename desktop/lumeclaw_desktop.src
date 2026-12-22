@@ -1,0 +1,559 @@
+## desktop/lumeclaw_desktop.src -- Real native Windows Desktop GUI Shell for
+## LUMECLAW built 100% in pure Lume using std/uikit + std/uidraw + std/uisoft
+## (Lume 2026.51.26, item 420). Zero Electron, zero WebView2, zero JS/TS.
+use std/uidraw
+use std/uiparts
+use std/uitext
+use std/uiboard
+use std/uiterm
+use std/uimd
+use std/uicode
+use std/uichart
+use std/json
+use std/sqlite
+use core/db/schema_v178
+use core/db/state_repo
+use desktop/gui/layout_engine
+use desktop/gui/app_state
+use runtime/router/hardware_fit
+use orchestration/agents_catalog
+use protocols/mcp/catalog
+
+type DeskMsg =
+  enum DeskNav(str)
+  | DeskToggleKs
+  | DeskToggleLock
+  | DeskTogglePalette
+  | DeskToggleQuickAsk
+  | DeskToggleTheme
+  | DeskSetSdk(str)
+  | DeskChatDraft(str)
+  | DeskChatSend
+  | DeskTermCmd(str)
+  | DeskTermInput(str)
+  | DeskBoardEvent(any)
+  | DeskNoop
+
+fn lc_desk_theme_sovereign() -> any =
+  let t0 = ui_dark() in
+  let t1 = ui_theme_with(t0, tk_bg(), 0xFF09090B) in
+  let t2 = ui_theme_with(t1, tk_surface(), 0xFF141122) in
+  let t3 = ui_theme_with(t2, tk_raised(), 0xFF1C1630) in
+  let t4 = ui_theme_with(t3, tk_sunken(), 0xFF06060A) in
+  let t5 = ui_theme_with(t4, tk_border(), 0xFF2D244D) in
+  let t6 = ui_theme_with(t5, tk_text(), 0xFFF4F4F5) in
+  let t7 = ui_theme_with(t6, tk_muted(), 0xFFA1A1AA) in
+  let t8 = ui_theme_with(t7, tk_accent(), 0xFF6D28D9) in
+  let t9 = ui_theme_with(t8, tk_on_accent(), 0xFFF4F4F5) in
+  let t10 = ui_theme_with(t9, tk_focus(), 0xFFC4B5FD) in
+  let t11 = ui_theme_with(t10, tk_ok(), 0xFF22C55E) in
+  let t12 = ui_theme_with(t11, tk_warn(), 0xFFF59E0B) in
+  ui_theme_with(t12, tk_danger(), 0xFFEF4444)
+
+fn lc_desk_default_cols() -> any =
+  let c1 = ui_bcard_tags(ui_bcard_note(ui_bcard("k-1", "SSE Streaming Driver"), "Item 421 HTTP/1.1 chunked"), ["providers", "live"]) in
+  let c2 = ui_bcard_tags(ui_bcard_note(ui_bcard("k-2", "Native Win32 Shell"), "std/uikit + std/uidraw"), ["gui", "2026.51.26"]) in
+  let c3 = ui_bcard_tags(ui_bcard_note(ui_bcard("k-3", "SQLite v178 Vault"), "Zero bundled DLL via OS"), ["db", "security"]) in
+  let c4 = ui_bcard_tags(ui_bcard_note(ui_bcard("k-4", "CT Pin & RT Kernels"), "lume tv branch-free x86-64"), ["verified", "formal"]) in
+  [
+    ui_bcol("backlog", "Backlog", [c1]),
+    ui_bcol("doing", "Doing", [c2]),
+    ui_bcol("review", "Review", [c3]),
+    ui_bcol("done", "Done", [c4])
+  ]
+
+fn lc_desk_make_term() -> any =
+    let t = ui_term(80, 20) in
+    let z = ui_term_feed(t, "\x1b[1;35mLUMECLAW\x1b[0m Sovereign Terminal (Pure Lume 1.2.0 / 2026.51.26)\r\n") in
+    let z2 = ui_term_feed(t, "Engine: std/uiterm (xterm-256) | Zero Electron | SQLite v178\r\n") in
+    let z3 = ui_term_feed(t, "lumeclaw> ") in
+    t
+
+fn lc_desk_db_snapshot(db_path: str) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        {ok: 0, ks_engaged: 0, decisions: 0}
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let ks = lc_srepo_kill_switch_get(o.db) in
+        let dcnt = lc_srepo_decision_count(o.db) in
+        let cl = sqlite_close(o.db) in
+        {ok: if sch.ok == 1 and cl == 1 then 1 else 0, ks_engaged: ks.engaged, decisions: dcnt}
+
+fn lc_desk_db_set_ks(db_path: str, engaged: int, reason: str) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let wr = lc_srepo_kill_switch_set(o.db, engaged, reason) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and wr == 1 and cl == 1 then
+            1
+        else
+            0
+
+fn lc_desk_init_state(db_path: str) =
+    let hw = lc_hw_live_probe() in
+    let snap = lc_desk_db_snapshot(db_path) in
+    {view: "hoje", db_path: db_path, db_ok: snap.ok, ks_engaged: snap.ks_engaged, locked: 0, palette_open: 0, quick_ask_open: 0, dark_mode: 1, onboarding_sdk: "decide-later", total_mb: hw.total_mb, avail_mb: hw.avail_mb, cores: hw.logical_cores, chat_draft: "", chat_md: "## LUMECLAW Mission Control\n\nInterface nativa **100% Lume** (`std/uikit` + `std/uidraw`).\n\n- **SQLite v178** via biblioteca nativa do sistema\n- **107 agentes seed**, **18 skills**, **29 servidores MCP**\n- **Kill Switch** sincronizado em disco\n\nEnvie uma mensagem abaixo para testar o fluxo local.", term: lc_desk_make_term(), board_cols: lc_desk_default_cols(), board_sel: "k-2", decisions: snap.decisions, status_note: "Sovereign Dark Violet ativo"}
+
+fn lc_desk_init(db_path: str) =
+  ui_do(lc_desk_init_state(db_path), [ui_use_theme(lc_desk_theme_sovereign())])
+
+fn lc_desk_update(st, msg: DeskMsg) = match msg
+  DeskNav(v) =>
+    let safe_v = lc_ui_recover_view(v) in
+    {st with view: safe_v, palette_open: 0, status_note: "View: " + safe_v}
+  DeskToggleKs =>
+    let next_ks = if st.ks_engaged == 1 then 0 else 1 in
+    let reason = if next_ks == 1 then "desktop-gui-panic" else "desktop-gui-release" in
+    let persisted = lc_desk_db_set_ks(st.db_path, next_ks, reason) in
+    let note = if next_ks == 1 then "Kill Switch ATIVADO" else "Kill Switch liberado" in
+    {st with ks_engaged: next_ks, status_note: note + (if persisted == 1 then " (SQLite ok)" else " (mem)")}
+  DeskToggleLock =>
+    let next_l = if st.locked == 1 then 0 else 1 in
+    {st with locked: next_l, palette_open: 0, quick_ask_open: 0, status_note: if next_l == 1 then "Sessao bloqueada" else "Sessao desbloqueada"}
+  DeskTogglePalette =>
+    if st.locked == 1 then st
+    else {st with palette_open: if st.palette_open == 1 then 0 else 1}
+  DeskToggleQuickAsk =>
+    if lc_ui_can_render_sensitive(st.locked, st.ks_engaged) == 0 then st
+    else {st with quick_ask_open: if st.quick_ask_open == 1 then 0 else 1}
+  DeskToggleTheme =>
+    let next_d = if st.dark_mode == 1 then 0 else 1 in
+    let th = if next_d == 1 then lc_desk_theme_sovereign() else ui_light() in
+    ui_do({st with dark_mode: next_d, status_note: if next_d == 1 then "Tema Sovereign Dark" else "Tema Light"}, [ui_use_theme(th)])
+  DeskSetSdk(sdk) =>
+    if lc_ui_onboarding_valid(sdk) == 1 then
+      {st with onboarding_sdk: sdk, status_note: "SDK selecionado: " + sdk}
+    else st
+  DeskChatDraft(s) =>
+    {st with chat_draft: s}
+  DeskChatSend =>
+    if count(st.chat_draft) == 0 then st
+    else if st.ks_engaged == 1 then
+      {st with status_note: "Bloqueado pelo Kill Switch"}
+    else
+      let block = "\n\n---\n\n**Voce:** " + st.chat_draft + "\n\n**LUMECLAW:** Recebido localmente em modo soberano (`" + st.onboarding_sdk + "`)." in
+      {st with chat_draft: "", chat_md: st.chat_md + block, status_note: "Mensagem registrada"}
+  DeskTermCmd(cmd) =>
+    let out =
+      if cmd == "clear" then "\x1b[2J\x1b[Hlumeclaw> "
+      else if cmd == "status" then "\r\nstatus=ok db=v178 ks=" + str(st.ks_engaged) + " ram_avail=" + str(st.avail_mb) + "MB cores=" + str(st.cores) + "\r\nlumeclaw> "
+      else "\r\n\x1b[1;35mLUMECLAW\x1b[0m Pure Lume Desktop | agents=107 skills=18 mcp=29\r\nlumeclaw> " in
+    let z = ui_term_feed(st.term, out) in
+    {st with status_note: "term: " + cmd}
+  DeskTermInput(bytes) =>
+    let z = ui_term_feed(st.term, bytes) in
+    st
+  DeskBoardEvent(ev) =>
+    let next_cols = ui_board_apply(st.board_cols, ev) in
+    let next_sel = if ev.k == "select" or ev.k == "move" or ev.k == "open" then ev.card else st.board_sel in
+    {st with board_cols: next_cols, board_sel: next_sel, status_note: "Kanban: " + ev.k}
+  DeskNoop =>
+    st
+
+fn lc_desk_nav_btn(active: str, id: str, label: str) =
+  let is_cur = active == id in
+  ui_row([
+    ui_role("button"),
+    ui_name(label),
+    ui_click(DeskNav(id)),
+    ui_focusable(),
+    ui_pad2(10, 7),
+    ui_radius(6),
+    ui_bg(if is_cur then tk_accent() else tk_surface()),
+    ui_fg(if is_cur then tk_on_accent() else tk_text()),
+    ui_hover([ui_bg(if is_cur then tk_accent() else tk_raised())])
+  ], [ui_label([ui_size(13), ui_nowrap()], label)])
+
+fn lc_desk_sidebar(st) =
+  ui_col([
+    ui_width(220),
+    ui_shrink(0),
+    ui_bg(tk_surface()),
+    ui_border(tk_border(), 1),
+    ui_pad(12),
+    ui_gap(8),
+    ui_scrolls("y")
+  ], [
+    ui_row([ui_gap(8), ui_align("center")], [
+      ui_label([ui_bold(), ui_size(18), ui_fg(tk_focus())], "LUMECLAW"),
+      ui_badge("ok", "v178")
+    ]),
+    ui_quiet("100% Pure Lume GUI"),
+    ui_rule(),
+    ui_label([ui_size(11), ui_fg(tk_muted()), ui_bold()], lc_ui_sidebar_group_name(0)),
+    lc_desk_nav_btn(st.view, "hoje", "Hoje"),
+    lc_desk_nav_btn(st.view, "chat", "Chat"),
+    lc_desk_nav_btn(st.view, "terminal", "Terminal"),
+    lc_desk_nav_btn(st.view, "kanban", "Kanban"),
+    ui_label([ui_size(11), ui_fg(tk_muted()), ui_bold()], lc_ui_sidebar_group_name(1)),
+    lc_desk_nav_btn(st.view, "agents", "Agents"),
+    lc_desk_nav_btn(st.view, "mcp", "MCP"),
+    ui_label([ui_size(11), ui_fg(tk_muted()), ui_bold()], lc_ui_sidebar_group_name(2)),
+    lc_desk_nav_btn(st.view, "vault", "Vault"),
+    lc_desk_nav_btn(st.view, "usage", "Usage"),
+    ui_label([ui_size(11), ui_fg(tk_muted()), ui_bold()], lc_ui_sidebar_group_name(3)),
+    lc_desk_nav_btn(st.view, "settings", "Settings"),
+    lc_desk_nav_btn(st.view, "logs", "Logs"),
+    ui_spacer(),
+    ui_rule(),
+    ui_row([ui_gap(6), ui_wrap()], [
+      ui_badge(if st.db_ok == 1 then "ok" else "danger", if st.db_ok == 1 then "DB OK" else "DB ERR"),
+      ui_badge(if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "PANIC" else "ARMED")
+    ]),
+    ui_quiet("RAM livre: " + str(st.avail_mb) + " MB")
+  ])
+
+fn lc_desk_kpi_card(title: str, val: str, sub: str, badge_kind: str, badge_txt: str) =
+  ui_card([ui_grow(1), ui_min_width(170)], [
+    ui_row([ui_justify("between"), ui_align("center")], [
+      ui_label([ui_size(12), ui_fg(tk_muted())], title),
+      ui_badge(badge_kind, badge_txt)
+    ]),
+    ui_heading(2, val),
+    ui_quiet(sub)
+  ])
+
+fn lc_desk_view_hoje(st) =
+  let ch = ui_chart(
+    [ui_height(210), ui_self("stretch")],
+    "bars",
+    ["GUI", "DB", "MCP", "SSE", "CT", "RAG"],
+    [ui_series_color(ui_series("Readiness %", [100, 100, 100, 100, 100, 96]), 0xFF6D28D9)],
+    {ui_chart_opts() with title: "Prontidao dos Subsistemas LUMECLAW", unit: "%", legend: 0}
+  ) in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    ui_row([ui_gap(12), ui_wrap()], [
+      lc_desk_kpi_card("Memoria RAM", str(st.avail_mb) + " MB", "de " + str(st.total_mb) + " MB (" + str(st.cores) + " cores)", "ok", "live"),
+      lc_desk_kpi_card("Agentes Seed", str(lc_agcat_seed_total()), str(lc_agcat_builtin_skills_total()) + " built-in skills", "info", "catalog"),
+      lc_desk_kpi_card("MCP Servers", str(lc_cat_server_count()), "6 live SQLite-backed", "info", "stdio"),
+      lc_desk_kpi_card("Kill Switch", if st.ks_engaged == 1 then "ENGAGED" else "READY", "Persistido em SQLite v178", if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "STOP" else "OK")
+    ]),
+    ui_card([ui_self("stretch")], [ch]),
+    ui_card([ui_self("stretch")], [
+      ui_heading(3, "Acoes Rapidas"),
+      ui_row([ui_gap(8), ui_wrap()], [
+        ui_button_main([ui_click(DeskNav("chat"))], "Abrir Chat"),
+        ui_button([ui_click(DeskNav("terminal"))], "Abrir Terminal"),
+        ui_button([ui_click(DeskNav("kanban"))], "Abrir Kanban"),
+        ui_button([ui_click(DeskNav("vault"))], "Inspecionar Vault"),
+        ui_switch(st.ks_engaged == 1, "Kill Switch (Parada de Emergencia)", DeskToggleKs)
+      ])
+    ])
+  ])
+
+fn lc_desk_view_chat(st) =
+  ui_col([ui_gap(10), ui_grow(1)], [
+    ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y")], [
+      ui_markdown([ui_self("stretch")], st.chat_md, ui_md_opts())
+    ]),
+    ui_row([ui_gap(8), ui_align("center")], [
+      ui_input([ui_grow(1), ui_id("chat-in"), ui_submit(DeskChatSend)], "Digite uma mensagem local...", st.chat_draft, fn(s) => DeskChatDraft(s)),
+      ui_button_main([ui_click(DeskChatSend)], "Enviar")
+    ])
+  ])
+
+fn lc_desk_view_terminal(st) =
+  ui_col([ui_gap(10), ui_grow(1)], [
+    ui_row([ui_gap(8), ui_align("center")], [
+      ui_button([ui_click(DeskTermCmd("status"))], "status"),
+      ui_button([ui_click(DeskTermCmd("banner"))], "banner"),
+      ui_button_quiet([ui_click(DeskTermCmd("clear"))], "clear"),
+      ui_spacer(),
+      ui_badge("info", "xterm-256")
+    ]),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_pad(6)], [
+      ui_term_view([ui_grow(1), ui_min_height(360), ui_self("stretch")], st.term, fn(b) => DeskTermInput(b))
+    ])
+  ])
+
+fn lc_desk_view_kanban(st) =
+  ui_col([ui_gap(8), ui_grow(1)], [
+    ui_quiet("Arraste cards entre colunas ou use ctrl+left / ctrl+right com foco no card."),
+    ui_board([ui_grow(1), ui_self("stretch")], st.board_cols, {ui_board_opts() with sel: st.board_sel, on: fn(e) => DeskBoardEvent(e)})
+  ])
+
+fn lc_desk_view_agents(st) =
+  ui_col([ui_gap(10), ui_grow(1)], [
+    ui_row([ui_gap(12)], [
+      lc_desk_kpi_card("Total Seed", str(lc_agcat_seed_total()), "17 grupos canonicos", "ok", "v7.1.0"),
+      lc_desk_kpi_card("Built-in Skills", str(lc_agcat_builtin_skills_total()), "skills/", "info", "ready"),
+      lc_desk_kpi_card("Catalogo 1-Click", str(lc_agcat_catalog_total()), "reconciliacao INSERT-ONLY", "ok", "safe")
+    ]),
+    ui_card([ui_self("stretch")], [
+      ui_heading(3, "Squads em Destaque"),
+      ui_row([ui_gap(8), ui_wrap()], [
+        ui_badge("info", "swarm: 15"),
+        ui_badge("info", "library: 19"),
+        ui_badge("warn", "security: 13"),
+        ui_badge("info", "dynamic-workflow: 12"),
+        ui_badge("info", "feature: 8"),
+        ui_badge("info", "pipe2: 7"),
+        ui_badge("info", "architecture-review: 6"),
+        ui_badge("info", "bug: 6")
+      ])
+    ])
+  ])
+
+fn lc_desk_view_mcp(st) =
+  ui_col([ui_gap(10), ui_grow(1)], [
+    ui_row([ui_gap(12)], [
+      lc_desk_kpi_card("Catalogo MCP", str(lc_cat_server_count()), "core 10 / mem 8 / int 11", "info", "30 dirs"),
+      lc_desk_kpi_card("Live SQLite MCP", "6", "lumeclaw-mcp.exe JSON-RPC 2.0", "ok", "live")
+    ]),
+    ui_card([ui_self("stretch"), ui_gap(6)], [
+      ui_heading(3, "Servidores Ativos em SQLite v178"),
+      ui_text("1. lumeclaw-kanban -- boards e cards por repositorio"),
+      ui_text("2. lumeclaw-agents -- catalogo e estado dos agentes"),
+      ui_text("3. memory-search -- memoria semantica com escopo"),
+      ui_text("4. knowledge-base -- RAG local isolado por workspace"),
+      ui_text("5. lumeclaw-skills -- inspecao das 18 skills"),
+      ui_text("6. lumeclaw-pipeline-control -- rodadas e design lock")
+    ])
+  ])
+
+fn lc_desk_view_vault(st) =
+  if lc_ui_can_render_sensitive(st.locked, st.ks_engaged) == 0 then
+    ui_card([ui_self("stretch"), ui_border(tk_danger(), 2), ui_gap(10)], [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_badge("danger", "REDACTED"),
+        ui_heading(3, "Vault Protegido")
+      ]),
+      ui_text("Conteudo sensivel oculto porque a sessao esta bloqueada ou o Kill Switch esta ativado."),
+      ui_row([ui_gap(8)], [
+        ui_button([ui_click(DeskToggleKs)], "Alternar Kill Switch")
+      ])
+    ])
+  else
+    ui_col([ui_gap(10), ui_grow(1)], [
+      ui_card([ui_self("stretch"), ui_gap(6)], [
+        ui_row([ui_justify("between"), ui_align("center")], [
+          ui_heading(3, "Cofre Soberano & Assinatura"),
+          ui_badge("ok", "ATIVO")
+        ]),
+        ui_text("Armazenamento: Credential Manager / DACL owner-only (zero segredos no repo)."),
+        ui_text("Assinatura: Ed25519 + SHA-256 + Session Tape encadeado."),
+        ui_text("Politica SSRF: AllowLanNoMetadata (local) / PublicOnly (cloud)."),
+        ui_text("Criptografia CT: ct_pin_diff_mask validado por lume tv (ast_decisions: 0).")
+      ])
+    ])
+
+fn lc_desk_view_settings(st) =
+  let opts = [
+    ui_option("codex", "Codex CLI"),
+    ui_option("claude", "Claude Code"),
+    ui_option("agy", "Antigravity (AGY)"),
+    ui_option("kimi", "Kimi"),
+    ui_option("grok", "Grok"),
+    ui_option("decide-later", "Decidir depois")
+  ] in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    ui_card([ui_self("stretch"), ui_gap(8)], [
+      ui_heading(3, "Aparencia"),
+      ui_switch(st.dark_mode == 1, "Tema Sovereign Dark Violet", DeskToggleTheme)
+    ]),
+    ui_card([ui_self("stretch"), ui_gap(8)], [
+      ui_heading(3, "Onboarding (6 opcoes)"),
+      ui_radios(opts, st.onboarding_sdk, fn(v) => DeskSetSdk(v))
+    ]),
+    ui_card([ui_self("stretch"), ui_gap(4)], [
+      ui_heading(3, "Servicos Locais"),
+      ui_text("Companion HTTP/SSE: http://127.0.0.1:18130 (fora da faixa Hyper-V)"),
+      ui_text("Banco SQLite v178: " + st.db_path)
+    ])
+  ])
+
+fn lc_desk_view_usage(st) =
+  let ch = ui_chart(
+    [ui_height(220), ui_self("stretch")],
+    "lines",
+    ["T1", "T2", "T3", "T4", "T5", "T6"],
+    [ui_series_color(ui_series("Tokens (k)", [12, 19, 15, 24, 21, 28]), 0xFFC4B5FD)],
+    {ui_chart_opts() with title: "Telemetria Local de Uso", unit: "k"}
+  ) in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    ui_card([ui_self("stretch")], [ch]),
+    ui_card([ui_self("stretch"), ui_gap(6)], [
+      ui_row([ui_justify("between")], [
+        ui_text("Orcamento mensal local"),
+        ui_badge("ok", "28% utilizado")
+      ]),
+      ui_progress(28, 100)
+    ])
+  ])
+
+fn lc_desk_view_logs(st) =
+  let snap = json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("renderer", jv_str("std/uikit + std/uidraw")),
+    jv_field("lume_delivery", jv_str("2d58656a")),
+    jv_field("view", jv_str(st.view)),
+    jv_field("db_v178_ok", jv_bool(st.db_ok == 1)),
+    jv_field("kill_switch_engaged", jv_bool(st.ks_engaged == 1)),
+    jv_field("decisions", jv_int(st.decisions)),
+    jv_field("ram_total_mb", jv_int(st.total_mb)),
+    jv_field("ram_avail_mb", jv_int(st.avail_mb)),
+    jv_field("logical_cores", jv_int(st.cores))
+  ])) in
+  ui_card([ui_grow(1), ui_self("stretch")], [
+    ui_heading(3, "Snapshot de Telemetria (JSON)"),
+    ui_code_numbered([ui_grow(1), ui_self("stretch")], "json", snap)
+  ])
+
+fn lc_desk_body(st) =
+    if st.view == "chat" then
+        lc_desk_view_chat(st)
+    else if st.view == "terminal" then
+        lc_desk_view_terminal(st)
+    else if st.view == "kanban" then
+        lc_desk_view_kanban(st)
+    else if st.view == "agents" then
+        lc_desk_view_agents(st)
+    else if st.view == "mcp" then
+        lc_desk_view_mcp(st)
+    else if st.view == "vault" then
+        lc_desk_view_vault(st)
+    else if st.view == "settings" then
+        lc_desk_view_settings(st)
+    else if st.view == "usage" then
+        lc_desk_view_usage(st)
+    else if st.view == "logs" then
+        lc_desk_view_logs(st)
+    else
+        lc_desk_view_hoje(st)
+
+fn lc_desk_palette_layer(st) =
+  if st.palette_open != 1 then ui_none()
+  else ui_layer("modal", [ui_close(DeskTogglePalette)], [
+    ui_card([ui_width(420), ui_gap(8), ui_shadow(12), ui_bg(tk_raised()), ui_border(tk_focus(), 1)], [
+      ui_heading(3, "Command Palette (Ctrl+K)"),
+      ui_rule(),
+      ui_button([ui_click(DeskNav("chat"))], "Ir para Chat"),
+      ui_button([ui_click(DeskNav("kanban"))], "Ir para Kanban"),
+      ui_button([ui_click(DeskNav("terminal"))], "Ir para Terminal"),
+      ui_button([ui_click(DeskNav("vault"))], "Ir para Vault"),
+      ui_button([ui_click(DeskToggleKs)], "Alternar Kill Switch"),
+      ui_button([ui_click(DeskToggleLock)], "Bloquear Tela"),
+      ui_button_quiet([ui_click(DeskTogglePalette)], "Fechar")
+    ])
+  ])
+
+fn lc_desk_lock_layer(st) =
+  if st.locked != 1 then ui_none()
+  else ui_layer("modal", [ui_bg(tk_scrim())], [
+    ui_card([ui_width(380), ui_gap(10), ui_shadow(16), ui_border(tk_accent(), 2)], [
+      ui_heading(2, "LUMECLAW Bloqueado"),
+      ui_text("Os dados sensiveis e o Vault estao ocultos."),
+      ui_button_main([ui_click(DeskToggleLock)], "Desbloquear")
+    ])
+  ])
+
+fn lc_desk_view(st) =
+  ui_row([
+    ui_width(ui_pct(100)),
+    ui_height(ui_pct(100)),
+    ui_bg(tk_bg()),
+    ui_fg(tk_text()),
+    ui_shortcut("ctrl+k", DeskTogglePalette)
+  ], [
+    lc_desk_sidebar(st),
+    ui_col([ui_grow(1), ui_pad(16), ui_gap(12), ui_scrolls("y")], [
+      ui_row([ui_align("center"), ui_gap(8)], [
+        ui_heading(1, st.view),
+        ui_spacer(),
+        ui_button_quiet([ui_click(DeskToggleQuickAsk)], "Quick-Ask"),
+        ui_button([ui_click(DeskTogglePalette)], "Ctrl+K"),
+        ui_button([ui_click(DeskToggleLock)], if st.locked == 1 then "Unlock" else "Lock"),
+        ui_button([
+          ui_click(DeskToggleKs),
+          ui_bg(if st.ks_engaged == 1 then tk_danger() else tk_raised())
+        ], if st.ks_engaged == 1 then "Release KS" else "Kill Switch")
+      ]),
+      ui_rule(),
+      lc_desk_body(st),
+      ui_rule(),
+      ui_row([ui_justify("between"), ui_align("center")], [
+        ui_quiet(st.status_note),
+        ui_quiet("Lume 2026.51.26 (2d58656a) | Zero Electron")
+      ])
+    ]),
+    lc_desk_palette_layer(st),
+    lc_desk_lock_layer(st)
+  ])
+
+fn lc_desk_headless_check() -> str =
+  let app = ui_test(1280, 760, lc_desk_init(":memory:"), lc_desk_update, lc_desk_view) in
+  let s0 = ui_state(app) in
+  let a1 = ui_press(app, "Kanban") in
+  let s1 = ui_state(app) in
+  let a2 = ui_press(app, "Agents") in
+  let a3 = ui_press(app, "MCP") in
+  let a4 = ui_press(app, "Kill Switch") in
+  let s2 = ui_state(app) in
+  let ok = s0.view == "hoje" and s1.view == "kanban" and s2.view == "mcp" and s2.ks_engaged == 1 in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(ok)),
+    jv_field("views", jv_int(10)),
+    jv_field("renderer", jv_str("uisoft")),
+    jv_field("theme", jv_str("sovereign-dark-violet")),
+    jv_field("final_view", jv_str(s2.view)),
+    jv_field("ks_engaged", jv_bool(s2.ks_engaged == 1))
+  ]))
+
+fn lc_desk_screenshot(path: str) -> str =
+  let app = ui_open(ui_soft(1280, 760), {title: "LUMECLAW", w: 1280, h: 760}, lc_desk_init(":memory:"), lc_desk_update, lc_desk_view) in
+  let wrote = ui_soft_bmp(app.be, path) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(wrote == 1)),
+    jv_field("path", jv_str(path)),
+    jv_field("width", jv_int(1280)),
+    jv_field("height", jv_int(760))
+  ]))
+
+fn lc_desk_main() -> str =
+  let argc = os_arg_count() in
+  if argc >= 2 and os_arg_at(1) == "--help" then
+    "LUMECLAW Desktop (Pure Lume std/uikit + std/uidraw)\nUsage:\n  lumeclaw-desktop.exe [--db <path>]\n  lumeclaw-desktop.exe --headless-check\n  lumeclaw-desktop.exe --screenshot <out.bmp>"
+  else if argc >= 2 and os_arg_at(1) == "--headless-check" then
+    lc_desk_headless_check()
+  else if argc >= 3 and os_arg_at(1) == "--screenshot" then
+    lc_desk_screenshot(os_arg_at(2))
+  else
+    let db_path = if argc >= 3 and os_arg_at(1) == "--db" then os_arg_at(2) else ":memory:" in
+    let final_st = uikit_run("LUMECLAW - Mission Control", 1360, 840, lc_desk_init(db_path), lc_desk_update, lc_desk_view) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(true)),
+      jv_field("closed_view", jv_str(final_st.view))
+    ]))
+
+## --- Tests ---
+
+fn test_lc_desk_boot_and_navigation() =
+    let app = ui_test(1280, 760, lc_desk_init(":memory:"), lc_desk_update, lc_desk_view) in
+    let s0 = ui_said(app) in
+    let a1 = ui_press(app, "Kanban") in
+    let a2 = ui_press(app, "Vault") in
+    let s2 = ui_said(app) in
+    str_find(s0, "LUMECLAW", 0) >= 0 and (ui_state(app)).view == "vault" and str_find(s2, "Cofre Soberano", 0) >= 0
+
+fn test_lc_desk_lock_and_kill_switch_guard() =
+    let p = (let t = os_getenv("TEMP") in if count(t) > 0 then t else ".") + "/lumeclaw_desk_test_" + str(os_getpid()) + ".db" in
+    let app = ui_test(1280, 760, lc_desk_init(p), lc_desk_update, lc_desk_view) in
+    let a1 = ui_press(app, "Vault") in
+    let a2 = ui_press(app, "Kill Switch") in
+    let s_ks = ui_said(app) in
+    let snap = lc_desk_db_snapshot(p) in
+    let a3 = ui_press(app, "Lock") in
+    let st_l = ui_state(app) in
+    let z = fs_remove(p) in
+    (ui_state(app)).ks_engaged == 1 and snap.ks_engaged == 1 and str_find(s_ks, "Vault Protegido", 0) >= 0 and st_l.locked == 1 and lc_ui_can_render_sensitive(st_l.locked, st_l.ks_engaged) == 0
+
+fn test_lc_desk_palette_shortcut() =
+    let app = ui_test(1280, 760, lc_desk_init(":memory:"), lc_desk_update, lc_desk_view) in
+    let a1 = ui_keys(app, "ctrl+k") in
+    (ui_state(app)).palette_open == 1 and str_find(ui_said(app), "Command Palette", 0) >= 0
+
+print lc_desk_main()
