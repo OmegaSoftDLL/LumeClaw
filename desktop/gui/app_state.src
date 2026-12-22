@@ -38,7 +38,7 @@ law lc_ui_panic_hides_sensitive() = lc_ui_can_render_sensitive(0, 1) == 0
 law lc_ui_unlocked_live_renders() = lc_ui_can_render_sensitive(0, 0) == 1
 
 fn lc_ui_recover_view(view_name: str) -> str =
-    if view_name == "hoje" or view_name == "chat" or view_name == "terminal" or view_name == "kanban" or view_name == "agents" or view_name == "mcp" or view_name == "vault" or view_name == "settings" or view_name == "usage" or view_name == "logs" then
+    if view_name == "hoje" or view_name == "chat" or view_name == "terminal" or view_name == "kanban" or view_name == "agents" or view_name == "archmap" or view_name == "mcp" or view_name == "vault" or view_name == "diff" or view_name == "settings" or view_name == "usage" or view_name == "logs" then
         view_name
     else
         "hoje"
