@@ -37,8 +37,12 @@ law lc_ui_locked_hides_sensitive() = lc_ui_can_render_sensitive(1, 0) == 0
 law lc_ui_panic_hides_sensitive() = lc_ui_can_render_sensitive(0, 1) == 0
 law lc_ui_unlocked_live_renders() = lc_ui_can_render_sensitive(0, 0) == 1
 
+fn lc_ui_page_count() -> int = 26
+
 fn lc_ui_recover_view(view_name: str) -> str =
-    if view_name == "hoje" or view_name == "chat" or view_name == "terminal" or view_name == "kanban" or view_name == "agents" or view_name == "archmap" or view_name == "mcp" or view_name == "vault" or view_name == "diff" or view_name == "settings" or view_name == "usage" or view_name == "logs" then
+    if view_name == "today" then
+        "hoje"
+    else if view_name == "hoje" or view_name == "chat" or view_name == "meetings" or view_name == "pipeline" or view_name == "dynamic-workflow" or view_name == "kanban" or view_name == "arena" or view_name == "war-room" or view_name == "cognitive-os" or view_name == "a2a" or view_name == "agents" or view_name == "skills" or view_name == "knowledge" or view_name == "memory" or view_name == "repositories" or view_name == "flight-recorder" or view_name == "eval-lab" or view_name == "mcp" or view_name == "browser" or view_name == "design" or view_name == "usage" or view_name == "scheduler" or view_name == "vault" or view_name == "logs" or view_name == "settings" or view_name == "help" or view_name == "terminal" or view_name == "archmap" or view_name == "diff" then
         view_name
     else
         "hoje"
@@ -67,7 +71,13 @@ fn test_lc_ui_state_fsm_and_recovery() =
   lc_ui_onboarding_valid("codex") == 1 and
   lc_ui_onboarding_valid("decide-later") == 1 and
   lc_ui_onboarding_valid("unknown-sdk") == 0 and
+  lc_ui_page_count() == 26 and
   lc_ui_recover_view("chat") == "chat" and
+  lc_ui_recover_view("today") == "hoje" and
+  lc_ui_recover_view("cognitive-os") == "cognitive-os" and
+  lc_ui_recover_view("war-room") == "war-room" and
+  lc_ui_recover_view("archmap") == "archmap" and
+  lc_ui_recover_view("diff") == "diff" and
   lc_ui_recover_view("broken-route") == "hoje" and
   p_ok.ok and json_bool(json_get(p_ok.value, "sensitive_visible")) and
   p_lock.ok and not json_bool(json_get(p_lock.value, "sensitive_visible")) and

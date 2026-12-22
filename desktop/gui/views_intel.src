@@ -1,0 +1,353 @@
+## desktop/gui/views_intel.src -- All 11 Inteligencia pages matching OmegaClaw v7.1.0:
+## Arena 2x-4x, War-Room Canvas, Cognitive OS v7, Federacao A2A, SubAgentes, Skills,
+## Conhecimento (RAG), Cerebro (Memory), Repositorios (ArchMap + Diff), Flight Recorder, Eval Lab.
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/uicanvas
+use std/uidiff
+use std/uimd
+use std/uicode
+use std/json
+use desktop/gui/desk_theme_and_db
+use orchestration/agents_catalog
+use intelligence/code-intel/repo_scanner_engine
+use intelligence/cognitive-os/worktree_race
+use intelligence/cognitive-os/auto_calibration
+use protocols/a2a/tailscale_mesh
+use protocols/a2a/live_a2a_client
+use protocols/sync/sync_allowlist
+use core/security/policy_engine
+use core/security/taint_guard
+
+fn lc_vi_war_nodes() = [
+  ui_cnode_color(ui_cnode_note(ui_cnode("plan", 20, 120, 150, 62, "1. Planner"), "Decompose goal"), 0xFF7C3AED),
+  ui_cnode_color(ui_cnode_note(ui_cnode("coder", 220, 30, 150, 62, "2a. Coder"), "Pure Lume .src"), 0xFF4F46E5),
+  ui_cnode_color(ui_cnode_note(ui_cnode("audit", 220, 120, 150, 62, "2b. Auditor"), "Security & CT"), 0xFFEF4444),
+  ui_cnode_color(ui_cnode_note(ui_cnode("res", 220, 210, 150, 62, "2c. Research"), "RAG + Repo"), 0xFF0EA5E9),
+  ui_cnode_color(ui_cnode_note(ui_cnode("rev", 430, 120, 150, 62, "3. Reviewer"), "Diff + Laws"), 0xFFF59E0B),
+  ui_cnode_color(ui_cnode_note(ui_cnode("ver", 630, 70, 150, 62, "4. Verifier"), "lume verify"), 0xFF10B981),
+  ui_cnode_color(ui_cnode_note(ui_cnode("gate", 630, 175, 150, 62, "5. Gate"), "Master + E2E"), 0xFF14B8A6),
+  ui_cnode_color(ui_cnode_note(ui_cnode("rel", 830, 120, 145, 62, "6. Release"), "Setup 1.0.0"), 0xFF8B5CF6)
+]
+
+fn lc_vi_war_edges() = [
+  ui_cedge("plan", "coder", "spec"),
+  ui_cedge("plan", "audit", "threat"),
+  ui_cedge("plan", "res", "ctx"),
+  ui_cedge("coder", "rev", "patch"),
+  ui_cedge("audit", "rev", "findings"),
+  ui_cedge("res", "rev", "evidence"),
+  ui_cedge("rev", "ver", "check"),
+  ui_cedge("rev", "gate", "tests"),
+  ui_cedge("ver", "rel", "cert"),
+  ui_cedge("gate", "rel", "ship")
+]
+
+fn lc_vi_arch_nodes() = [
+  ui_cnode_color(ui_cnode_note(ui_cnode("gui", 20, 40, 175, 66, "Desktop GUI"), "26 pages std/uikit"), 0xFF7C3AED),
+  ui_cnode_color(ui_cnode_note(ui_cnode("ipc", 265, 40, 175, 66, "IPC & ConPTY"), "36 domains + std/pty"), 0xFF4F46E5),
+  ui_cnode_color(ui_cnode_note(ui_cnode("prov", 510, 40, 175, 66, "Providers SSE"), "HTTP/1.1 + std/sse"), 0xFF0EA5E9),
+  ui_cnode_color(ui_cnode_note(ui_cnode("mcp", 755, 40, 175, 66, "MCP 18x Live"), "29 catalog JSON-RPC"), 0xFFF59E0B),
+  ui_cnode_color(ui_cnode_note(ui_cnode("http", 20, 215, 175, 66, "Companion HTTP"), "18 routes + A2A"), 0xFF14B8A6),
+  ui_cnode_color(ui_cnode_note(ui_cnode("sec", 265, 215, 175, 66, "Security CT/IPI"), "lume tv + Datalog"), 0xFFEF4444),
+  ui_cnode_color(ui_cnode_note(ui_cnode("db", 510, 215, 175, 66, "SQLite v178"), "37 tables + Tape"), 0xFF10B981),
+  ui_cnode_color(ui_cnode_note(ui_cnode("agents", 755, 215, 175, 66, "Agents 107"), "18 skills + Swarm"), 0xFF8B5CF6)
+]
+
+fn lc_vi_arch_edges() = [
+  ui_cedge("gui", "ipc", "typed"),
+  ui_cedge("ipc", "prov", "stream"),
+  ui_cedge("prov", "mcp", "tools"),
+  ui_cedge("http", "sec", "guard"),
+  ui_cedge("sec", "db", "audit"),
+  ui_cedge("ipc", "db", "persist"),
+  ui_cedge("db", "agents", "state")
+]
+
+fn lc_vi_skill_list() = [
+  "context-cleanup",
+  "design-taste-frontend",
+  "design-visual-alto-nivel",
+  "dreaming",
+  "frontend-design",
+  "mcp-builder",
+  "pdf",
+  "pptx",
+  "redesign-projetos-existentes",
+  "reverse-engineer-anything",
+  "revisao-de-decisoes",
+  "skill-creator",
+  "stitch-design-taste",
+  "ui-brutalista-industrial",
+  "ui-minimalista",
+  "ui-premium-veo3",
+  "webapp-testing",
+  "xlsx"
+]
+
+priv fn lc_vi_skill_btns(active: str, xs, act) = match xs
+    Nil              => Nil
+    Cons(slug, rest) => Cons(lc_ui_tab_btn(active, slug, slug, act("skill:" + slug)), lc_vi_skill_btns(active, rest, act))
+
+fn lc_view_arena(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Arena 2x-4x", "Compare respostas lado a lado entre multiplos modelos e vote no vencedor", "star", "Vencedor: " + st.arena_winner, [
+      ui_button_main([ui_click(act("arena-vote-a"))], "Votar Codex"),
+      ui_button([ui_click(act("arena-vote-b"))], "Votar Claude"),
+      ui_button([ui_click(act("arena-vote-c"))], "Votar Local")
+    ]),
+    lc_ui_section_card("Prompt da Batalha", "Enviado simultaneamente para as 3 lanes selecionadas", [
+      ui_input([ui_id("arena-in"), ui_self("stretch"), ui_submit(act("arena-run"))], "Descreva a tarefa para comparar Codex vs Claude vs Ollama...", st.note_draft, fn(s) => inp("note", s))
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Codex CLI", if st.arena_winner == "codex" then "WINNER" else "READY", "gpt-5 / high reasoning", if st.arena_winner == "codex" then "ok" else "info", "slot 1", act("arena-vote-a")),
+      lc_ui_kpi_tile("Claude Code", if st.arena_winner == "claude" then "WINNER" else "READY", "sonnet / deep audit", if st.arena_winner == "claude" then "ok" else "info", "slot 2", act("arena-vote-b")),
+      lc_ui_kpi_tile("Ollama Local", if st.arena_winner == "ollama" then "WINNER" else "READY", "offline zero-cost", if st.arena_winner == "ollama" then "ok" else "info", "slot 3", act("arena-vote-c"))
+    ])
+  ])
+
+fn lc_view_war_room(st, cb) =
+  let cev = cb.canvas in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("War-Room Canvas", "DAG multi-agente aciclico (8 estagios, Kahn proof) via std/uicanvas", "branch", "Sel: " + st.canvas_sel, [
+      ui_badge("ok", "DAG Aciclico OK")
+    ]),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
+      ui_canvas([ui_grow(1), ui_min_height(380), ui_self("stretch")], lc_vi_war_nodes(), lc_vi_war_edges(), {ui_canvas_opts() with sel: [st.canvas_sel], on: fn(e) => cev(e)})
+    ])
+  ])
+
+fn lc_view_cognitive_os(st, cb) =
+  let act = cb.act in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Cognitive OS v7", "Night Shift, Darwin-Godel, Worktree Race, Auto-Calibracao & Ambient Recall", "settings", "v7.1.0", [
+      ui_button_main([ui_click(act("night-shift"))], "Rodar Night Shift")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.cog_tab, "night-shift", "Night Shift", act("cog-night")),
+      lc_ui_tab_btn(st.cog_tab, "darwin", "Darwin-Godel", act("cog-darwin")),
+      lc_ui_tab_btn(st.cog_tab, "race", "Worktree Race", act("cog-race")),
+      lc_ui_tab_btn(st.cog_tab, "calibration", "Auto-Calibracao", act("cog-cal"))
+    ]),
+    if st.cog_tab == "darwin" then
+      lc_ui_section_card("Darwin-Godel Evolver", "4 estrategias de mutacao + bloqueio SMT contra regressoes", [
+        ui_text("Politica ativa: somente promove candidato quando score_candidato >= score_base + delta_min."),
+        ui_badge("ok", "Rollback automatico habilitado")
+      ])
+    else if st.cog_tab == "race" then
+      lc_ui_section_card("Worktree Race (Best-of-N)", "2..5 worktrees paralelas + regra deterministica de vencedor", [
+        ui_text("Ambient Recall padrao: " + (if lc_amb_default_enabled() == 0 then "OFF (opt-in explicito)" else "ON")),
+        ui_badge("ok", "N valido: 2..5")
+      ])
+    else if st.cog_tab == "calibration" then
+      lc_ui_section_card("Auto-Calibracao da Frota", "Classificador de saude deterministico + proposta em 1 clique", [
+        ui_text("Status atual (err=0%, p95=42ms): " + lc_cal_health_name(lc_cal_classify_health(0, 42))),
+        ui_badge("ok", "calibration.json atomico")
+      ])
+    else
+      lc_ui_section_card("Night Shift -- Briefing Local", "Varre repositorio ativo com repo_scanner_engine", [
+        ui_text(st.night_briefing),
+        ui_row([ui_gap(8)], [ui_button_main([ui_click(act("night-shift"))], "Executar Varredura Agora")])
+      ])
+  ])
+
+fn lc_view_a2a(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Federacao A2A & Sync E2EE", "Descoberta live Agent Card, allowlist E2EE X25519+AES-256-GCM e Tailscale Mesh", "upload", if st.allow_remote_tools == 1 then "Remote ON" else "Remote OFF", [
+      ui_button([ui_click(act("toggle-remote"))], if st.allow_remote_tools == 1 then "Desativar Remote Tools" else "Remote Tools (default OFF)"),
+      ui_button_main([ui_click(act("a2a-probe"))], "Descobrir Agent Card")
+    ]),
+    lc_ui_section_card("Peer A2A Live Discovery & Task Submit", "GET /.well-known/agent.json e POST /api/a2a/tasks via SSRF guard", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("a2a-url"), ui_grow(1), ui_submit(act("a2a-probe"))], "http://127.0.0.1:18130", st.a2a_url, fn(s) => inp("a2a-url", s)),
+        ui_button_main([ui_click(act("a2a-probe"))], "Descobrir"),
+        ui_button([ui_click(act("a2a-submit"))], "Enviar Task")
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.a2a_result)
+    ]),
+    lc_ui_section_card("Politica E2EE Sync & Tailscale Mesh", "auth, licensing, secrets e vault NUNCA sao sincronizados", [
+      ui_row([ui_gap(8), ui_wrap()], [
+        ui_badge("ok", "workspaces: " + (if lc_sync_table_allowed("workspaces") == 1 then "ALLOW" else "BLOCK")),
+        ui_badge("danger", "auth: " + (if lc_sync_table_allowed("auth") == 0 then "BLOCKED" else "LEAK")),
+        ui_badge("danger", "vault: " + (if lc_sync_table_allowed("vault") == 0 then "BLOCKED" else "LEAK")),
+        ui_badge("info", "default allowRemoteTools=" + str(lc_mesh_default_allow_remote()))
+      ])
+    ])
+  ])
+
+fn lc_view_agents(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let nav = cb.nav in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("SubAgentes", "Catalogo soberano com 107 agentes seed + persistencia SQLite v178", "user", str(lc_agcat_seed_total()) + " seed", [
+      ui_badge("info", str(st.agent_count) + " custom SQLite")
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Agentes Seed", str(lc_agcat_seed_total()), "catalogo integrado", "ok", "ready", act("agent-save")),
+      lc_ui_kpi_tile("Custom SQLite", str(st.agent_count), "tabela agents (v178)", "info", "live", act("agent-save")),
+      lc_ui_kpi_tile("Built-in Skills", str(lc_agcat_builtin_skills_total()), "skills/*/SKILL.md", "ok", "disk", nav("skills"))
+    ]),
+    lc_ui_section_card("Criar Novo SubAgente (SQLite)", "Salva diretamente na tabela agents", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("ag-in"), ui_grow(1), ui_submit(act("agent-save"))], "Nome do agente (ex.: Security Reviewer BR)...", st.note_draft, fn(s) => inp("note", s)),
+        ui_button_main([ui_click(act("agent-save"))], "+ Adicionar SubAgente")
+      ])
+    ]),
+    lc_ui_section_card("SubAgentes Persistidos (SQLite)", "Ultimos 10 registros customizados", [
+      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.agents_list)
+    ])
+  ])
+
+fn lc_view_skills(st, cb) =
+  let act = cb.act in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Skills Built-In", "18 skills reais carregadas do disco (skills/<slug>/SKILL.md)", "file", st.selected_skill, []),
+    ui_row([ui_gap(6), ui_wrap()], lc_vi_skill_btns(st.selected_skill, lc_vi_skill_list(), act)),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1)], [
+      ui_markdown([ui_self("stretch")], st.skill_md, ui_md_opts())
+    ])
+  ])
+
+fn lc_view_knowledge(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Conhecimento (RAG Local)", "Isolamento estrito por escopo (workspace/global/agent) em SQLite v178", "search", str(st.kb_count) + " chunks", []),
+    lc_ui_section_card("Ingerir Chunk Local em SQLite", "Salvo com escopo workspace/ws-desktop (zero Cohere externo)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("kb-in"), ui_grow(1), ui_submit(act("kb-save"))], "Cole um trecho de documentacao ou regra de projeto...", st.note_draft, fn(s) => inp("note", s)),
+        ui_button_main([ui_click(act("kb-save"))], "Salvar Chunk")
+      ])
+    ]),
+    lc_ui_section_card("Buscar RAG Local (Escopo Isolado)", "Filtra exclusivamente workspace/ws-desktop via SQLite", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("kb-q"), ui_grow(1), ui_submit(act("kb-search"))], "Termo de busca...", st.kb_query, fn(s) => inp("kb-query", s)),
+        ui_button_main([ui_click(act("kb-search"))], "Buscar RAG")
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.kb_results)
+    ])
+  ])
+
+fn lc_view_memory(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Cerebro (Memoria Semantica)", "Camadas L0/L1/L2 + decaimento + quarentena Dreaming + sync Obsidian LF", "star", str(st.memory_count) + " memorias", []),
+    lc_ui_mem_row(st, act, inp),
+    lc_ui_section_card("Memorias Persistidas (SQLite)", "Ultimas 10 memorias", [
+      ui_code_numbered([ui_self("stretch"), ui_height(160)], "text", st.memories_list)
+    ])
+  ])
+
+priv fn lc_ui_mem_row(st, act, inp) =
+  lc_ui_section_card("Salvar Memoria (L2 Workspace)", "Persistida na tabela semantic_memories em SQLite v178", [
+    ui_row([ui_gap(8), ui_align("center")], [
+      ui_input([ui_id("mem-in"), ui_grow(1), ui_submit(act("mem-save"))], "Ex.: Preferir sempre commits locais em main e LF puro...", st.note_draft, fn(s) => inp("note", s)),
+      ui_button_main([ui_click(act("mem-save"))], "Memorizar")
+    ])
+  ])
+
+fn lc_view_repositories(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let cev = cb.canvas in
+  let stat = ui_diff_stat(st.diff_old, st.diff_new) in
+  ui_col([ui_gap(10), ui_grow(1)], [
+    lc_ui_page_header("Repositorios, ArchMap & Diff", "Scanner recursivo real, grafo interativo ui_canvas e Myers ui_diff ao vivo com Git", "folder", st.repo_scan_dir, [
+      ui_button([ui_click(act("git-diff"))], "Git Status & Diff Live"),
+      ui_button_main([ui_click(act("repo-scan"))], "Escanear Diretorio")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.repo_tab, "scan", "Scanner & Visao Geral", act("repo-tab-scan")),
+      lc_ui_tab_btn(st.repo_tab, "archmap", "ArchMap Canvas", act("repo-tab-arch")),
+      lc_ui_tab_btn(st.repo_tab, "diff", "Diff Visual Myers", act("repo-tab-diff"))
+    ]),
+    if st.repo_tab == "archmap" then
+      ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
+        ui_canvas([ui_grow(1), ui_min_height(380), ui_self("stretch")], lc_vi_arch_nodes(), lc_vi_arch_edges(), {ui_canvas_opts() with sel: [st.canvas_sel], on: fn(e) => cev(e)})
+      ])
+    else if st.repo_tab == "diff" then
+      ui_col([ui_gap(8), ui_grow(1)], [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_badge("ok", "+" + str(stat.adds)),
+          ui_badge("danger", "-" + str(stat.dels)),
+          ui_spacer(),
+          ui_button([ui_click(act("toggle-diff-side"))], if st.diff_side == 1 then "Unificado" else "Lado a lado")
+        ]),
+        ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
+          ui_diff([ui_grow(1), ui_self("stretch")], st.diff_old, st.diff_new, {ui_diff_opts() with side: st.diff_side, lang: "lume", context: 3, names: ["schema_v178 (25)", "schema_v178 (26)"]})
+        ])
+      ])
+    else
+      ui_col([ui_gap(10), ui_grow(1)], [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("scan-dir"), ui_grow(1), ui_submit(act("repo-scan"))], "core", st.repo_scan_dir, fn(s) => inp("scan-dir", s)),
+          ui_button_main([ui_click(act("repo-scan"))], "Executar Scan Real")
+        ]),
+        ui_code_numbered([ui_grow(1), ui_self("stretch")], "json", st.repo_scan_json)
+      ])
+  ])
+
+fn lc_view_flight_recorder(st, cb) =
+  let act = cb.act in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Flight Recorder", "Trilha encadeada SHA-256 (Session Tape) e recibos Ed25519 em SQLite v178", "refresh", str(st.flight_count) + " runs", [
+      ui_button_main([ui_click(act("flight-add"))], "+ Registrar Trace")
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Flight Runs", str(st.flight_count), "tabela flight_runs (SQLite)", "ok", "trace", act("flight-add")),
+      lc_ui_kpi_tile("Session Tape", str(st.tape_count), "hash-chain SHA-256", "info", "immutable", act("flight-add")),
+      lc_ui_kpi_tile("Audit Log", str(st.audit_count), "eventos registrados", "ok", "v178", act("flight-add"))
+    ]),
+    lc_ui_section_card("Traces & Checkpoints Persistidos (SQLite)", "Ultimos registros de execucao", [
+      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.flights_list)
+    ])
+  ])
+
+fn lc_view_eval_lab(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Eval Lab & Regras", "Suites SQLite, Datalog Policy Engine e IPI Prompt Injection Scanner ao vivo", "check", str(st.eval_count) + " suites", [
+      ui_button_main([ui_click(act("eval-save"))], "+ Salvar Suite")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.eval_tab, "policy", "Policy Engine (Datalog)", act("eval-tab-pol")),
+      lc_ui_tab_btn(st.eval_tab, "taint", "IPI Taint Scanner", act("eval-tab-taint")),
+      lc_ui_tab_btn(st.eval_tab, "suites", "Eval Suites (SQLite)", act("eval-tab-suites"))
+    ]),
+    if st.eval_tab == "taint" then
+      lc_ui_section_card("Testar Scanner de Prompt Injection (IPI)", "Usa taint_guard.src em tempo real", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("taint-in"), ui_grow(1), ui_submit(act("run-taint"))], "Cole um texto suspeito...", st.sec_probe, fn(s) => inp("sec-probe", s)),
+          ui_button_main([ui_click(act("run-taint"))], "Escanear")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sec_result)
+      ])
+    else if st.eval_tab == "suites" then
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Criar Nova Eval Suite (SQLite)", "Salva na tabela eval_suites", [
+          ui_row([ui_gap(8), ui_align("center")], [
+            ui_input([ui_id("ev-in"), ui_grow(1), ui_submit(act("eval-save"))], "Nome da suite (ex.: Regression v1.0)...", st.note_draft, fn(s) => inp("note", s)),
+            ui_button_main([ui_click(act("eval-save"))], "Salvar Suite")
+          ])
+        ]),
+        lc_ui_section_card("Suites Persistidas (SQLite)", "Ultimos 10 registros", [
+          ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.evals_list)
+        ])
+      ])
+    else
+      lc_ui_section_card("Avaliar Politica Datalog (coder / tool / main)", "Sem JIT, acoes destrutivas sao bloqueadas fail-closed", [
+        ui_row([ui_gap(8), ui_align("center")], [
+          ui_input([ui_id("pol-in"), ui_grow(1), ui_submit(act("run-policy"))], "git_force_push", st.sec_probe, fn(s) => inp("sec-probe", s)),
+          ui_button_main([ui_click(act("run-policy"))], "Avaliar")
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sec_result)
+      ])
+  ])

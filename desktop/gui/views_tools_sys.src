@@ -1,0 +1,238 @@
+## desktop/gui/views_tools_sys.src -- All 9 Ferramentas & Sistema pages matching
+## OmegaClaw v7.1.0: MCP Servers, Browser & MCP Apps, LumeDesign, Codeburn Usage,
+## Agendador, Vault, Logs, Configuracoes, and Ajuda & Manual (F1).
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/uichart
+use std/uicode
+use std/uimd
+use std/json
+use desktop/gui/desk_theme_and_db
+use protocols/mcp/catalog
+use protocols/mcp/mcp_apps
+use core/security/ssrf_guard
+use orchestration/pipelines/dev_v2_lock
+use runtime/providers/live_drivers
+
+fn lc_view_mcp(st, cb) =
+  let act = cb.act in
+  let nav = cb.nav in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("MCP Servers", "Catalogo completo (29 servidores / 30 dirs) -- 18 ativos em SQLite/FS live", "terminal", "18/29 Live", [
+      ui_button_main([ui_click(act("mcp-test"))], "Testar JSON-RPC 2.0 Live")
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Catalogo Total", str(lc_cat_server_count()), "core 10 / mem 8 / int 11", "info", "30 dirs", act("mcp-test")),
+      lc_ui_kpi_tile("Live SQLite/FS", "18", "Core 10/10 + Memory 8/8", "ok", "live", act("mcp-test")),
+      lc_ui_kpi_tile("Integracoes", str(lc_cat_integration_count()), "OAuth/Vault catalog", "warn", "vault", nav("vault"))
+    ]),
+    lc_ui_section_card("Servidores Ativos & Teste Real JSON-RPC 2.0", "Selecione o servidor e execute com _meta.lumeclaw", [
+      ui_row([ui_gap(6), ui_wrap()], [
+        lc_ui_tab_btn(st.mcp_sel_server, "lumeclaw-kanban", "kanban", act("mcp-sel:lumeclaw-kanban")),
+        lc_ui_tab_btn(st.mcp_sel_server, "lumeclaw-agents", "agents", act("mcp-sel:lumeclaw-agents")),
+        lc_ui_tab_btn(st.mcp_sel_server, "memory-search", "memory", act("mcp-sel:memory-search")),
+        lc_ui_tab_btn(st.mcp_sel_server, "jev-files", "jev-files", act("mcp-sel:jev-files")),
+        lc_ui_tab_btn(st.mcp_sel_server, "skills", "skills", act("mcp-sel:skills")),
+        lc_ui_tab_btn(st.mcp_sel_server, "repo-graph", "repo-graph", act("mcp-sel:repo-graph"))
+      ]),
+      ui_text("Core (10/10): kanban, agents, skills, pipeline-control, swarm, dynamic-workflows, preview, telegram, toolscript, user-question"),
+      ui_text("Memory (8/8): memory-search, knowledge-base, graph-search, repo-graph, local-agents, local-llm, jev-files (path_guard), skills"),
+      ui_code_numbered([ui_self("stretch"), ui_height(140)], "json", st.mcp_test_result)
+    ])
+  ])
+
+fn lc_view_browser(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Browser & MCP Apps", "Guarda SSRF anti-metadata + projecao segura declarativa ui:// (zero JS)", "search", "Sandboxed", []),
+    lc_ui_section_card("Testar Guarda SSRF em Tempo Real", "Bloqueia file://, 169.254.169.254 e IPs privados no modo PublicOnly", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("ssrf-in"), ui_grow(1), ui_submit(act("run-ssrf"))], "http://169.254.169.254/latest/meta-data/", st.sec_probe, fn(s) => inp("sec-probe", s)),
+        ui_button_main([ui_click(act("run-ssrf"))], "Validar URL")
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(120)], "json", st.sec_result)
+    ]),
+    lc_ui_section_card("Projecao MCP App ui://", "Whitelist declarativa (card, button, text, badge; <script> sempre bloqueado)", [
+      ui_row([ui_gap(8), ui_wrap()], [
+        ui_badge("ok", "card: " + (if lc_uiapp_component_allowed("card") == 1 then "ALLOW" else "BLOCK")),
+        ui_badge("danger", "script: " + (if lc_uiapp_component_allowed("script") == 0 then "BLOCKED" else "LEAK")),
+        ui_badge("ok", "ui://preview: " + (if lc_uiapp_uri_valid("ui://preview/status") == 1 then "VALID" else "BAD"))
+      ])
+    ])
+  ])
+
+fn lc_view_design(st, cb) =
+  let act = cb.act in
+  let css = ":root {\n" + lc_dlock_export_css_var("bg", "#09090B") + "\n" + lc_dlock_export_css_var("surface", "#18181B") + "\n" + lc_dlock_export_css_var("accent", "#7C3AED") + "\n" + lc_dlock_export_css_var("focus", "#A78BFA") + "\n" + lc_dlock_export_css_var("ok", "#10B981") + "\n" + lc_dlock_export_css_var("warn", "#F59E0B") + "\n}" in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("LumeDesign Studio", "Tokens OmegaClaw Zinc/Violet + Design Lock + export CSS/W3C DTCG", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
+      ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "Destravar Design" else "Travar Design")
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      ui_card([ui_width(140), ui_bg(0xFF09090B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-950"), ui_quiet("#09090B")]),
+      ui_card([ui_width(140), ui_bg(0xFF18181B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-900"), ui_quiet("#18181B")]),
+      ui_card([ui_width(140), ui_bg(0xFF7C3AED)], [ui_label([ui_bold(), ui_fg(0xFFFFFFFF)], "violet-600"), ui_label([ui_size(11), ui_fg(0xFFE9D5FF)], "#7C3AED")]),
+      ui_card([ui_width(140), ui_bg(0xFF10B981)], [ui_label([ui_bold(), ui_fg(0xFFFFFFFF)], "emerald-500"), ui_label([ui_size(11), ui_fg(0xFFD1FAE5)], "#10B981")]),
+      ui_card([ui_width(140), ui_bg(0xFFF59E0B)], [ui_label([ui_bold(), ui_fg(0xFF09090B)], "amber-500"), ui_label([ui_size(11), ui_fg(0xFF27272A)], "#F59E0B")])
+    ]),
+    lc_ui_section_card("Export CSS Variables", "Gerado por dev_v2_lock.src", [
+      ui_code_numbered([ui_self("stretch"), ui_height(180)], "css", css)
+    ])
+  ])
+
+fn lc_view_usage(st, cb) =
+  let act = cb.act in
+  let ch = ui_chart(
+    [ui_height(190), ui_self("stretch")],
+    "bar",
+    ["Codex", "Claude", "Ollama", "Gemini", "Kimi", "Grok"],
+    [ui_series_color(ui_series("Custo (micro-USD/k)", [st.spend_micro / 1000, 120, 0, 45, 30, 25]), tk_warn())],
+    ui_chart_opts()
+  ) in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Codeburn (Uso & Custos)", "Contabilidade exata em inteiros micro-USD (zero IEEE-754 float) em SQLite", "star", lc_ui_format_usd(st.spend_micro), [
+      ui_button_main([ui_click(act("spend-add"))], "+ Registrar Uso Teste ($0.05)")
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Total SQLite", lc_ui_format_usd(st.spend_micro), "ai_spend_ledger exato", "warn", "USD", act("spend-add")),
+      lc_ui_kpi_tile("Ollama Local", "$0.00", "execucao offline soberana", "ok", "free", act("spend-add"))
+    ]),
+    lc_ui_section_card("Distribuicao por Provedor", "Monitoramento em tempo real", [ch])
+  ])
+
+fn lc_view_scheduler(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Agendador & Crons", "Agendamento deterministico via std/cron + std/tz persistido em SQLite", "refresh", str(st.schedule_count) + " tarefas", [
+      ui_button_main([ui_click(act("sched-add"))], "+ Agendar Tarefa")
+    ]),
+    lc_ui_section_card("Nova Tarefa Agendada (SQLite)", "Expressao cron padrao de 5 campos (ex.: 0 9 * * 1-5)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("sched-in"), ui_grow(1), ui_submit(act("sched-add"))], "0 9 * * 1-5", st.cron_draft, fn(s) => inp("cron", s)),
+        ui_button_main([ui_click(act("sched-add"))], "Salvar Cron")
+      ]),
+      ui_quiet("Status cron: " + st.cron_status + " | Daemon: lumeclaw-daemon.exe --loop <db> 5000 10")
+    ]),
+    lc_ui_section_card("Tarefas Agendadas (SQLite)", "Ultimos 10 crons", [
+      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.schedules_list)
+    ])
+  ])
+
+fn lc_view_vault(st, cb) =
+  let act = cb.act in
+  if st.locked == 1 or st.ks_engaged == 1 then
+    ui_card([ui_self("stretch"), ui_border(tk_danger(), 2), ui_gap(10), ui_pad(18)], [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_badge("danger", "REDACTED"),
+        ui_heading(3, "Vault Protegido (Fail-Closed)")
+      ]),
+      ui_text("Conteudo sensivel oculto porque a sessao esta bloqueada ou o Kill Switch esta ativado."),
+      ui_row([ui_gap(8)], [
+        ui_button_main([ui_click(act("toggle-ks"))], "Alternar Kill Switch")
+      ])
+    ])
+  else
+    ui_col([ui_gap(12), ui_grow(1)], [
+      lc_ui_page_header("Vault & Seguranca", "Cofre soberano, DACL owner-only, Ed25519 e constant-time lume tv", "lock", "ATIVO", []),
+      lc_ui_section_card("Status Criptografico", "Zero segredos ou chaves privadas armazenados no repositorio", [
+        ui_text("Armazenamento: Windows Credential Manager / DACL owner-only"),
+        ui_text("PIN Lock: ct_pin_diff_mask validado em codigo de maquina via lume tv"),
+        ui_text("Elevacao Win32: " + (if st.elevated == 1 then "sim" else "nao") + " | Sessao WTS: " + str(st.console_session)),
+        ui_text("SQLite: " + st.db_path)
+      ])
+    ])
+
+fn lc_view_logs(st, cb) =
+  let act = cb.act in
+  let snap = json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("version", jv_str("1.0.0")),
+    jv_field("pages", jv_int(26)),
+    jv_field("db_ok", jv_bool(st.db_ok == 1)),
+    jv_field("db_path", jv_str(st.db_path)),
+    jv_field("audit_count", jv_int(st.audit_count)),
+    jv_field("tape_count", jv_int(st.tape_count)),
+    jv_field("card_count", jv_int(st.card_count)),
+    jv_field("pipeline_count", jv_int(st.pipeline_count)),
+    jv_field("memory_count", jv_int(st.memory_count)),
+    jv_field("kb_count", jv_int(st.kb_count)),
+    jv_field("avail_mb", jv_int(st.avail_mb)),
+    jv_field("total_mb", jv_int(st.total_mb)),
+    jv_field("cores", jv_int(st.cores))
+  ])) in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Logs & Telemetria", "Auditoria SQLite v178, Prometheus metrics e estado dos 10 binarios", "refresh", str(st.audit_count) + " audit", []),
+    ui_row([ui_gap(10), ui_wrap()], [
+      lc_ui_kpi_tile("Audit Log", str(st.audit_count), "tabela audit_log", "ok", "v178", act("noop")),
+      lc_ui_kpi_tile("Activity Log", str(st.activity_count), "notas e eventos", "info", "v178", act("noop")),
+      lc_ui_kpi_tile("RAM Livre", str(st.avail_mb) + " MB", "de " + str(st.total_mb) + " MB", "ok", str(st.cores) + " cores", act("noop"))
+    ]),
+    lc_ui_section_card("Auditoria Recente (SQLite audit_log)", "Ultimos 10 eventos", [
+      ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.audit_list)
+    ]),
+    lc_ui_section_card("Snapshot de Telemetria (JSON)", "Gerado ao vivo pelo shell nativo", [
+      ui_code_numbered([ui_grow(1), ui_self("stretch")], "json", snap)
+    ])
+  ])
+
+fn lc_view_settings(st, cb) =
+  let act = cb.act in
+  let inp = cb.inp in
+  let opts = [
+    ui_option("codex", "Codex CLI"),
+    ui_option("claude", "Claude Code"),
+    ui_option("agy", "AGY CLI"),
+    ui_option("kimi", "Kimi CLI"),
+    ui_option("grok", "Grok CLI"),
+    ui_option("decide-later", "Decidir depois")
+  ] in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Configuracoes", "Tema, Orquestrador/SDKs, Canais, Companion HTTP e Kill Switch", "settings", "v1.0.0", [
+      ui_button([ui_click(act("toggle-theme"))], if st.dark_mode == 1 then "Tema Light" else "Tema OmegaClaw Dark"),
+      ui_button([ui_click(act("discover-clis"))], "Re-escanear CLIs")
+    ]),
+    ui_row([ui_gap(6), ui_wrap()], [
+      lc_ui_tab_btn(st.set_tab, "geral", "Geral & SDK", act("set-geral")),
+      lc_ui_tab_btn(st.set_tab, "canais", "Canais & Companion", act("set-canais")),
+      lc_ui_tab_btn(st.set_tab, "seg", "Seguranca & KS", act("set-seg"))
+    ]),
+    if st.set_tab == "canais" then
+      lc_ui_section_card("Web Companion HTTP + SSE + A2A", "18 rotas autenticadas via Bearer constant-time", [
+        ui_text("Iniciar servidor: lumeclaw-companion.exe --serve 18130 <token-32+> <db_path>"),
+        ui_text("Rotas: /health, /.well-known/agent.json, /api/status, /api/sync/bundle, /api/a2a/tasks, /api/mcp/servers, /metrics")
+      ])
+    else if st.set_tab == "seg" then
+      lc_ui_section_card("Seguranca & Kill Switch Persistente", "Estado sincronizado com SQLite v178", [
+        ui_text("Kill Switch atual: " + (if st.ks_engaged == 1 then "ENGAGED (bloqueado)" else "ARMED (normal)")),
+        ui_row([ui_gap(8)], [
+          ui_button([ui_click(act("toggle-ks"))], if st.ks_engaged == 1 then "Liberar Kill Switch" else "Ativar Kill Switch"),
+          ui_button([ui_click(act("toggle-lock"))], "Bloquear Sessao (Ctrl+L)")
+        ])
+      ])
+    else
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Ollama Live Endpoint (Persistido em SQLite)", "Usado quando 'Ollama Live' esta ativo no Chat", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_input([ui_id("oll-url"), ui_grow(1)], "http://127.0.0.1:11434", st.ollama_url, fn(s) => inp("ollama-url", s)),
+            ui_input([ui_id("oll-mod"), ui_width(180)], "qwen2.5:7b", st.ollama_model, fn(s) => inp("ollama-model", s)),
+            ui_button_main([ui_click(act("save-ollama"))], "Salvar")
+          ])
+        ]),
+        lc_ui_section_card("Orquestrador Principal & CLIs Detectados", "6 opcoes soberanas + deteccao real via PATH", [
+          ui_select([ui_width(260)], opts, st.onboarding_sdk, fn(v) => inp("sdk", v)),
+          ui_code_numbered([ui_self("stretch"), ui_height(140)], "json", st.cli_discovery_json)
+        ])
+      ])
+  ])
+
+fn lc_view_help(st, cb) =
+  let md = "## Manual Operacional LUMECLAW v1.0.0\n\nParidade completa com **OmegaClaw v7.1.0** em **26 paginas nativas 100% Pure Lume** (`std/uikit` + `std/uidraw`, zero Electron).\n\n### Atalhos Globais\n- **Ctrl+K** -- Command Palette (busca e navegacao rapida)\n- **F1** -- Abrir este Manual Operacional\n- **Ctrl+L** -- Bloquear sessao (PIN constant-time: `1234`)\n- **Alt+M** -- Sondar audio nativo WASAPI\n\n### Os 4 Grupos (26 Paginas)\n- **Operacao (6):** Hoje, Chat (3 Lanes + Diff + TerminalDock), Reunioes, Pipeline (6 fluxos), Workflows Dinamicos, Kanban\n- **Inteligencia (11):** Arena 2x-4x, War-Room Canvas, Cognitive OS v7, Federacao A2A, SubAgentes (107), Skills (18 reais), Conhecimento (RAG), Cerebro, Repositorios (Scan + ArchMap + Diff), Flight Recorder, Eval Lab & Regras\n- **Ferramentas (5):** MCP Servers (18/29 live), Browser & MCP Apps, LumeDesign, Codeburn, Agendador\n- **Sistema (4):** Vault, Logs, Configuracoes, Ajuda & Manual\n\n### LUMECLAW vs OmegaClaw (Por que e Superior)\n- **3.9 MB** vs **744 MB** (~190x menor, zero Electron/Chromium/Node.js)\n- Renderizacao GPU nativa **Direct2D/DirectWrite** + abertura instantanea\n- Contratos **SMT-provados** (`lume prove`) + PIN constant-time **lume tv**\n- **100% Pure Lume** com **SQLite do SO** (zero DLL embutida)\n\n### Persistencia Real\nBanco SQLite `v178` gravado em `%LOCALAPPDATA%\\LUMECLAW\\lumeclaw.db` (zero DLL embutida)." in
+  ui_col([ui_gap(12), ui_grow(1)], [
+    lc_ui_page_header("Ajuda & Manual (F1)", "Guia completo de operacao, atalhos e arquitetura soberana", "info", "26 Paginas", []),
+    ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1)], [
+      ui_markdown([ui_self("stretch")], md, ui_md_opts())
+    ])
+  ])

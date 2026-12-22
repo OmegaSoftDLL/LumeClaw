@@ -1,0 +1,386 @@
+## desktop/gui/desk_theme_and_db.src -- Authentic OmegaClaw v7.1.0 dark zinc/violet
+## theme, vector brand emblem, shared UI primitives, and live SQLite v178 persistence
+## helpers for all 26 LUMECLAW Desktop pages.
+use std/uikit
+use std/uiparts
+use std/sqlite
+use std/json
+use core/db/schema_v178
+use core/db/repos
+use core/db/state_repo
+
+fn lc_desk_theme_omegaclaw() -> any =
+  let t0 = ui_dark() in
+  let t1 = ui_theme_with(t0, tk_bg(), 0xFF09090B) in
+  let t2 = ui_theme_with(t1, tk_surface(), 0xFF18181B) in
+  let t3 = ui_theme_with(t2, tk_raised(), 0xFF27272A) in
+  let t4 = ui_theme_with(t3, tk_sunken(), 0xFF0C0C0E) in
+  let t5 = ui_theme_with(t4, tk_border(), 0xFF27272A) in
+  let t6 = ui_theme_with(t5, tk_text(), 0xFFF4F4F5) in
+  let t7 = ui_theme_with(t6, tk_muted(), 0xFFA1A1AA) in
+  let t8 = ui_theme_with(t7, tk_accent(), 0xFF7C3AED) in
+  let t9 = ui_theme_with(t8, tk_on_accent(), 0xFFFFFFFF) in
+  let t10 = ui_theme_with(t9, tk_focus(), 0xFFA78BFA) in
+  let t11 = ui_theme_with(t10, tk_ok(), 0xFF10B981) in
+  let t12 = ui_theme_with(t11, tk_warn(), 0xFFF59E0B) in
+  ui_theme_with(t12, tk_danger(), 0xFFEF4444)
+
+fn lc_desk_brand_icon() = {
+  w: 24,
+  wide: 0,
+  ps: [
+    [4, 4, 8, 4, 8, 16, 19, 16, 17, 20, 4, 20],
+    [10, 5, 14, 3, 16, 13, 12, 13],
+    [16, 7, 20, 5, 21, 13, 17, 13]
+  ]
+}
+
+fn lc_desk_default_db_path() -> str =
+    let la = os_getenv("LOCALAPPDATA") in
+    if count(la) > 0 then
+        let dir = la + "\\LUMECLAW" in
+        let mk = if fs_path_exists(dir) == 1 then 1 else fs_mkdir(dir) in
+        if mk == 1 then
+            dir + "\\lumeclaw.db"
+        else
+            "lumeclaw.db"
+    else
+        "lumeclaw.db"
+
+priv fn lc_ddb_count_sql(db, sql: str) -> int = let q = sqlite_query(db, sql, Nil) in if q.ok != 1 then 0 else match q.rows
+    Nil             => 0
+    Cons(row, rest) => match row
+        Nil              => 0
+        Cons(cell, more) => toint(cell)
+
+fn lc_desk_db_full_snapshot(db_path: str) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        {ok: 0, ks_engaged: 0, decisions: 0, tape_count: 0, card_count: 0, audit_count: 0, pipeline_count: 0, workflow_count: 0, agent_count: 0, memory_count: 0, kb_count: 0, schedule_count: 0, eval_count: 0, flight_count: 0, activity_count: 0, spend_micro: 0}
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let sb = lc_repo_kanban_board_create(o.db, "main", "ws-desktop", "LUMECLAW Main") in
+        let cc0 = lc_repo_kanban_card_count(o.db, "main") in
+        let seeded = if cc0 == 0 then let s1 = lc_repo_kanban_card_upsert(o.db, "k-1", "main", "SSE Streaming Driver", "backlog") in let s2 = lc_repo_kanban_card_upsert(o.db, "k-2", "main", "OmegaClaw 26-Page Parity", "doing") in let s3 = lc_repo_kanban_card_upsert(o.db, "k-3", "main", "SQLite v178 Vault", "review") in let s4 = lc_repo_kanban_card_upsert(o.db, "k-4", "main", "Single-File Setup 1.0.0", "done") in s1 + s2 + s3 + s4 else cc0 in
+        let ss = lc_repo_session_create(o.db, "desktop-main", "Desktop Mission Control", "ws-desktop", "lume-local") in
+        let ks = lc_srepo_kill_switch_get(o.db) in
+        let dcnt = lc_srepo_decision_count(o.db) in
+        let tcnt = lc_srepo_tape_count(o.db, "desktop-main") in
+        let cc = lc_repo_kanban_card_count(o.db, "main") in
+        let ac = lc_repo_audit_count(o.db) in
+        let pc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM harness_projects;") in
+        let wc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM dynamic_workflow_definitions;") in
+        let agc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM agents;") in
+        let mc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM semantic_memories;") in
+        let kc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM knowledge_chunks;") in
+        let sc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM scheduled_tasks;") in
+        let ec = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM eval_suites;") in
+        let fc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM flight_runs;") in
+        let actc = lc_ddb_count_sql(o.db, "SELECT COUNT(*) FROM activity_log;") in
+        let sp = lc_repo_spend_total_micro(o.db) in
+        let cl = sqlite_close(o.db) in
+        {ok: if sch.ok == 1 and sb == 1 and ss == 1 and seeded >= 0 and cl == 1 then 1 else 0, ks_engaged: ks.engaged, decisions: dcnt, tape_count: tcnt, card_count: cc, audit_count: ac, pipeline_count: pc, workflow_count: wc, agent_count: agc, memory_count: mc, kb_count: kc, schedule_count: sc, eval_count: ec, flight_count: fc, activity_count: actc, spend_micro: sp}
+
+fn lc_desk_db_set_ks(db_path: str, engaged: int, reason: str) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let wr = lc_srepo_kill_switch_set(o.db, engaged, reason) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and wr == 1 and cl == 1 then
+            1
+        else
+            0
+
+fn lc_desk_db_record_chat(db_path: str, session_id: str, prompt: str, seq_hint: int) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        {ok: 0, tape_count: seq_hint}
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let s_ok = lc_repo_session_create(o.db, session_id, session_id, "ws-desktop", "lume-local") in
+        let mid = session_id + "-m-" + str(seq_hint + 1) in
+        let m_ok = lc_repo_message_append(o.db, mid, session_id, "user", prompt, count(prompt), 0) in
+        let t = lc_srepo_tape_append(o.db, session_id, "lume-desktop", prompt) in
+        let tcnt = lc_srepo_tape_count(o.db, session_id) in
+        let cl = sqlite_close(o.db) in
+        {ok: if sch.ok == 1 and s_ok == 1 and m_ok == 1 and t.ok == 1 and cl == 1 then 1 else 0, tape_count: tcnt}
+
+fn lc_desk_db_move_card(db_path: str, card_id: str, new_col: str) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let mv = lc_repo_kanban_card_move(o.db, card_id, new_col) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and mv == 1 and cl == 1 then
+            1
+        else
+            0
+
+fn lc_desk_db_add_card(db_path: str, card_id: str, title: str, col_name: str) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let ins = lc_repo_kanban_card_upsert(o.db, card_id, "main", title, col_name) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and ins == 1 and cl == 1 then
+            1
+        else
+            0
+
+fn lc_desk_db_exec_count(db_path: str, sql: str, args, count_sql: str) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        {ok: 0, count: 0}
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let q = sqlite_query(o.db, sql, args) in
+        let cnt = lc_ddb_count_sql(o.db, count_sql) in
+        let cl = sqlite_close(o.db) in
+        {ok: if sch.ok == 1 and q.ok == 1 and cl == 1 then 1 else 0, count: cnt}
+
+fn lc_desk_db_create_pipeline(db_path: str, id: str, name: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO harness_projects (id, workspace_id, name, status, design_locked, created_at) VALUES (?1, 'ws-desktop', ?2, 'running', 0, datetime('now'));", [id, name], "SELECT COUNT(*) FROM harness_projects;")
+
+fn lc_desk_db_save_workflow(db_path: str, id: str, name: str, spec_json: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO dynamic_workflow_definitions (id, name, spec_json, version, updated_at) VALUES (?1, ?2, ?3, 1, datetime('now'));", [id, name, spec_json], "SELECT COUNT(*) FROM dynamic_workflow_definitions;")
+
+fn lc_desk_db_upsert_agent(db_path: str, id: str, name: str, role: str, model: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO agents (id, name, role, model, enabled, config_json, updated_at) VALUES (?1, ?2, ?3, ?4, 1, '{}', datetime('now'));", [id, name, role, model], "SELECT COUNT(*) FROM agents;")
+
+fn lc_desk_db_save_memory(db_path: str, id: str, scope_v: str, scope_id: str, tier: str, content: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO semantic_memories (id, scope, scope_id, tier, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'));", [id, scope_v, scope_id, tier, content], "SELECT COUNT(*) FROM semantic_memories;")
+
+fn lc_desk_db_save_kb(db_path: str, id: str, scope_v: str, scope_id: str, text: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO knowledge_chunks (id, source_id, scope, scope_id, chunk_index, text) VALUES (?1, 'desk-src', ?2, ?3, 0, ?4);", [id, scope_v, scope_id, text], "SELECT COUNT(*) FROM knowledge_chunks;")
+
+fn lc_desk_db_add_schedule(db_path: str, id: str, name: str, cron_expr: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES (?1, ?2, ?3, 1, datetime('now'));", [id, name, cron_expr], "SELECT COUNT(*) FROM scheduled_tasks;")
+
+fn lc_desk_db_save_eval(db_path: str, id: str, name: str, spec_json: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO eval_suites (id, name, spec_json, updated_at) VALUES (?1, ?2, ?3, datetime('now'));", [id, name, spec_json], "SELECT COUNT(*) FROM eval_suites;")
+
+fn lc_desk_db_log_activity(db_path: str, kind: str, summary: str) =
+  lc_desk_db_exec_count(db_path, "INSERT INTO activity_log (kind, summary, created_at) VALUES (?1, ?2, datetime('now'));", [kind, summary], "SELECT COUNT(*) FROM activity_log;")
+
+fn lc_desk_db_record_flight(db_path: str, id: str, label: str, status: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO flight_runs (id, label, status, started_at) VALUES (?1, ?2, ?3, datetime('now'));", [id, label, status], "SELECT COUNT(*) FROM flight_runs;")
+
+fn lc_desk_db_record_spend(db_path: str, id: str, provider: str, model: str, cost_micro: int) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        {ok: 0, total_micro: 0}
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let wr = lc_repo_spend_record(o.db, id, provider, model, "desktop-main", cost_micro, 1200, 600) in
+        let tot = lc_repo_spend_total_micro(o.db) in
+        let cl = sqlite_close(o.db) in
+        {ok: if sch.ok == 1 and wr == 1 and cl == 1 then 1 else 0, total_micro: tot}
+
+## --- Shared OmegaClaw-styled UI Primitives ---
+
+fn lc_ui_page_header(title: str, subtitle: str, icon_name: str, badge_txt: str, right_kids: any) =
+  ui_row([ui_align("center"), ui_gap(10), ui_wrap()], [
+    ui_row([ui_width(36), ui_height(36), ui_bg(ui_alpha(tk_accent(), 48)), ui_border(ui_alpha(tk_accent(), 110), 1), ui_radius(10), ui_align("center"), ui_justify("center"), ui_shrink(0)], [
+      ui_icon([ui_width(18), ui_height(18), ui_fg(tk_focus())], ui_ic(icon_name))
+    ]),
+    ui_col([ui_gap(1), ui_grow(1)], [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_label([ui_bold(), ui_size(18), ui_fg(tk_text())], title),
+        if count(badge_txt) > 0 then ui_badge("info", badge_txt) else ui_none()
+      ]),
+      ui_label([ui_size(11), ui_fg(tk_muted())], subtitle)
+    ]),
+    ui_row([ui_gap(6), ui_align("center"), ui_wrap()], right_kids)
+  ])
+
+fn lc_ui_kpi_tile(title: str, value: str, sub: str, badge_kind: str, badge_txt: str, msg: any) =
+  ui_col([
+    ui_role("button"),
+    ui_name(title),
+    ui_click(msg),
+    ui_focusable(),
+    ui_grow(1),
+    ui_min_width(160),
+    ui_pad(14),
+    ui_gap(6),
+    ui_radius(12),
+    ui_bg(tk_surface()),
+    ui_border(tk_border(), 1),
+    ui_hover([ui_border(tk_focus(), 1), ui_bg(tk_raised())])
+  ], [
+    ui_row([ui_justify("between"), ui_align("center")], [
+      ui_label([ui_size(11), ui_fg(tk_muted())], title),
+      ui_badge(badge_kind, badge_txt)
+    ]),
+    ui_label([ui_bold(), ui_size(22), ui_fg(tk_text()), ui_mono()], value),
+    ui_label([ui_size(11), ui_fg(tk_muted())], sub)
+  ])
+
+fn lc_ui_section_card(title: str, sub: str, kids: any) =
+  ui_col([ui_self("stretch"), ui_pad(14), ui_gap(8), ui_radius(12), ui_bg(tk_surface()), ui_border(tk_border(), 1)], Cons(
+    ui_row([ui_justify("between"), ui_align("center")], [
+      ui_label([ui_bold(), ui_size(13), ui_fg(tk_text())], title),
+      if count(sub) > 0 then ui_label([ui_size(11), ui_fg(tk_muted())], sub) else ui_none()
+    ]),
+    kids
+  ))
+
+fn lc_ui_tab_btn(active: str, id: str, label: str, msg: any) =
+  let on = active == id in
+  ui_row([
+    ui_role("button"),
+    ui_name(label),
+    ui_click(msg),
+    ui_focusable(),
+    ui_pad2(12, 6),
+    ui_radius(8),
+    ui_bg(if on then tk_accent() else tk_raised()),
+    ui_fg(if on then tk_on_accent() else tk_muted()),
+    ui_hover([ui_bg(if on then tk_accent() else tk_surface())])
+  ], [ui_label([ui_size(12), ui_bold(), ui_nowrap()], label)])
+
+fn lc_ui_format_usd(micro_usd: int) -> str =
+    let safe = if micro_usd < 0 then 0 else micro_usd in
+    let cents = safe / 10000 in
+    let dollars = cents / 100 in
+    let rem = cents % 100 in
+    "$" + str(dollars) + "." + (if rem < 10 then "0" + str(rem) else str(rem))
+
+priv fn lc_ddb_join_cells(cells, acc: str) -> str = match cells
+    Nil        => acc
+    Cons(h, t) => lc_ddb_join_cells(t, if count(acc) == 0 then h else acc + " | " + h)
+
+priv fn lc_ddb_join_rows(rows, acc: str) -> str = match rows
+    Nil             => acc
+    Cons(row, rest) => let line = lc_ddb_join_cells(row, "") in
+        lc_ddb_join_rows(rest, if count(acc) == 0 then line else acc + "\n" + line)
+
+fn lc_desk_db_list_query(db_path: str, sql: str, args, empty_msg: str) -> str =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        empty_msg
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let q = sqlite_query(o.db, sql, args) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok != 1 or q.ok != 1 or cl != 1 then
+            empty_msg
+        else
+            let txt = lc_ddb_join_rows(q.rows, "") in
+            if count(txt) == 0 then
+                empty_msg
+            else
+                txt
+
+fn lc_desk_db_list_pipelines(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, status, created_at FROM harness_projects ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhum projeto salvo ainda.")
+
+fn lc_desk_db_list_workflows(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, updated_at FROM dynamic_workflow_definitions ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhum workflow salvo ainda.")
+
+fn lc_desk_db_list_agents(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, role, COALESCE(model, '') FROM agents ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhum subagente customizado ainda (107 seed disponiveis).")
+
+fn lc_desk_db_list_memories(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT tier, scope, content FROM semantic_memories ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhuma memoria salva ainda.")
+
+fn lc_desk_db_search_kb(db_path: str, scope_v: str, query: str) -> str =
+  let pat = "%" + query + "%" in
+  if count(query) == 0 then
+    lc_desk_db_list_query(db_path, "SELECT id, scope, text FROM knowledge_chunks WHERE scope = ?1 LIMIT 10;", [scope_v], "Nenhum chunk RAG nesse escopo ainda.")
+  else
+    lc_desk_db_list_query(db_path, "SELECT id, scope, text FROM knowledge_chunks WHERE scope = ?1 AND text LIKE ?2 LIMIT 10;", [scope_v, pat], "Nenhum chunk encontrado para '" + query + "'.")
+
+fn lc_desk_db_list_schedules(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, cron_expr FROM scheduled_tasks ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhuma tarefa agendada ainda.")
+
+fn lc_desk_db_list_evals(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, updated_at FROM eval_suites ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhuma eval suite salva ainda.")
+
+fn lc_desk_db_list_flights(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, label, status, started_at FROM flight_runs ORDER BY started_at DESC LIMIT 10;", Nil, "Nenhum trace registrado ainda.")
+
+fn lc_desk_db_list_meetings(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT created_at, summary FROM activity_log WHERE kind = 'meeting' ORDER BY id DESC LIMIT 10;", Nil, "Nenhuma ata registrada ainda.")
+
+fn lc_desk_db_list_audit(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT category, action, detail FROM audit_log ORDER BY id DESC LIMIT 10;", Nil, "Nenhum evento de auditoria ainda.")
+
+fn lc_desk_db_save_checkpoint(db_path: str, id: str, session_id: str, label: str, git_ref: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO chat_checkpoints (id, session_id, label, git_ref, is_pre_rewind, created_at) VALUES (?1, ?2, ?3, ?4, 0, datetime('now'));", [id, session_id, label, git_ref], "SELECT COUNT(*) FROM chat_checkpoints;")
+
+fn lc_desk_db_list_checkpoints(db_path: str, session_id: str) -> str =
+  lc_desk_db_list_query(db_path, "SELECT id, label, created_at FROM chat_checkpoints WHERE session_id = ?1 ORDER BY created_at DESC LIMIT 8;", [session_id], "Nenhum checkpoint salvo nesta lane.")
+
+fn lc_desk_db_set_setting(db_path: str, key: str, val: str) -> int =
+  let r = lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'));", [key, val], "SELECT COUNT(*) FROM settings;") in
+  r.ok
+
+fn lc_desk_db_get_setting(db_path: str, key: str, fallback: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then fallback
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let q = sqlite_query(o.db, "SELECT value FROM settings WHERE key = ?1 LIMIT 1;", [key]) in
+    let cl = sqlite_close(o.db) in
+    if sch.ok != 1 or q.ok != 1 or cl != 1 then fallback
+    else match q.rows
+      Nil => fallback
+      Cons(row, rest) => match row
+        Nil => fallback
+        Cons(cell, more) => if count(cell) > 0 then cell else fallback
+
+priv fn lc_ddb_fmt_msgs(rows, acc: str) -> str = match rows
+    Nil             => acc
+    Cons(row, rest) => let line = match row
+        Cons(role, Cons(content, more)) => let who = if role == "user" then "**Voce:** " else "**LUMECLAW:** " in
+            who + content
+        _                               => "" in lc_ddb_fmt_msgs(rest, if count(acc) == 0 then line else acc + "\n\n---\n\n" + line)
+
+fn lc_desk_db_load_chat_md(db_path: str, session_id: str, default_md: str) -> str =
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then default_md
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let q = sqlite_query(o.db, "SELECT role, content FROM messages WHERE session_id = ?1 ORDER BY created_at ASC LIMIT 24;", [session_id]) in
+    let cl = sqlite_close(o.db) in
+    if sch.ok != 1 or q.ok != 1 or cl != 1 then default_md
+    else
+      let body = lc_ddb_fmt_msgs(q.rows, "") in
+      if count(body) == 0 then default_md else default_md + "\n\n---\n\n" + body
+
+fn lc_desk_db_record_assistant(db_path: str, session_id: str, reply: str, seq_hint: int) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let mid = session_id + "-a-" + str(seq_hint + 1) in
+        let m_ok = lc_repo_message_append(o.db, mid, session_id, "assistant", reply, 0, count(reply)) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and m_ok == 1 and cl == 1 then
+            1
+        else
+            0
+
+## --- Tests ---
+
+fn test_lc_desk_theme_and_db_mutations() =
+    let p = (let t = os_getenv("TEMP") in if count(t) > 0 then t else ".") + "/lc_desk_v2_test_" + str(os_getpid()) + ".db" in
+    let r_p = lc_desk_db_create_pipeline(p, "p-1", "Dev v2") in
+    let r_w = lc_desk_db_save_workflow(p, "w-1", "Release", "{}") in
+    let r_a = lc_desk_db_upsert_agent(p, "a-1", "Scout", "research", "codex") in
+    let r_m = lc_desk_db_save_memory(p, "m-1", "workspace", "ws-1", "L2", "fact") in
+    let r_k = lc_desk_db_save_kb(p, "kb-1", "workspace", "ws-1", "chunk") in
+    let r_s = lc_desk_db_add_schedule(p, "sc-1", "Nightly", "0 3 * * *") in
+    let r_e = lc_desk_db_save_eval(p, "ev-1", "Smoke", "{}") in
+    let r_f = lc_desk_db_record_flight(p, "fl-1", "trace", "ok") in
+    let r_sp = lc_desk_db_record_spend(p, "sp-1", "codex", "gpt-5", 250000) in
+    let r_set = lc_desk_db_set_setting(p, "ollama_model", "qwen2.5:7b") in
+    let g_set = lc_desk_db_get_setting(p, "ollama_model", "none") in
+    let r_ck = lc_desk_db_save_checkpoint(p, "ck-1", "desktop-lane-1", "pre-refactor", "HEAD") in
+    let kbs = lc_desk_db_search_kb(p, "workspace", "chunk") in
+    let pls = lc_desk_db_list_pipelines(p) in
+    let snap = lc_desk_db_full_snapshot(p) in
+    let z1 = fs_remove(p) in
+    let z2 = fs_remove(p + "-wal") in
+    let z3 = fs_remove(p + "-shm") in
+    r_p.ok == 1 and r_w.ok == 1 and r_a.ok == 1 and r_m.ok == 1 and r_k.ok == 1 and r_s.ok == 1 and r_e.ok == 1 and r_f.ok == 1 and r_sp.ok == 1 and r_set == 1 and g_set == "qwen2.5:7b" and r_ck.ok == 1 and str_find(kbs, "chunk", 0) >= 0 and str_find(pls, "Dev v2", 0) >= 0 and snap.pipeline_count == 1 and snap.workflow_count == 1 and snap.agent_count == 1 and snap.memory_count == 1 and snap.kb_count == 1 and snap.schedule_count == 1 and snap.eval_count == 1 and snap.flight_count == 1 and snap.spend_micro == 250000 and lc_ui_format_usd(250000) == "$0.25" and lc_ui_format_usd(1050000) == "$1.05"
