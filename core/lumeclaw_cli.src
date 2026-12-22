@@ -17,6 +17,10 @@ use core/db/omegaclaw_importer
 use core/db/session_tape
 use core/db/state_repo
 use runtime/providers/live_drivers
+use runtime/providers/live_stream_client
+use runtime/providers/live_chat_runner
+use desktop/os-bridge/conpty_runner
+use desktop/os-bridge/win32_live_bridge
 use runtime/router/hardware_fit
 use core/security/kill_switch
 use core/security/policy_engine
@@ -27,7 +31,7 @@ use core/telemetry/observe_bridge
 use orchestration/agents_catalog
 use protocols/mcp/catalog
 
-fn lc_cli_command_count() -> int = 19
+fn lc_cli_command_count() -> int = 23
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -73,7 +77,11 @@ fn lc_cli_help_json() -> str =
       jv_str("--ks-persist <db_path> <status|engage|release> [reason]"),
       jv_str("--tape-append <db_path> <session_id> <model> <payload>"),
       jv_str("--decision-add <db_path> <id> <title> <status> <rationale>"),
-      jv_str("--migrate-legacy <src_db> <dst_db>")
+      jv_str("--migrate-legacy <src_db> <dst_db>"),
+      jv_str("--probe-sse <url> [bearer_token]"),
+      jv_str("--chat-stream <db_path> <provider> <url> <model> <prompt> [api_key]"),
+      jv_str("--conpty-exec <cmdline>"),
+      jv_str("--win32-env")
     ]))
   ]))
 
@@ -306,6 +314,25 @@ fn lc_cli_dispatch() -> str =
     else if cmd == "--tape-append" and argc >= 6 then lc_cli_tape_append_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5))
     else if cmd == "--decision-add" and argc >= 7 then lc_cli_decision_add_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5), os_arg_at(6))
     else if cmd == "--migrate-legacy" and argc >= 4 then lc_cli_migrate_legacy_json(os_arg_at(2), os_arg_at(3))
+    else if cmd == "--probe-sse" and argc >= 3 then
+      let tok = if argc >= 4 then os_arg_at(3) else "" in
+      let hdrs = if count(tok) > 0 then [{k: "Authorization", v: "Bearer " + tok}] else Nil in
+      let r = lc_stream_sse_collect("GET", os_arg_at(2), hdrs, "", "raw", 1, 5000, 10) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(r.ok == 1)),
+        jv_field("events", jv_int(r.events)),
+        jv_field("last_id", jv_str(r.last_id)),
+        jv_field("why", jv_str(r.why)),
+        jv_field("err", jv_str(r.err)),
+        jv_field("text", jv_str(r.text))
+      ]))
+    else if cmd == "--chat-stream" and argc >= 7 then
+      let akey = if argc >= 8 then os_arg_at(7) else "" in
+      lc_chat_stream_run_json(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5), os_arg_at(6), akey, 1)
+    else if cmd == "--conpty-exec" and argc >= 3 then
+      lc_pty_exec_json(os_arg_at(2), 80, 24, 3000)
+    else if cmd == "--win32-env" then
+      lc_w32b_env_json()
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -338,7 +365,8 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 19 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 23 and
+    json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and
     pp0.ok and not json_bool(json_get(pp0.value, "allowed")) and
