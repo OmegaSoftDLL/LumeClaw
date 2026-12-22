@@ -1,7 +1,8 @@
 # LUMECLAW — Master Tracking Document (Planned, Completed & Remaining)
 
 > **Last Updated:** 2026-12-22
-> **Release Marker:** `LUMECLAW_V1_0_0_DEEP_AUDIT_26PAGE_VERIFIED_167_SRC`
+> **Release Marker:** `LUMECLAW_FORENSIC_AUDIT_REAL_PARITY_BASELINE_2026_12_22`
+> **Honest Parity Spec (Item-by-Item, Page-by-Page):** **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** — full audit of ALL **32 OmegaClaw `v7.1.0` pages**, **73 IPC namespaces / 740 methods**, root-cause analysis of UI freezes/mocks, and 6-Wave Anti-Mock Plan (Waves A–F).
 > **Project Root (Isolated):** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` (`main`, `0` remotes, pure LF `\n`)
 > **Parity Reference (Read-Only):** OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`)
 > **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, `2026.51.26`, delivery `2d58656a` (`lume self verify`: `386` files, `manifest_verified: true`, `zero_c_required: true`)
@@ -17,7 +18,7 @@
 | Pure Lume source modules (`.src`) | 167 | **167 / 167** (0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
 | Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all with embedded `assets/lumeclaw.ico`) | DONE |
 | Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,079,318` B / ~3.89 MB) | DONE |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 26 | **26 / 26** (4 groups, accented PT-BR, SQLite v178) | DONE |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **26 UI shells built; REAL interactive parity incomplete** (see [docs/10](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md) — `0` full `REAL`, `11` `PARTIAL`, `15` `MOCK`, `6` `MISSING` pages/tabs) | NEEDS WAVES A–F |
 | SQLite schema (`System32\winsqlite3.dll`) | v178 (37 tables) | **v178** (`37` tables, WAL, FK, zero bundled DLL) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
 | Seed agents catalog | 107 | **107 / 107** (17 groups, INSERT-ONLY reconciliation) | DONE |
@@ -63,59 +64,64 @@
 | **ODSI Suite 2-in-1** | `omega` CLI runtime, `omg1` license, 7 personal MCP guards, MCP `2026-07-28`, Kill Switch, Heartbeat, Ticket/PR bridge, Doctor | DONE (`eb33db5`) | `lume verify` `9/9`, `126/126` `.src` |
 | **Hardening & Wave 26** | `std/observe` Prometheus, `lume tv`/`lume stack` CT kernels, 12-view GUI, ConPTY, Win32 bridge, SSE streaming, Audio, WebSocket | DONE (`baf41be`–`b568d60`) | `phase_wave26_gate` `8/8 ok`, `156/156` `.src` |
 | **Wave 27 / Release `1.0.0`** | 18 live MCP, `std/embed` VM, recursive repo scanner, official app/window icon, live Sync/A2A, 18 routes, 26 CLI cmds, 10 binaries, Setup `1.0.0` | DONE (`f244cfc`–`5b8d44e`) | `phase_wave27_gate` `7/7 ok`, `167/167` `.src` |
-| **Deep Audit 26-Page Fix** | Accented PT-BR across all 26 pages, split draft/result states per page, real SQLite Kanban reload/delete, spend-by-provider chart + Budget Guard, interactive Arena/Darwin-Gödel/Race/Auto-Cal/Vault SHA-256/PIN/Sync E2EE/Prometheus/Browser fetch/A2UI/18 MCP `tools/list`, CLI count JSON fix, sidebar Lanes, searchable `Ctrl+K` palette, chat toolbar 1-row fit, `:memory:` Kanban seed fix | DONE (current commit) | `lume check --full` 6/6, `lume verify` `app_state` + `desk_theme_and_db`, `test_lc_desk_*` 4/4, 6+2 PNG screenshots audited, `master 10/10`, Setup E2E PASS |
+| **Deep Audit 26-Page Fix** | Accented PT-BR, split draft/result states, SQLite CRUD helpers, Setup E2E | UI SHELLS ONLY (`f0b1abf`) | User caught real gap: UI freezes (sync CLI/DB/HTTP on main thread) + mock handlers; see forensic audit below |
+| **Forensic Page-by-Page Audit** | 6 parallel read-only audits of ALL **32 OmegaClaw `v7.1.0` pages** + **73 IPC namespaces / 740 methods** + live LUMECLAW boot/SQLite/click root-cause diagnosis | DONE (current commit) | [docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md) + 6-Wave Anti-Mock Plan (A–F) |
 
 ---
 
-## 3. Complete 26-Page Desktop Matrix (`lumeclaw-desktop.exe`)
+## 3. Complete 26-Page Desktop Matrix — Honest Forensic Rating (vs OmegaClaw `v7.1.0`)
 
-All 26 pages use the authentic OmegaClaw `zinc-950/900/800 + violet-600/400` dark theme, collapsible sidebar (`232px <-> 60px`), global shortcuts (`Ctrl+K`, `F1`, `Ctrl+L`, `Alt+M`), searchable Command Palette (`Ctrl+K`), accented PT-BR copy, and real SQLite `v178` persistence (`%LOCALAPPDATA%\LUMECLAW\lumeclaw.db`).
+> **Important Correction (2026-12-22):** Earlier builds counted static UI shells and SQLite row-insert forms as `"DONE"`. The forensic audit in **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** accurately rates every page against OmegaClaw `v7.1.0`'s real interactive workflows.
 
-### Group 1 — Operação (6 pages, `desktop/gui/views_ops.src`)
+### Group 1 — Operação (6 pages, `desktop/gui/views_ops.src` + missing `TasksPage`)
 
-| # | Route ID | Label (PT-BR) | Backend & SQLite Wiring | Status |
+| # | Route ID | Label (PT-BR) | Current Reality in LUMECLAW Desktop | Honest Rating |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `hoje` | Hoje (Mission Control) | Editable workspace (`settings.workspace_dir`), Night Shift scan, Autopilot bar (`st.autopilot_draft`), KPI tiles, WASAPI probe | DONE |
-| 2 | `chat` | Chat | 3 Lanes (`L1`–`L3` + sidebar switcher), `Local` / `Ollama` / `CLI` backends, Checkpoints drawer (`chat_checkpoints`), Myers Diff dock, ConPTY TerminalDock, Clear archive (`activity_log`), slash cmds | DONE |
-| 3 | `meetings` | Reuniões | Live `std/audio` WASAPI mute probe, redacted meeting notes persisted in `activity_log` (`st.meeting_draft`) | DONE |
-| 4 | `pipeline` | Pipeline | 6 templates, Design Lock guard (`dev_v2_lock.src`), `harness_projects` CRUD (`st.pipe_draft`), `"Avançar Round"` (`harness_rounds`) | DONE |
-| 5 | `dynamic-workflow` | Workflows | 4 builtin recipes, `dynamic_workflow_definitions` (`st.wf_draft`), `"Executar Receita"` (`dynamic_workflow_runs`), `std/embed` VM caps | DONE |
-| 6 | `kanban` | Kanban | 4 columns (`Backlog`, `Desenvolvimento`, `Testes`, `Concluído`), reload from `kanban_cards`, custom add (`st.kanban_draft`), move, delete selected (`lc_desk_db_delete_card`) | DONE |
+| 1 | `hoje` | Hoje (Mission Control) | Workspace input + Night Shift scan + Autopilot bar (just forwards to Chat) + KPIs. Missing Budget pill, `AutopilotCommandBar` planner, `SystemHealthCard` Auto-Heal, `EventTriggersPanel`, Live Voice. | **`PARTIAL`** |
+| 2 | `chat` | Chat | `"Local"` echoes `"Persistido em SQLite"`; `"CLI"` only probes `--version` & echoes prompt! `"Ollama"` blocks UI thread 12s (`stream: false`). Missing streaming, abort, `ProviderModelPicker`, `ActivityPanel`, `ArtifactPanel`, `MissionControlGrid`, voice, attachments, real multi-tab PTY. | **`PARTIAL`/`MOCK`** |
+| 3 | `meetings` | Reuniões | Single text box saving to `activity_log`. Zero mic recording, zero import, zero Whisper/STT, zero AI extraction, zero action items, zero publish to MEMORY/Knowledge/Kanban. | **`MOCK`** |
+| 4 | `pipeline` | Pipeline | Inserts dummy row in `harness_projects` & bumps counter. Zero 3-step wizard, zero AI runner, zero sprints/Coder/Evaluator streams, zero 7-auditor/3-analyst panels, zero docs/metrics/Drive. | **`MOCK`** |
+| 5 | `dynamic-workflow` | Workflows | Inserts dummy rows & hardcoded `"completed"`. Zero YAML/JSON Recipes editor/validator/runner, zero Cockpit, zero Gates, zero recovery/abort/resume. | **`MOCK`** |
+| 6 | `kanban` | Kanban | 1 board (`main`), basic add/move/delete. Missing multi-board CRUD, filters, archived, `CardModal` (fields/5 sections/attachments/`AttachmentViewer`/history/deliver). | **`PARTIAL`** |
+| — | `tasks` | Minhas Tasks (`TasksPage`) | Not present in Desktop GUI. | **`MISSING`** |
 
-### Group 2 — Inteligência (11 pages, `desktop/gui/views_intel.src`)
+### Group 2 — Inteligência (11 pages, `desktop/gui/views_intel.src` + missing `GraphPage`)
 
-| # | Route ID | Label (PT-BR) | Backend & SQLite Wiring | Status |
+| # | Route ID | Label (PT-BR) | Current Reality in LUMECLAW Desktop | Honest Rating |
 | :--- | :--- | :--- | :--- | :--- |
-| 7 | `arena` | Arena 2x-4x | `arena.src` lifecycle, dedicated `st.arena_prompt`, working `"Iniciar Batalha"`, 3 response cards, persisted winner vote (`activity_log`) | DONE |
-| 8 | `war-room` | War-Room Canvas | 8-stage acyclic DAG (`std/uicanvas`), interactive node selection | DONE |
-| 9 | `cognitive-os` | Cognitive OS v7 | 4 interactive tabs: Night Shift scan, Darwin-Gödel (`lc_dg_should_promote` / `lc_dg_rollback`), Worktree Race (`lc_race_pick_winner` + persisted Ambient Recall toggle), Auto-Calibração (`lc_cal_classify_health` / Approve / Reject) | DONE |
-| 10 | `a2a` | Federação A2A | Live SSRF-guarded Agent Card discover (`/.well-known/agent.json`) & task submit (`POST /api/a2a/tasks`), E2EE allowlist badges, remote-tools toggle | DONE |
-| 11 | `agents` | SubAgentes | 107 seed agents summary (`agents_catalog.src`), custom CRUD in `agents` (`st.agent_draft`) | DONE |
-| 12 | `skills` | Skills | Real loader for all **18** `skills/<slug>/SKILL.md` files (resolves cwd and `<exe_dir>/skills/`) | DONE |
-| 13 | `knowledge` | Conhecimento | Scope selector (`workspace` / `global` / `agent`), dedicated `st.kb_draft` & `st.kb_query`, `knowledge_chunks` insert & search | DONE |
-| 14 | `memory` | Cérebro | Tier selector (`L0` / `L1` / `L2`), dedicated `st.mem_draft` & `st.mem_query`, `semantic_memories` filter, Obsidian LF & wikilink preview | DONE |
-| 15 | `repositories` | Repositórios | Editable workspace path, recursive `repo_scanner_engine` JSON, interactive ArchMap (`std/uicanvas`), live `git status`/`git diff` Myers (`std/uidiff`) | DONE |
-| 16 | `flight-recorder` | Flight Recorder | `flight_runs` list + add trace, `chat_checkpoints` list, Session Tape & Audit counters | DONE |
-| 17 | `eval-lab` | Eval Lab | Dedicated `st.policy_probe`/`st.taint_probe`/`st.eval_draft`, JIT toggle, isolated result buffers, `eval_suites` CRUD | DONE |
+| 7 | `arena` | Arena 2x-4x | Prints hardcoded strings (`"[Codex / arena.src]..."`). Zero parallel LLM calls, zero streaming, zero abort, zero history, zero copy/continue. | **`MOCK`** |
+| 8 | `war-room` | War-Room Canvas | Static hardcoded 8-node canvas. Cannot add/edit/connect/save nodes or execute Kahn DAG waves. | **`MOCK`** |
+| 9 | `cognitive-os` | Cognitive OS v7 | Darwin-Gödel uses hardcoded `80->86%`, Race uses hardcoded `1,88,0,99`, Calibration uses hardcoded `0%, 42ms`; Ambient is a boolean string; Mesh & Frota tabs missing. | **`MOCK`/`MISSING`** |
+| 10 | `a2a` | Federação A2A | 2 raw HTTP probe buttons (`18130`). Cannot start/stop/config local A2A server, no exposed agents, no token/QR, no peer registry, no task history. | **`PARTIAL`** |
+| 11 | `agents` | SubAgentes | Static seed-count string + 1 Name input. Cannot browse/search/edit/toggle/delete ANY of the 107 seed agents; missing `AgentFormModal`, `SyncAgentsModal`, `AcpRegistryPanel`. | **`MOCK`** |
+| 12 | `skills` | Skills | Read-only viewer of 18 disk `SKILL.md` files. Missing create/edit/raw-edit+preview/delete/categories/`OneClickCatalogModal`. | **`PARTIAL`** |
+| 13 | `knowledge` | Conhecimento | Raw SQL `LIKE` search only. Missing PDF/DOCX/folder(`.gitignore`)/URL upload, chunking, embeddings/vectors/RRF/HyDE, `ChunkInspectorModal`, Benchmark, Config. | **`PARTIAL`** |
+| 14 | `memory` | Cérebro | Missing 7 of 8 tabs (`Soul`, `User`, `Regras`, `L1`, `Resumos`, `Dreaming`, `Obsidian`). Only basic insert/filter on `semantic_memories`. | **`MOCK`/`PARTIAL`** |
+| — | `graph` | Memory Graph (`GraphPage`) | Not present in Desktop GUI. | **`MISSING`** |
+| 15 | `repositories` | Repositórios | Single path input running `repo_scanner_engine` / `git diff`. Missing multi-repo registry, CodeGraph, SavingsMetrics, `ArchmapGenerateModal`, `WorkspaceSandboxCard`. | **`PARTIAL`** |
+| — | `archmap` | ArchMap (`ArchmapPage`) | Static hardcoded 8-node canvas. Zero real graph/ELK/Louvain/drill-down/search/PathFinder/CodeViewer. | **`MOCK`** |
+| 16 | `flight-recorder` | Flight Recorder | Inserts dummy `"desktop-trace-N"` text rows. Zero waterfall spans, zero Ed25519 seal, zero OTLP export/push, zero Time-Travel Fork. | **`MOCK`** |
+| 17 | `eval-lab` | Eval Lab | Saves empty `"{}"` eval suite row (standalone Policy/Taint testers work, disconnected from chat). Missing suite runner, judge, leaderboard, procedural candidates. | **`MOCK`/`PARTIAL`** |
 
 ### Group 3 — Ferramentas (5 pages, `desktop/gui/views_tools_sys.src`)
 
-| # | Route ID | Label (PT-BR) | Backend & SQLite Wiring | Status |
+| # | Route ID | Label (PT-BR) | Current Reality in LUMECLAW Desktop | Honest Rating |
 | :--- | :--- | :--- | :--- | :--- |
-| 18 | `mcp` | MCP Servers | Selector buttons for ALL **18 live servers** (10 Core + 8 Memory), live JSON-RPC 2.0 `tools/list` AND `tools/call` with `_meta.lumeclaw` | DONE |
-| 19 | `browser` | Browser & Apps | Dedicated `st.ssrf_probe`/`st.ssrf_result`, SSRF-checked fetch + zero-JS `lc_ba_strip_tags`, A2UI `ui://` projection (`lc_uiapp_project`) | DONE |
-| 20 | `design` | LumeDesign | Zinc/Violet swatches, Design Lock toggle, CSS Variables & W3C DTCG JSON exporters (`dev_v2_lock.src`) | DONE |
-| 21 | `usage` | Codeburn | Real per-provider SQLite spend chart (`codex`/`claude`/`ollama`/`gemini`/`kimi`/`grok`), provider record buttons, `budget_guard.src` + persisted daily cap | DONE |
-| 22 | `scheduler` | Agendador | Live `std/cron` 5-field validation (`lc_rec_next_cron_run`), `scheduled_tasks` CRUD | DONE |
+| 18 | `mcp` | MCP Servers | Read-only JSON-RPC test against 18 built-in handlers. Missing add/edit/delete/toggle/restart, JSON paste, Vault env vars, Streamable HTTP/PKCE OAuth, SDK list, REA/Ghidra, Catalog. | **`PARTIAL`** |
+| 19 | `browser` | Browser & Apps | 1 SSRF check + 1 GET tag-strip + static A2UI JSON. Missing embedded browser, profiles, visual goal loop, WebMCP, `ui://` host, Desktop UIA Automation tab. | **`MOCK`/`PARTIAL`** |
+| 20 | `design` | LumeDesign | 5 static swatches + CSS/DTCG text boxes. Missing OmegaDesign studio, locked viewer, WCAG 2.1 checker, TSX/Tailwind export, escape hatch. | **`MOCK`** |
+| 21 | `usage` | Codeburn | Fake `+$0.05`/`+$0.03`/`+$0.02` buttons inserting dummy rows. Zero real Codeburn/CLI analytics, 5 periods, Optimize, Compare, TUI. | **`MOCK`** |
+| 22 | `scheduler` | Agendador | Bare cron string input saving `"Cron #N"`. Missing Agenda Kanban/Calendar, Task form builder, prompt/subagent, run history/review, sessions rail, Tasks tab. | **`MOCK`** |
 
-### Group 4 — Sistema (4 pages, `desktop/gui/views_tools_sys.src`)
+### Group 4 — Sistema (4 pages, `desktop/gui/views_tools_sys.src` + missing `Auth`/`Permissions`)
 
-| # | Route ID | Label (PT-BR) | Backend & SQLite Wiring | Status |
+| # | Route ID | Label (PT-BR) | Current Reality in LUMECLAW Desktop | Honest Rating |
 | :--- | :--- | :--- | :--- | :--- |
-| 23 | `vault` | Vault | Fail-closed redaction on Lock/KS, SHA-256 secret metadata CRUD (NEVER cleartext), custom Lock PIN change (`ct_pin_diff_mask` persisted in SQLite) | DONE |
-| 24 | `logs` | Logs | `"Atualizar Logs"`, live `"Métricas Prometheus"` (`std/observe` 0.0.4), `audit_log` list, live JSON telemetry snapshot | DONE |
-| 25 | `settings` | Configurações | 4 tabs: Geral & SDK (Ollama persist, 6 SDKs, real JSON CLI count), Canais & Companion, Segurança & KS, **Sync E2EE** live X25519+AES-256-GCM test | DONE |
-| 26 | `help` | Ajuda (F1) | Full accented PT-BR manual, global shortcuts, 4-group index, LUMECLAW vs OmegaClaw comparison table | DONE |
+| 23 | `vault` | Vault | **Discards real secret values** and saves `sha256:` hash string in `settings`! Unusable for real API keys. Missing Keychain/DPAPI encryption, built-in catalog, `Testar conexão`, hygiene audit. | **`MOCK`** |
+| — | `permissions` | Permissões (`PermissionsPage`) | Not present in Desktop GUI (`Bypass total` + 12 tool switches). | **`MISSING`** |
+| 24 | `logs` | Logs | Static dump of last 10 `audit_log` rows + manual Prometheus snapshot. Missing live streaming, filters, expandable rows, CSV/JSON export, Sistema ring buffer tab. | **`PARTIAL`** |
+| 25 | `settings` | Configurações | Missing ~90% of real Settings (12 external providers, Compaction, Jev x3, Swarm, Vision, Router/Budget/Adversarial Guard, Updater, Sync server/peers, Voice, Google OAuth, Offline OCR/TTS/Models, Dreaming, Factory Reset, License, Permissions, Channels, Diagnostics/Auto-Heal). | **`MOCK`/`PARTIAL`** |
+| 26 | `help` | Ajuda (F1) | Single static Markdown text. Missing accent-insensitive search, 3 tabs, 14 deep-linked chapters, 5 troubleshooting cards. | **`PARTIAL`** |
 
 ---
 
@@ -165,15 +171,23 @@ All 10 executables are compiled with `--icon assets/lumeclaw.ico` (`67,864` B, 1
 
 ## 7. Complete Remaining Backlog
 
-### Bucket A — Ready / No Compiler Blocker (Post-1.0 Operational & Optional Extensions)
+### Bucket A — Critical Anti-Mock Desktop Waves (Immediate Priority, Zero Compiler Blocker)
+
+See full specification in **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md#part-6--anti-mock-remediation-plan-6-concrete-waves-to-reach-real-zero-mock-lumeclaw)**:
+
+- [ ] **Wave A — Zero-Freeze Responsive Shell:** Single persistent SQLite handle (eliminate 32+ open/DDL/close cycles per boot & click), async CLI discovery (remove `3,995 ms` boot freeze), background worker/async I/O off the Win32 `uikit_run` loop, real `AuthPage` login/setup (remove `"Desbloquear Direto"` bypass), real `Sidebar` pinned pages/`WorkspaceSwitcher`/sessions, full `CommandPalette`.
+- [ ] **Wave B — Real Chat, Providers, Vault & Permissions:** Encrypted DPAPI/Keychain **Vault** (store usable secrets, never hashes!), live streaming **Chat** invoking real Codex/Claude/Ollama/Kimi/Grok/OpenAI-compat + Abort + `ProviderModelPicker` + `VisualDiffDrawer` + `CheckpointsDrawer` + multi-tab ConPTY, real `Settings` (`Orquestrador`, `Permissões`, `Diagnóstico`).
+- [ ] **Wave C — Real Agents (107), Skills Editor, Kanban `CardModal`, Tasks & Scheduler:** Full CRUD/filter/sync/ACP on 107 seed agents, Skills create/edit/preview/catalog, Kanban multi-board + `CardModal` + attachments + deliver, `TasksPage`, full `SchedulerPage` (Agenda + Calendar + daemon runner + review).
+- [ ] **Wave D — Real Arena, Codeburn/Usage, Pipeline, Workflows & MCP Manager:** Real concurrent streaming Arena, real CLI/token Codeburn analytics (zero fake `+$0.05` buttons), real Pipeline runner/sprints/auditors, real Workflows YAML/JSON recipes + cockpit + gates, real MCP add/edit/toggle/restart/OAuth/catalog.
+- [ ] **Wave E — Real Knowledge RAG, Memory (8 Tabs), Repos/ArchMap, Flight Recorder & Eval Lab:** Real file/folder/URL ingestion + vector/BM25 hybrid search + chunk inspector, all 8 Memory tabs (incl. Obsidian), multi-repo CodeGraph + real scanned ArchMap, Flight Recorder waterfall/OTLP/Fork, Eval Lab runner/leaderboard/procedural rules.
+- [ ] **Wave F — Real Cognitive OS v7, War-Room, A2A Server, Meetings, Browser/UIA & Channels:** Real Worktree Race, Darwin-Gödel, Night Shift, Ambient DVR, Tailscale Mesh, Calibration/Fleet Updater, editable War-Room DAG wave runner, local A2A server start/stop/QR, Meetings audio+Whisper+AI extract+publish, Browser/MCP Apps/Desktop UIA, live Channels & Logs streaming/export.
+
+### Bucket A2 — Operational Rollout & Packaging
 
 - [ ] **Production Ed25519 Release Signing:** Sign `release/LUMECLAW-Setup-1.0.0.exe` and `build/SHA256SUMS` with ODSI dual-key `kid 1494178398f756ce` (external signing key, never committed).
 - [ ] **Tri-Machine Live Rollout:** Install and smoke-test `LUMECLAW-Setup-1.0.0.exe` on `Dell-G3` (Per-User), `NOTACER` (`100.74.196.89`, All-Users), and `950NBK` (`100.67.85.21`, Per-User).
-- [ ] **11 External OAuth/API-Key MCP Server Implementations:** Live provider adapters (GitHub, Linear, Slack, Google Workspace, Notion, Postgres, etc.) using user-supplied Vault credentials.
-- [ ] **Live Multi-Machine Tailscale Sync & WebRTC/Meetings Transcription:** Wire `live_sync_engine` daemon loop across real Tailnet peers and integrate local Whisper/Piper binary pipelines for full offline voice-to-text/TTS.
-- [ ] **Advanced Code-Intel & UI Enhancements:** Louvain community clustering in `archmap_engine.src`, live LSP 3.17 stdio wire loop (`lsp_bridge.src`), OTel GenAI Flamegraph view inside `Flight Recorder`, UIA-first Computer Use driver, and opt-in local Screen/Audio memory with `Ctrl+Shift+Esc` Panic Wipe.
+- [ ] **11 External OAuth/API-Key MCP Server Implementations:** Live provider adapters using real encrypted Vault credentials.
 - [ ] **Quality Qualification Extras:** Full `lume mcdc` / `safety-envelope` / `qualify` reports across critical security/crypto modules.
-- [ ] **Interactive `Kanban` Board Tuning:** Expose horizontal column-width control in `std/uiboard` or compact card labels so all 4 columns sit without horizontal scroll at `1360x840`.
 
 ### Bucket B — Blocked on Future Lume Compiler / Stdlib Releases
 

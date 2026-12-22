@@ -1,8 +1,9 @@
 # MEMORY — LUMECLAW (Persistent Agent Memory)
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_V1_0_0_DEEP_AUDIT_26PAGE_VERIFIED_167_SRC`
+> **Phase Marker:** `LUMECLAW_FORENSIC_AUDIT_REAL_PARITY_BASELINE_2026_12_22`
 > **Master Tracking Document:** [MASTER_TRACKING.md](MASTER_TRACKING.md)
+> **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
 > **Full Memory Directory:** [memory/README.md](memory/README.md) · [memory/AGENT_MEMORY.md](memory/AGENT_MEMORY.md) · [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 > **Agents & Runtime Memories:** [agents/README.md](agents/README.md) · [agents/roster/README.md](agents/roster/README.md) · [agents/memories/README.md](agents/memories/README.md)
 > **Official Software Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
@@ -21,7 +22,7 @@
    - Windows: **`C:\Lume\bin\lume.exe`** (prefix `C:\Lume`, User `PATH = C:\Lume\bin`, version **`lume 1.2.0 (edition 2026)`**, **`2026.51.26`**, `C:\Lume\DELIVERY.txt = 2d58656a`, `lume self verify` PASS: `386` files, `manifest_verified: true`, `zero_c_required: true`).
    - Note: `2026.51.26` upgraded from `36922f4e`, fixing items `410`, `418`, `419`, `420`, `421`, `422` (partial), `424`, `437`, `438`–`441`. Minor observations noted: `[L0002]` `\u` escape misattributed to `json.src:5:54`, `lume run file.src -- <args>` does not forward args to `os_arg_at(1)`, and `lume verify` notes `not proven in imported modules: ui_min, ui_max, ui_abs`.
    - Older `C:\Users\ricar\.lume` / WSL `/root/.lume` (`1.1.0`) are superseded by `C:\Lume` (`1.2.0`) on Windows.
-4. **Current Phase:** **LUMECLAW `v1.0.0` Deep-Audited 26-Page OmegaClaw `v7.1.0` Parity (`167/167` `.src` + `18` Built-In Skills + `10` Native Icon-Embedded PE64 Binaries + Single-File GUI Installer `release/LUMECLAW-Setup-1.0.0.exe` `4,079,318` B / ~3.89 MB, SHA-256 `dc20fe58...`)!** Desktop GUI (`lumeclaw-desktop.exe` `5,735,424` B, `PE_SUBSYSTEM=2`, `window_icon_large/small: true`) verified with accented PT-BR copy across all 26 pages, split draft/result state per page, real SQLite Kanban reload/delete, real spend-by-provider chart + Budget Guard, interactive Arena/Darwin-Gödel/Race/Auto-Calibration/Vault SHA-256/custom PIN/Sync E2EE/Prometheus/Browser fetch/A2UI/18 MCP `tools/list`+`tools/call`, fixed JSON CLI count, searchable `Ctrl+K` palette, sidebar Lanes switcher, and 6+2 visually audited PNG screenshots. See [MASTER_TRACKING.md](MASTER_TRACKING.md) for the complete planned / completed / remaining matrix.
+4. **Current Reality (2026-12-22 Forensic Audit):** Backend pure-Lume building blocks (`167/167` `.src`, `10` PE64 `.exe`, `18` skills, `LUMECLAW-Setup-1.0.0.exe` `4,079,318` B) are verified, **HOWEVER** the interactive Desktop GUI (`lumeclaw-desktop.exe`) is **NOT yet real OmegaClaw `v7.1.0` parity**: it suffers from synchronous main-thread freezes (`DISCOVER_CLIS_MS=3995`, 32+ SQLite open/DDL/close cycles per boot/click, blocking HTTP/PTY/scan calls in `uikit_run`) and contains `15` `MOCK`, `11` `PARTIAL`, and `6` `MISSING` pages/tabs (`0` full `REAL`). Full item-by-item, page-by-page spec of all **32 OmegaClaw `v7.1.0` pages + 73 preload IPC namespaces / 740 methods** and the **6-Wave Anti-Mock Plan (Waves A–F)** are recorded in [docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md).
 5. **Session Isolation Split (2026-12-21):** This terminal/session is dedicated **exclusively to `59 - LUMECLAW`**. Sibling project **`60 - LUMEOS`** runs in a separate terminal with its own isolated `.git` repo (`main`, `0` remotes) and self-contained `memory/`. Never mix tasks, commits, or memory entries between the two projects.
 
 ---
