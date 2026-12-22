@@ -388,12 +388,62 @@ fn lc_aie_split_complete_lines(buf: str) =
         let sub = lc_aie_split_complete_lines(tail) in
         {lines: Cons(ln, sub.lines), rest: sub.rest}
 
-## Build AGY CLI command line; adds --conversation when conv_id is non-empty.
+priv fn lc_aie_slash_to_back(s: str, i: int, n: int, acc: str) -> str =
+    if i >= n then acc
+    else
+        let c = ord_at(s, i) in
+        lc_aie_slash_to_back(s, i + 1, n, acc + (if c == 47 then "\\" else chr(c)))
+
+## Convert MSYS POSIX paths (/c/Users/...) to native Windows paths (C:\Users\...)
+## so Win32 CreateProcessW inside std/pty never rejects them.
+fn lc_aie_win_path(p: str) -> str =
+    if os_platform() != "windows" then p
+    else
+        let n = count(p) in
+        if n >= 3 and ord_at(p, 0) == 47 and ord_at(p, 2) == 47 then
+            let d = ord_at(p, 1) in
+            let is_low = d >= 97 and d <= 122 in
+            let is_up = d >= 65 and d <= 90 in
+            if is_low or is_up then
+                let drv = chr(if is_low then d - 32 else d) in
+                drv + ":\\" + lc_aie_slash_to_back(p, 3, n, "")
+            else
+                lc_aie_slash_to_back(p, 0, n, "")
+        else
+            lc_aie_slash_to_back(p, 0, n, "")
+
+priv fn lc_aie_safe_path_go(s: str, i: int, n: int) -> int =
+    if i >= n then 1
+    else
+        let c = ord_at(s, i) in
+        if c == 38 or c == 124 or c == 60 or c == 62 or c == 59 or c == 37 or c == 33 or c == 34 or c == 10 or c == 13 or c == 0 then 0
+        else lc_aie_safe_path_go(s, i + 1, n)
+
+fn lc_aie_safe_path(p: str) -> int =
+    let n = count(p) in
+    if n == 0 then 0 else lc_aie_safe_path_go(p, 0, n)
+
+## Build Codex command line reading prompt from private file via stdin redirect
+## (keeps prompt body completely off argv).
+fn lc_aie_build_codex_cmdline(resolved: str, prompt_file: str) -> str =
+    if os_platform() == "windows" then
+        "cmd /c \"\"" + resolved + "\" exec --skip-git-repo-check - < \"" + prompt_file + "\"\""
+    else
+        "sh -c '\"" + resolved + "\" exec --skip-git-repo-check - < \"" + prompt_file + "\"'"
+
+## Build Grok command line using native --prompt-file (keeps prompt off argv).
+fn lc_aie_build_grok_cmdline(resolved: str, prompt_file: str) -> str =
+    lc_aie_q(resolved) + " --prompt-file " + lc_aie_q(prompt_file) + " --output-format plain"
+
+## Build AGY CLI command line; omits --model/--effort for default/auto because
+## agy 1.6.2 rejects --model "auto" and --effort on unknown/default models.
 fn lc_aie_build_agy_cmdline(resolved: str, model: str, workdir: str, effort: str, mode: str, conv_id: str) -> str =
-    let wd = if count(workdir) > 0 then workdir else "." in
-    let mdl = if count(model) > 0 then model else "auto" in
-    let base = lc_aie_q(resolved) + " --input-format stream-json --output-format stream-json --model " + lc_aie_q(mdl) + " --add-dir " + lc_aie_q(wd) + " --sandbox --mode " + lc_aie_q(lc_aie_safe_mode(mode)) + " --effort " + lc_aie_q(lc_aie_safe_effort(effort)) in
-    if count(conv_id) > 0 then base + " --conversation " + lc_aie_q(conv_id) else base
+    let res_w = lc_aie_win_path(resolved) in
+    let wd = lc_aie_win_path(if count(workdir) > 0 then workdir else ".") in
+    let explicit_mdl = count(model) > 0 and model != "auto" and model != "default" in
+    let base = lc_aie_q(res_w) + " --input-format stream-json --output-format stream-json --add-dir " + lc_aie_q(wd) + " --sandbox --mode " + lc_aie_q(lc_aie_safe_mode(mode)) in
+    let with_mdl = if explicit_mdl then base + " --model " + lc_aie_q(model) + " --effort " + lc_aie_q(lc_aie_safe_effort(effort)) else base in
+    if count(conv_id) > 0 then with_mdl + " --conversation " + lc_aie_q(conv_id) else with_mdl
 
 priv fn lc_aie_emit_agy_lines_go(xs, ftxt: str, tin: int, tout: int, rep: int, err: str, emitted: int, got_res: int) = match xs
     Nil => {ftxt: ftxt, tin: tin, tout: tout, rep: rep, err: err, emitted: emitted, got_res: got_res}
@@ -458,7 +508,7 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
     if count(prompt) == 0 then
       lc_aie_emit_footer(0, 0, 0, 0, "Prompt vazio")
     else if provider == "agy" then
-      let resolved = hio_resolve("agy") in
+      let resolved = lc_aie_win_path(hio_resolve("agy")) in
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "CLI agy (Antigravity) não encontrado no PATH")
       else
@@ -466,34 +516,50 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
         let p = pty_run(cmd, 120, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
-          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar agy CLI via PTY")
+          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar agy CLI via PTY: " + resolved)
         else
-          let req_j = json_write(jv_obj([jv_field("event", jv_str("user_message")), jv_field("text", jv_str(prompt))])) + "\n" in
+          let z0 = os_sleep_ms(150) in
+          let req_j = json_write(jv_obj([jv_field("event", jv_str("user")), jv_field("message", jv_obj([jv_field("content", jv_str(prompt))]))])) + "\r\n" in
           let wr = pty_write(p, req_j) in
           let rs = lc_aie_pty_stream_agy(p, "", "", 0, 0, 0, "", 0, 4800) in
           lc_aie_emit_footer(rs.ok, rs.tin, rs.tout, rs.rep, rs.err)
     else if provider == "codex" then
-      let resolved = hio_resolve("codex") in
+      let resolved = lc_aie_win_path(hio_resolve("codex")) in
+      let pf_w = lc_aie_win_path(prompt_file) in
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "Codex CLI não encontrado no PATH")
+      else if lc_aie_safe_path(resolved) != 1 or lc_aie_safe_path(pf_w) != 1 then
+        lc_aie_emit_footer(0, 0, 0, 0, "Caminho inválido para codex CLI")
       else
-        let p = pty_run(lc_aie_q(resolved) + " exec " + lc_aie_q(prompt), 120, 30) in
+        let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w), 120, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
-          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar codex CLI via PTY")
+          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar codex CLI via PTY: " + resolved)
         else
           let rs = lc_aie_pty_stream_raw(p, 0, 4800) in
           lc_aie_emit_footer(rs.ok, 0, 0, 0, rs.err)
-    else if provider == "kimi-cli" or provider == "grok-cli" then
-      let bin = if provider == "kimi-cli" then "kimi" else "grok" in
-      let resolved = hio_resolve(bin) in
+    else if provider == "grok-cli" then
+      let resolved = lc_aie_win_path(hio_resolve("grok")) in
+      let pf_w = lc_aie_win_path(prompt_file) in
       if fs_path_exists(resolved) != 1 then
-        lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: " + bin)
+        lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: grok")
+      else
+        let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w), 120, 30) in
+        if p.ok != 1 then
+          let cl = pty_close(p) in
+          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: grok")
+        else
+          let rs = lc_aie_pty_stream_raw(p, 0, 4800) in
+          lc_aie_emit_footer(rs.ok, 0, 0, 0, rs.err)
+    else if provider == "kimi-cli" then
+      let resolved = lc_aie_win_path(hio_resolve("kimi")) in
+      if fs_path_exists(resolved) != 1 then
+        lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: kimi")
       else
         let p = pty_run(lc_aie_q(resolved) + " -p " + lc_aie_q(prompt), 120, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
-          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: " + bin)
+          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: kimi")
         else
           let rs = lc_aie_pty_stream_raw(p, 0, 4800) in
           lc_aie_emit_footer(rs.ok, 0, 0, 0, rs.err)
@@ -576,7 +642,9 @@ fn test_lc_aie_urls_headers_and_vault_audit() =
 fn test_lc_aie_agy_provider_and_stream_parser() =
     let p_delta = lc_aie_parse_agy_stream_line("{\"event\":\"step_update\",\"step_update\":{\"text_delta\":\"Oi AGY\"}}") in
     let p_res = lc_aie_parse_agy_stream_line("{\"event\":\"result\",\"result\":{\"response\":\"Done\",\"usage\":{\"input_tokens\":42,\"output_tokens\":19}}}") in
-    let cmd_c = lc_aie_build_agy_cmdline("agy.exe", "auto", "C:\\ws", "high", "plan", "conv-42") in
+    let cmd_c = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "auto", "C:\\ws", "medium", "auto", "conv-42") in
+    let cmd_m = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "Gemini Helium (High)", "C:\\ws", "high", "plan", "") in
+    let wp_ok = if os_platform() == "windows" then lc_aie_win_path("/c/Users/demo/agy.exe") == "C:\\Users\\demo\\agy.exe" else true in
     let sp = lc_aie_split_complete_lines("ln1\nln2\npartial") in
     let n_lines = match sp.lines
       Cons(a, Cons(b, Nil)) => a == "ln1" and b == "ln2"
@@ -585,13 +653,25 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
     let w_sh = fs_write_private(sh_p, "secret-token") in
     let rm_sh = lc_aie_shred_remove(sh_p) in
     let t_cli = json_parse(lc_aie_provider_test_json("agy", "", "")) in
+    let codex_cmd = lc_aie_build_codex_cmdline("C:\\bin\\codex.exe", "C:\\tmp\\lc_p.txt") in
+    let grok_cmd = lc_aie_build_grok_cmdline("C:\\bin\\grok.exe", "C:\\tmp\\lc_p.txt") in
+    let sp_bad1 = lc_aie_safe_path("C:\\tmp\\a&b.txt") == 0 in
+    let sp_bad2 = lc_aie_safe_path("C:\\tmp\\a|b.txt") == 0 in
+    let sp_ok = lc_aie_safe_path("C:\\tmp\\lc_p.txt") == 1 in
     lc_aie_needs_key("agy") == 0 and lc_aie_is_process_cli("agy") == 1 and
     lc_aie_needs_key("kimi-cli") == 0 and lc_aie_needs_key("grok-cli") == 0 and
     lc_aie_default_base("agy") == "" and p_delta.delta == "Oi AGY" and
     p_res.final_text == "Done" and p_res.tin == 42 and p_res.tout == 19 and
     p_res.rep == 1 and p_res.is_result == 1 and
+    wp_ok and
     str_find(cmd_c, "--conversation conv-42", 0) >= 0 and
     str_find(cmd_c, "--sandbox", 0) >= 0 and
+    str_find(cmd_c, "--model", 0) < 0 and
+    str_find(cmd_c, "--effort", 0) < 0 and
+    str_find(cmd_m, "--model \"Gemini Helium (High)\"", 0) >= 0 and
+    str_find(codex_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and str_find(codex_cmd, "exec --skip-git-repo-check -", 0) >= 0 and
+    str_find(grok_cmd, "--prompt-file", 0) >= 0 and str_find(grok_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and
+    sp_bad1 and sp_bad2 and sp_ok and
     n_lines and sp.rest == "partial" and
     w_sh == 1 and rm_sh == 1 and fs_path_exists(sh_p) == 0 and
     t_cli.ok and json_str(json_get(t_cli.value, "mode")) == "binary-version-check"

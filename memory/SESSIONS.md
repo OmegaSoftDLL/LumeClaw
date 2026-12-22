@@ -1,6 +1,20 @@
 # LUMECLAW — Session & Milestone Log
 
-## 2026-12-22
+## 2026-12-22 (Post-`b82e669` Live Agent Fix & `release/SHA256SUMS` Sync)
+
+1. **Fixed Live "No Agent Works" Root Causes on Windows:**
+   - **MSYS `/c/...` path bug:** `hio_resolve` and `os_arg_at(0)` return `/c/Users/...` on Windows, causing Win32 `CreateProcessW` inside `std/pty` to fail (`p.ok == 0`). Added `lc_ajob_win_path` and `lc_aie_win_path`.
+   - **AGY `1.6.2` protocol:** Switched stdin event from `"user_message"` to `{"event":"user","message":{"content":...}}\r\n` (matching OmegaClaw `agy-sdk/session.ts:246`) and omitted `--model`/`--effort` for `auto`/`default`.
+   - **Prompt off argv:** `codex` reads private file via stdin redirect (`exec --skip-git-repo-check - < file`); `grok-cli` uses native `--prompt-file`. (`kimi-cli` still uses `-p`.)
+   - **Visible chat spawn errors:** `lc_desk_send_chat` now appends `**LUMECLAW (ERRO):** ...` when `job.active != 1`.
+   - **Live `--ai-stream` proofs:** `agy` -> `OK` (`tokens_in:32862, tokens_out:43, usage_reported:true`); `codex` -> `OK`; `grok-cli` -> `OK`.
+2. **Closed Post-`b82e669` Audit Items & Synced `release/SHA256SUMS`:**
+   - Daemon `--loop` now runs `lc_dmn_tick_db` per iteration with 60s idempotency (`last_run_sec >= cv.next_unix`), plus Scheduler `Iniciar/Parar Daemon` and `Rodar 1 Tick` buttons (`sc-id-act` widened to `175`).
+   - Added `lc_pol_is_sensitive_target`, actual target passed on `git-revert-one`, 37th CLI command `--otlp-push` (async from desktop), async `--doctor` boot probe, fast `lc_sa_ensure_all` (`COUNT(*) >= 107` no-op), and per-node Kahn War-Room queue (`wr_queue`).
+   - Rebuilt `cli`/`daemon`/`desktop`, regenerated pure-LF `build/SHA256SUMS`, compiled `release/LUMECLAW-Setup-1.0.0.exe` (**`4,350,191` B**, SHA-256 `ec6f7bd1d17ea9c6e0056863cfc5480a49f692cda90d93548aac5f2d55c54c28`), regenerated & verified matching **`release/SHA256SUMS`**, and passed isolated silent install/uninstall E2E (`10` `.exe`, `18` `SKILL.md`, `command_count:37`, `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:928`, `--agy-status` `remaining_pct:78`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`).
+   - Cleaned stale `"Phase 0 Active"`, `"CLI Commands (26/26)"`, and exaggerated `"Waves A–F complete/remediated"` claims across docs.
+
+## 2026-12-22 (Initial `b82e669` P0 Remediation)
 
 1. **Audit Remediation (`docs/11` P0.1–P0.12 + 2nd-Audit 9 Defects) & Setup `1.0.0` Rebuild:**
    - Removed duplicate dead views (`views_intel.src`, `views_tools_sys.src`) and modularized Waves A–F (`async_jobs`, `desk_db_persist`, `desk_db_ext`, `desk_graph_builder`, `desk_state_init`, `desk_tick_and_helpers`, `seed_agents_data`, `views_*`, `ai_live_exec`).

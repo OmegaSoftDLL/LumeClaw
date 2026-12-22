@@ -58,7 +58,7 @@ fn lc_view_hoje(st, cb) =
       ui_row([ui_align("center"), ui_gap(10)], [
         ui_col([ui_grow(1), ui_gap(2)], [
           ui_text(st.night_briefing),
-          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 36 comandos")
+          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 37 comandos")
         ]),
         ui_row([ui_gap(6), ui_shrink(0), ui_align("center")], [
           ui_button_main([ui_click(act("night-shift"))], "Rodar agora"),

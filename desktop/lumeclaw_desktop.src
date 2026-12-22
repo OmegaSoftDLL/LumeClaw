@@ -99,8 +99,10 @@ fn lc_desk_perm_allow(st, tool_id: str, cmd_label: str) =
         {ok: 0, reason: "Permissão '" + tool_id + "' está desativada em Permissões"}
     else if lc_pol_is_dangerous_cmd(tool_id + " " + cmd_label) == 1 then
         {ok: 0, reason: "Política bloqueou comando perigoso: " + cmd_label}
+    else if (tool_id == "Write" or tool_id == "Read" or tool_id == "Bash") and lc_pol_is_sensitive_target(cmd_label) == 1 then
+        {ok: 0, reason: "Política bloqueou alvo sensível: " + cmd_label}
     else
-        let pr1 = lc_pol_evaluate("operator", tool_id + ":" + cmd_label, st.repo_scan_dir, 0) in
+        let pr1 = lc_pol_evaluate("operator", tool_id, cmd_label, 0) in
         let pr2 = lc_pol_evaluate("operator", cmd_label, cmd_label, 0) in
         if pr1.allowed != 1 then
             {ok: 0, reason: "Política bloqueou '" + tool_id + "': " + pr1.decision}
@@ -108,6 +110,10 @@ fn lc_desk_perm_allow(st, tool_id: str, cmd_label: str) =
             {ok: 0, reason: "Política bloqueou alvo/ação '" + cmd_label + "': " + pr2.decision}
         else
             {ok: 1, reason: "ok"}
+
+priv fn count_list_go(xs, acc: int) -> int = match xs
+  Nil => acc
+  Cons(h, t) => count_list_go(t, acc + 1)
 
 ## --- Strict OmegaClaw Vault Key Regex: ^[A-Z][A-Z0-9_]{1,63}$ ---
 
@@ -290,7 +296,8 @@ priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
     let seq = st.seq_counter + 1 in
     let wr = if st.db_ok == 1 then lc_pdb_append_msg(st.db, "u-" + str(seq), sid, "user", clean_u, 0, 0) else 0 in
     let job = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, text, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
-    let blk = "\n\n---\n\n**Você:** " + text in
+    let err_blk = if job.active == 1 then "" else "\n\n**LUMECLAW (ERRO):** " + lc_redact_text(job.buf) in
+    let blk = "\n\n---\n\n**Você:** " + text + err_blk in
     {
       st with
       view: "chat",
@@ -308,7 +315,7 @@ priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
       chat_job_started_ms: os_monotonic_ns() / 1000000,
       chat_stream_buf: "",
       session_rows: if st.db_ok == 1 and wr == 1 then lc_pdb_session_rows(st.db) else st.session_rows,
-      status_note: if job.active == 1 then "Streaming de " + st.chat_provider + "..." else "Falha ao iniciar worker IA"
+      status_note: if job.active == 1 then "Streaming de " + st.chat_provider + "..." else "Falha ao iniciar worker IA: " + slice(lc_redact_text(job.buf), 0, 120)
     }
 
 priv fn lc_desk_open_card_modal(st, cid: str) =
@@ -338,27 +345,16 @@ fn lc_desk_handle_action(st, act: str) =
   if act == "noop" then st
   ## --- Deferred boot hydration (keeps first frame < 400 ms) ---
   else if act == "boot-hydrate" then
-    let hw = lc_hw_live_probe() in
-    let env = lc_w32b_env_probe() in
     let sn = if st.db_ok == 1 then lc_sa_ensure_all(db) else 0 in
-    let arch = lc_dgb_build_arch(st.repo_scan_dir, "") in
     let mg = if st.db_ok == 1 then lc_dgb_build_mem_graph(db) else {nodes: Nil, edges: Nil} in
-    let m_aud = audio_get_mute() in
-    let aud_lbl = if m_aud == 1 then "WASAPI mudo" else if m_aud == 0 then "WASAPI pronto" else "Sem áudio" in
+    let bj = if st.boot_job.active == 1 then st.boot_job else lc_ajob_start("boot", "doctor", lc_ajob_q(lc_ajob_cli_exe()) + " --doctor LC-DOC-001", "", 120, 30) in
     {
       st with
-      total_mb: hw.total_mb,
-      avail_mb: hw.avail_mb,
-      cores: hw.logical_cores,
-      elevated: env.elevated,
-      console_session: env.console_session,
-      arch_nodes: arch.nodes,
-      arch_edges: arch.edges,
+      boot_job: bj,
       agent_count: if st.db_ok == 1 then lc_pdb_count(db, "SELECT COUNT(*) FROM agents;", Nil) else st.agent_count,
       agent_rows: if st.db_ok == 1 then lc_dbx_agents_rows(db, st.ag_search, st.ag_squad_filter) else st.agent_rows,
       mem_graph_nodes: mg.nodes,
       mem_graph_edges: mg.edges,
-      audio_status: aud_lbl,
       seq_counter: st.seq_counter + sn
     }
   ## --- Auth (Argon2id + Persistent Lockout, P0.3) ---
@@ -735,6 +731,20 @@ fn lc_desk_handle_action(st, act: str) =
       let ok1 = sqlite_query(db, "DELETE FROM scheduled_task_meta WHERE task_id = ?1;", [st.sched_target_id]) in
       let ok2 = sqlite_query(db, "DELETE FROM scheduled_tasks WHERE id = ?1;", [st.sched_target_id]) in
       {st with sched_target_id: "", schedule_count: lc_pdb_count(db, "SELECT COUNT(*) FROM scheduled_tasks;", Nil), schedules_list: lc_dbx_sched_list_full(db), status_note: "Agenda removida"}
+  else if act == "daemon-start" then
+    if st.daemon_job.active == 1 then st
+    else if st.db_path == ":memory:" then {st with status_note: "Daemon requer banco em arquivo"}
+    else
+      let dj = lc_ajob_start("daemon", "loop", lc_ajob_q(lc_ajob_daemon_exe()) + " --loop " + lc_ajob_q(st.db_path) + " 10000 360", "", 120, 30) in
+      {st with daemon_job: dj, status_note: if dj.active == 1 then "Daemon iniciado em background (10s interval)" else "Falha ao iniciar daemon"}
+  else if act == "daemon-stop" then
+    {st with daemon_job: lc_ajob_cancel(st.daemon_job), status_note: "Daemon parado"}
+  else if act == "daemon-tick-once" then
+    if st.daemon_job.active == 1 then st
+    else if st.db_path == ":memory:" then {st with status_note: "Daemon requer banco em arquivo"}
+    else
+      let dj = lc_ajob_start("daemon", "tick", lc_ajob_q(lc_ajob_daemon_exe()) + " --tick " + lc_ajob_q(st.db_path), "", 120, 30) in
+      {st with daemon_job: dj, status_note: "Executando 1 tick do daemon em background..."}
   else if act == "trig-add" then
     if count(st.trig_name_draft) == 0 then st
     else
@@ -904,7 +914,7 @@ fn lc_desk_handle_action(st, act: str) =
       let j = lc_ajob_start("git", "diff", lc_ajob_q(lc_ajob_cli_exe()) + " --git-diff " + lc_ajob_q(st.repo_scan_dir), "", 120, 30) in
       {st with git_job: j, status_note: "Carregando git diff em background..."}
   else if act == "git-revert-one" then
-    let pm = lc_desk_perm_allow(st, "Write", "git checkout") in
+    let pm = lc_desk_perm_allow(st, "Write", st.git_revert_file) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else if count(st.git_revert_file) == 0 then st
     else
@@ -957,14 +967,15 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "flight-push-otlp" then
     let pm = lc_desk_perm_allow(st, "WebFetch", st.otlp_url_draft) in
     if pm.ok != 1 then {st with status_note: pm.reason}
+    else if st.otlp_job.active == 1 then st
     else if count(st.otlp_url_draft) == 0 then {st with status_note: "Informe uma URL OTLP/HTTP antes de enviar"}
     else
       let sr = lc_ssrf_check_url(st.otlp_url_draft, AllowLanNoMetadata) in
       if sr.ok != 1 then {st with status_note: "OTLP bloqueado por SSRF guard: " + sr.reason}
       else
         let sv = lc_pdb_set_setting(db, "otlp_url", st.otlp_url_draft) in
-        let r = http_request_policy("POST", st.otlp_url_draft, [{k: "Content-Type", v: "application/json"}], lc_dbx_flight_otlp_json(db), http_policy(8000, 1048576, "https+loopback")) in
-        {st with status_note: if r.ok == 1 and r.status >= 200 and r.status < 300 then "OTLP/HTTP enviado (HTTP " + str(r.status) + ")" else "OTLP/HTTP falhou (HTTP " + str(r.status) + "): " + lc_redact_text(r.err)}
+        let oj = lc_ajob_start("otlp", "push", lc_ajob_q(lc_ajob_cli_exe()) + " --otlp-push " + lc_ajob_q(st.db_path) + " " + lc_ajob_q(st.otlp_url_draft), "", 120, 30) in
+        {st with otlp_job: oj, status_note: "Enviando OTLP/HTTP em background..."}
   ## --- Eval Lab (Dynamic Cases JSON, P0.12) & Workspace Rules ---
   else if act == "eval-tab-pol" then {st with eval_tab: "policy"}
   else if act == "eval-tab-taint" then {st with eval_tab: "taint"}
@@ -1080,19 +1091,10 @@ fn lc_desk_handle_action(st, act: str) =
         let log_t = lc_pdb_list_text(db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") in
         {st with seq_counter: st.seq_counter + 1, wr_wave_log: log_t, status_note: ko.err}
       else
-        let rag_ctx = lc_dbx_rag_query_text(db, st.wr_name_draft) in
-        let taint = lc_taint_scan_injection(rag_ctx) in
-        if taint.suspicious == 1 then
-          let ok = lc_dbx_swarm_run_add(db, sid, "gate bloqueou RAG por taint: " + ko.summary, "failed") in
-          let log_t = lc_pdb_list_text(db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") in
-          {st with seq_counter: st.seq_counter + 1, wr_wave_log: log_t, status_note: "War-Room gate bloqueou contexto com taint"}
-        else
-          let w_prompt = "Execute a wave War-Room em ordem Kahn: " + ko.summary + (if count(rag_ctx) > 0 then "\nContexto RAG:\n" + rag_ctx else "\nSem chunks RAG correspondentes.") in
-          let ok = lc_dbx_swarm_run_add(db, sid, ko.summary, "running") in
-          let wj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, w_prompt, "wr-" + sid, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
-          let fail_now = if wj.active != 1 then lc_dbx_swarm_run_add(db, sid, ko.summary + " | worker spawn failed", "failed") else 0 in
-          let log_t = lc_pdb_list_text(db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") in
-          {st with seq_counter: st.seq_counter + 1, wr_job: wj, wr_run_id: sid, wr_rag_note: rag_ctx, wr_wave_log: log_t, status_note: if wj.active == 1 then "War-Room running (" + str(ko.waves) + " waves) via " + st.chat_provider else "Falha ao iniciar worker War-Room"}
+        let n_tot = count_list_go(ko.order, 0) in
+        let ok = lc_dbx_swarm_run_add(db, sid, ko.summary, "running") in
+        let s_run = {st with seq_counter: st.seq_counter + 1, wr_run_id: sid, wr_queue: ko.order, wr_prev_out: "", wr_step_idx: 0, wr_total_steps: n_tot} in
+        lc_dth_wr_advance(s_run)
   ## --- A2A (Non-Blocking CLI Subprocess, P0.7) ---
   else if act == "a2a-probe" then
     let pm = lc_desk_perm_allow(st, "WebFetch", st.a2a_url) in
@@ -1470,6 +1472,8 @@ fn test_lc_desk_p0_security_and_contracts() =
   let deny_bash = lc_desk_perm_allow(pd, "Bash", "echo hi") in
   let deny_wf = lc_desk_perm_allow(pd, "WebFetch", "https://example.com") in
   let deny_env = lc_desk_perm_allow(s1, "Write", ".env") in
+  let deny_npmrc = lc_desk_perm_allow(s1, "Write", ".npmrc") in
+  let deny_rsa = lc_desk_perm_allow(s1, "Read", "id_rsa") in
   let deny_dng = lc_desk_perm_allow(s1, "Task", "rm -rf /") in
   ## P0.5 seal rejected when zero spans; OTLP has UnixNano; verify checks canonical hash
   let seal0 = lc_desk_update(pd, DeskAction("flight-seal-ed25519")) in
@@ -1494,10 +1498,11 @@ fn test_lc_desk_p0_security_and_contracts() =
   let cl = sqlite_close(ev_ok.db) in
   cl == 1 and lk.locked == 1 and lk2.locked == 1 and
   l5.lockout_until_unix > 0 and str_find(blk.auth_err, "lockout", 0) >= 0 and
-  deny_bash.ok == 0 and deny_wf.ok == 0 and deny_env.ok == 0 and deny_dng.ok == 0 and
+  deny_bash.ok == 0 and deny_wf.ok == 0 and deny_env.ok == 0 and deny_npmrc.ok == 0 and deny_rsa.ok == 0 and deny_dng.ok == 0 and
   str_find(seal0.status_note, "nenhum span", 0) >= 0 and sp_ok == 1 and
   str_find(otlp_j, "startTimeUnixNano", 0) >= 0 and str_find(otlp_j, "endTimeUnixNano", 0) >= 0 and
   str_find(wr2.wr_saved_text, "DAG-Real", 0) >= 0 and
+  wr3.wr_total_steps >= 2 and
   str_find(wr3.wr_wave_log, "completed", 0) < 0 and
   (str_find(wr3.wr_wave_log, "running", 0) >= 0 or str_find(wr3.wr_wave_log, "failed", 0) >= 0) and
   str_find(gr.status_note, "path_guard", 0) >= 0 and

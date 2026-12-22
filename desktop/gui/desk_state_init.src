@@ -101,7 +101,7 @@ fn lc_dsi_init_state(db_path: str) =
   let has_pw = if db_ok == 1 then lc_pdb_has_password(db) else 0 in
   let require_auth = if is_mem then 0 else 1 in
   let ws_def = if db_ok == 1 then lc_pdb_get_setting(db, "workspace_dir", ".") else "." in
-  let ws_eff = if count(ws_def) > 0 and ws_def != "." then ws_def else (let d = lc_ajob_dirname(os_arg_at(0)) in if count(d) > 0 then d else ".") in
+  let ws_eff = lc_ajob_win_path(if count(ws_def) > 0 and ws_def != "." then ws_def else (let d = lc_ajob_dirname(os_arg_at(0)) in if count(d) > 0 then d else ".")) in
   let aud_lbl = if is_mem then "WASAPI pronto" else "sondando..." in
   let arch0 = if is_mem then lc_dgb_build_arch(ws_eff, "") else {nodes: Nil, edges: Nil} in
   let mg0 = if db_ok == 1 and is_mem then lc_dgb_build_mem_graph(db) else {nodes: Nil, edges: Nil} in
@@ -173,6 +173,9 @@ fn lc_dsi_init_state(db_path: str) =
     a2a_job: idle_j,
     revert_job: idle_j,
     wr_job: idle_j,
+    daemon_job: idle_j,
+    otlp_job: idle_j,
+    boot_job: idle_j,
     ## Chat
     chat_conv_id: "",
     chat_stream_buf: "",
@@ -381,6 +384,10 @@ fn lc_dsi_init_state(db_path: str) =
     wr_wave_log: "Clique 'Executar Waves' para ordenar via Kahn e executar nós (RAG/gate/agent).",
     wr_run_id: "",
     wr_rag_note: "",
+    wr_queue: Nil,
+    wr_prev_out: "",
+    wr_step_idx: 0,
+    wr_total_steps: 0,
     wr_seq: 1,
     help_tab: "manual",
     logs_filter: "",

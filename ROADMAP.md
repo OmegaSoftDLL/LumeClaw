@@ -1,7 +1,7 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`v1.0.0` AUDIT-REMEDIATED BUILD (2026-12-22) — Waves A–F + `docs/11` P0.1–P0.12 & 2nd-audit 9 defects remediated! `29` Desktop routes (`--headless-check` `boot_ms: 643`, `--p0-self-test` `{"ok":true}`), `36` CLI commands, `10` native PE64 executables (`lumeclaw-archmap.exe` `badge: "verified"`), `18` built-in skills, and rebuilt `release/LUMECLAW-Setup-1.0.0.exe` (`4,354,602` B / ~4.15 MB, SHA-256 `bc686fb248917be027d85716cf3463ae7f3ba33714fb563f89dae5885678e049`) on Lume `2026.51.26` (`2d58656a`).**
-> **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** for the full planned / completed / remaining matrix across all 26 Desktop pages, 10 binaries, 29 MCP servers, 26 CLI commands, 18 Companion routes, and backlog.
+> **Current Phase:** **`v1.0.0` P0 & LIVE CLI VERIFIED — `PARTIAL` VS OMEGACLAW `v7.1.0` (2026-12-22): `29` Desktop routes (`--headless-check` `boot_ms: 679`, `--p0-self-test` `{"ok":true}`), `37` CLI commands (`agy`, `codex`, `grok-cli` live-tested `OK` via `--ai-stream`), `10` PE64 executables (`lumeclaw-archmap.exe` `badge: "verified"`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,350,191` B, SHA-256 `ec6f7bd1d17ea9c6e0056863cfc5480a49f692cda90d93548aac5f2d55c54c28`, matched in `release/SHA256SUMS`). Full Waves A–F parity remains in progress (`docs/11` Sec 5).**
+> **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** for the full matrix across 29 Desktop routes, 10 binaries, 29 MCP servers, 37 CLI commands, 18 Companion routes, and remaining gaps.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---

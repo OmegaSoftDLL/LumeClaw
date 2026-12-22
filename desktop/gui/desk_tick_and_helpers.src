@@ -11,6 +11,8 @@ use desktop/gui/desk_db_ext
 use desktop/gui/desk_state_init
 use desktop/gui/desk_graph_builder
 use core/security/redactor
+use core/security/taint_guard
+use core/security/policy_engine
 
 priv fn lc_dth_find_last(s: str, needle: str, pos: int, last: int) -> int =
     let idx = str_find(s, needle, pos) in
@@ -223,23 +225,105 @@ fn lc_dth_poll_all(st) =
         let err_rv = if p.ok then json_str(json_get(p.value, "err")) else r.job.buf in
         let dj = lc_ajob_start("git", "diff", lc_ajob_q(lc_ajob_cli_exe()) + " --git-diff " + lc_ajob_q(s15.repo_scan_dir), "", 120, 30) in
         {s15 with revert_job: r.job, git_job: dj, status_note: if ok_rv then "Revertido em background via git checkout" else "Erro revert: " + err_rv} in
-  if s16.wr_job.active != 1 then s16
+  let s17 =
+    if s16.otlp_job.active != 1 then s16
+    else
+      let r = lc_ajob_poll(s16.otlp_job) in
+      if r.done != 1 then {s16 with otlp_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        let ok_o = p.ok and json_bool(json_get(p.value, "ok")) in
+        let st_c = if p.ok then json_int(json_get(p.value, "status")) else 0 in
+        let er_o = if p.ok then json_str(json_get(p.value, "err")) else r.job.buf in
+        {s16 with otlp_job: r.job, status_note: if ok_o then "OTLP/HTTP enviado em background (HTTP " + str(st_c) + ")" else "OTLP/HTTP falhou (HTTP " + str(st_c) + "): " + lc_redact_text(er_o)} in
+  let s18 =
+    if s17.boot_job.active != 1 then s17
+    else
+      let r = lc_ajob_poll(s17.boot_job) in
+      if r.done != 1 then {s17 with boot_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        if p.ok then
+          {s17 with boot_job: r.job, total_mb: json_int(json_get(p.value, "total_mb")), avail_mb: json_int(json_get(p.value, "avail_mb")), cores: json_int(json_get(p.value, "logical_cores"))}
+        else {s17 with boot_job: r.job} in
+  let s19 =
+    if s18.daemon_job.active != 1 then s18
+    else
+      let r = lc_ajob_poll(s18.daemon_job) in
+      if r.done != 1 then {s18 with daemon_job: r.job}
+      else
+        {s18 with daemon_job: r.job, schedules_list: if s18.db_ok == 1 then lc_dbx_sched_list_full(s18.db) else s18.schedules_list, status_note: "Daemon tick finalizado (exit=" + str(r.exit_code) + ")"} in
+  if s19.wr_job.active != 1 then s19
   else
-    let r = lc_ajob_poll(s16.wr_job) in
+    let r = lc_ajob_poll(s19.wr_job) in
     if r.done != 1 then
       let preview = lc_redact_text(lc_dth_strip_marker_preview(r.job.buf)) in
-      {s16 with wr_job: r.job, status_note: "War-Room executando nó agent... (" + str(count(preview)) + " bytes)"}
+      {s19 with wr_job: r.job, status_note: "War-Room [" + str(s19.wr_step_idx) + "/" + str(s19.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
     else
       let sp = lc_dth_split_usage(r.job.buf) in
       let body = lc_redact_text(sp.text) in
       let ok_w = sp.ok == 1 and count(body) > 0 in
-      let st_lbl = if ok_w then "completed" else "failed" in
-      let snip = slice(if count(body) > 0 then body else sp.err, 0, 120) in
-      let u = if s16.db_ok == 1 and count(s16.wr_run_id) > 0 then
-        sqlite_query(s16.db, "UPDATE swarm_runs SET status = ?2, goal = goal || ' | out=' || ?3, finished_at = datetime('now') WHERE id = ?1;", [s16.wr_run_id, st_lbl, snip])
+      if ok_w then
+        let nxt_prev = slice(s19.wr_prev_out + "\n" + body, 0, 1200) in
+        let s_next = {s19 with wr_job: r.job, wr_prev_out: nxt_prev} in
+        lc_dth_wr_advance(s_next)
+      else
+        let snip = slice(if count(body) > 0 then body else sp.err, 0, 120) in
+        let u = if s19.db_ok == 1 and count(s19.wr_run_id) > 0 then
+          sqlite_query(s19.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [s19.wr_run_id, snip])
+        else {ok: 0, rows: Nil} in
+        let log_t = if s19.db_ok == 1 then lc_pdb_list_text(s19.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s19.wr_wave_log in
+        {s19 with wr_job: r.job, wr_queue: Nil, wr_wave_log: log_t, status_note: "War-Room run " + s19.wr_run_id + ": failed"}
+
+fn lc_dth_find_wr_node(specs, nid: str) = match specs
+  Nil => {ok: 0, id: nid, kind: "agent", label: nid, note: ""}
+  Cons(h, t) => if h.id == nid then {ok: 1, id: h.id, kind: h.kind, label: h.label, note: h.note} else lc_dth_find_wr_node(t, nid)
+
+fn lc_dth_wr_advance(st) = match st.wr_queue
+  Nil =>
+    let snip = slice(st.wr_prev_out, 0, 120) in
+    let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+      sqlite_query(st.db, "UPDATE swarm_runs SET status = 'completed', goal = goal || ' | out=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip])
+    else {ok: 0, rows: Nil} in
+    let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+    {st with wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": completed"}
+  Cons(nid, rest) =>
+    let nd = lc_dth_find_wr_node(st.wr_node_specs, nid) in
+    let step_n = st.wr_step_idx + 1 in
+    if nd.kind == "rag" then
+      let rag_ctx = if st.db_ok == 1 then lc_dbx_rag_query_text(st.db, nd.label) else "" in
+      lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_rag_note: rag_ctx, wr_prev_out: st.wr_prev_out + "\n[rag:" + nd.id + "] " + rag_ctx})
+    else if nd.kind == "gate" then
+      let tn = lc_taint_scan_injection(st.wr_prev_out) in
+      let pl = lc_pol_evaluate("operator", "wr-gate", st.repo_scan_dir, 0) in
+      if tn.suspicious == 1 or pl.allowed != 1 then
+        let why = if tn.suspicious == 1 then "taint detected" else pl.decision in
+        let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+          sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | gate=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, why])
+        else {ok: 0, rows: Nil} in
+        let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+        {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_t, status_note: "War-Room gate bloqueou: " + why}
+      else
+        lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + "\n[gate:" + nd.id + ":ok]"})
+    else if nd.kind == "output" then
+      let snip = slice(st.wr_prev_out, 0, 120) in
+      let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+        sqlite_query(st.db, "UPDATE swarm_runs SET status = 'completed', goal = goal || ' | out=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip])
       else {ok: 0, rows: Nil} in
-      let log_t = if s16.db_ok == 1 then lc_pdb_list_text(s16.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s16.wr_wave_log in
-      {s16 with wr_job: r.job, wr_wave_log: log_t, status_note: "War-Room run " + s16.wr_run_id + ": " + st_lbl}
+      let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+      {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": completed"}
+    else
+      let np = "War-Room node [" + nd.id + "/" + nd.kind + "]: " + nd.label + " (" + nd.note + ")" + (if count(st.wr_prev_out) > 0 then "\nPrior context:\n" + slice(st.wr_prev_out, 0, 800) else "") in
+      let wj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, np, "wr-" + st.wr_run_id + "-" + nd.id, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+      let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+      if wj.active == 1 then
+        {st with wr_queue: rest, wr_step_idx: step_n, wr_job: wj, wr_wave_log: log_t, status_note: "War-Room node " + str(step_n) + "/" + str(st.wr_total_steps) + ": " + nd.id}
+      else
+        let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+          sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | spawn_fail=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, nd.id])
+        else {ok: 0, rows: Nil} in
+        let log_f = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+        {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_f, status_note: "Falha ao iniciar nó War-Room: " + nd.id}
 
 fn lc_dth_ingest_file_chunks(db, scope_v: str, fpath: str, seq_start: int) -> int =
     if fs_path_exists(fpath) != 1 then
@@ -284,8 +368,8 @@ fn lc_dth_export_diagnostics(st) -> str =
   if ok == 1 then out_p else ""
 
 fn lc_dth_default_model_for(prov: str) -> str =
-    if prov == "agy" then
-        "auto"
+    if prov == "agy" or prov == "codex" or prov == "kimi-cli" or prov == "grok-cli" then
+        "default"
     else if prov == "ollama" then
         "qwen2.5:7b"
     else if prov == "lmstudio" then

@@ -5,6 +5,30 @@
 use std/pty
 use std/json
 
+priv fn lc_ajob_slash_to_back(s: str, i: int, n: int, acc: str) -> str =
+    if i >= n then acc
+    else
+        let c = ord_at(s, i) in
+        lc_ajob_slash_to_back(s, i + 1, n, acc + (if c == 47 then "\\" else chr(c)))
+
+## Convert MSYS POSIX paths (/c/Users/...) to native Windows paths (C:\Users\...)
+## so Win32 CreateProcessW inside std/pty never rejects them.
+fn lc_ajob_win_path(p: str) -> str =
+    if os_platform() != "windows" then p
+    else
+        let n = count(p) in
+        if n >= 3 and ord_at(p, 0) == 47 and ord_at(p, 2) == 47 then
+            let d = ord_at(p, 1) in
+            let is_low = d >= 97 and d <= 122 in
+            let is_up = d >= 65 and d <= 90 in
+            if is_low or is_up then
+                let drv = chr(if is_low then d - 32 else d) in
+                drv + ":\\" + lc_ajob_slash_to_back(p, 3, n, "")
+            else
+                lc_ajob_slash_to_back(p, 0, n, "")
+        else
+            lc_ajob_slash_to_back(p, 0, n, "")
+
 priv fn lc_ajob_dirname_go(path: str, i: int) -> str =
     if i <= 0 then
         "."
@@ -15,17 +39,20 @@ priv fn lc_ajob_dirname_go(path: str, i: int) -> str =
         else
             lc_ajob_dirname_go(path, i - 1)
 
-fn lc_ajob_dirname(path: str) -> str = let n = count(path) in if n == 0 then "." else lc_ajob_dirname_go(path, n - 1)
+fn lc_ajob_dirname(path: str) -> str =
+    let wp = lc_ajob_win_path(path) in
+    let n = count(wp) in
+    if n == 0 then "." else lc_ajob_win_path(lc_ajob_dirname_go(wp, n - 1))
 
 fn lc_ajob_cli_exe() -> str =
     let exe_dir = lc_ajob_dirname(os_arg_at(0)) in
     let p1 = exe_dir + "\\lumeclaw-cli.exe" in
     if fs_path_exists(p1) == 1 then
-        p1
+        lc_ajob_win_path(p1)
     else
         let p2 = "build\\lumeclaw-cli.exe" in
         if fs_path_exists(p2) == 1 then
-            p2
+            lc_ajob_win_path(p2)
         else
             "lumeclaw-cli.exe"
 
@@ -33,11 +60,11 @@ fn lc_ajob_companion_exe() -> str =
     let exe_dir = lc_ajob_dirname(os_arg_at(0)) in
     let p1 = exe_dir + "\\lumeclaw-companion.exe" in
     if fs_path_exists(p1) == 1 then
-        p1
+        lc_ajob_win_path(p1)
     else
         let p2 = "build\\lumeclaw-companion.exe" in
         if fs_path_exists(p2) == 1 then
-            p2
+            lc_ajob_win_path(p2)
         else
             "lumeclaw-companion.exe"
 
@@ -45,11 +72,11 @@ fn lc_ajob_daemon_exe() -> str =
     let exe_dir = lc_ajob_dirname(os_arg_at(0)) in
     let p1 = exe_dir + "\\lumeclaw-daemon.exe" in
     if fs_path_exists(p1) == 1 then
-        p1
+        lc_ajob_win_path(p1)
     else
         let p2 = "build\\lumeclaw-daemon.exe" in
         if fs_path_exists(p2) == 1 then
-            p2
+            lc_ajob_win_path(p2)
         else
             "lumeclaw-daemon.exe"
 
@@ -67,7 +94,7 @@ fn lc_ajob_tmp_dir() -> str =
 ## Private owner-only prompt file (NEVER falls back to world-readable write).
 ## Returns "" if private write fails; caller MUST refuse to start the job.
 fn lc_ajob_write_tmp_prompt(tag: str, content: str) -> str =
-    let p = lc_ajob_tmp_dir() + "\\lc_prompt_" + tag + "_" + str(os_getpid()) + ".txt" in
+    let p = lc_ajob_win_path(lc_ajob_tmp_dir() + "\\lc_prompt_" + tag + "_" + str(os_getpid()) + ".txt") in
     let ok = fs_write_private(p, content) in
     if ok == 1 then
         p
@@ -218,7 +245,8 @@ fn test_lc_ajob_ansi_quote_and_idle() =
     let q2 = lc_ajob_q("C:\\Program Files\\LUMECLAW\\x.exe") in
     let idle = lc_ajob_idle() in
     let pr = lc_ajob_poll(idle) in
-    stripped == "Hello\nWorld" and q1 == "simple" and q2 == "\"C:\\Program Files\\LUMECLAW\\x.exe\"" and pr.done == 0 and idle.active == 0
+    let wp_ok = if os_platform() == "windows" then lc_ajob_win_path("/c/Users/demo/agy.exe") == "C:\\Users\\demo\\agy.exe" else true in
+    stripped == "Hello\nWorld" and q1 == "simple" and q2 == "\"C:\\Program Files\\LUMECLAW\\x.exe\"" and pr.done == 0 and idle.active == 0 and wp_ok
 
 fn test_lc_ajob_private_prompt_shred() =
     let p = lc_ajob_write_tmp_prompt("shredtest", "secret-prompt-body") in

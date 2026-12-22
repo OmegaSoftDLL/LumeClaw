@@ -49,12 +49,14 @@ priv fn lc_dmn_ensure_meta(db) -> int =
 priv fn lc_dmn_save_meta_status(db, tid: str, prompt: str, prov: str, mdl: str, out_s: str, st_s: str) -> int =
   (sqlite_query(db, "INSERT OR REPLACE INTO scheduled_task_meta (task_id, prompt, provider, model, last_output, last_status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'));", [tid, prompt, prov, mdl, out_s, st_s])).ok
 
-priv fn lc_dmn_eval_due_task(db, tid: str, name: str, cron_expr: str, prompt: str, prov: str, mdl: str, now_u: int, dry_run: int) =
+priv fn lc_dmn_eval_due_task(db, tid: str, name: str, cron_expr: str, prompt: str, prov: str, mdl: str, last_run_sec: int, now_u: int, dry_run: int) =
   let cv = lc_rec_next_cron_run(cron_expr, "UTC", now_u - 60) in
   if cv.ok != 1 then
     let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, cv.err, "invalid-cron") in
     {due: 0, ran: 0, invalid: 1, skipped: 0, failed: 0}
   else if cv.next_unix > now_u then
+    {due: 0, ran: 0, invalid: 0, skipped: 0, failed: 0}
+  else if last_run_sec >= cv.next_unix then
     {due: 0, ran: 0, invalid: 0, skipped: 0, failed: 0}
   else if count(prompt) == 0 then
     let sm = lc_dmn_save_meta_status(db, tid, prompt, prov, mdl, "sem prompt configurado", "no-prompt-skipped") in
@@ -85,8 +87,8 @@ priv fn lc_dmn_eval_due_task(db, tid: str, name: str, cron_expr: str, prompt: st
 priv fn lc_dmn_run_tasks_go(db, rows, now_u: int, dry_run: int, checked: int, due_n: int, ran_n: int, inv_n: int, skip_n: int, fail_n: int) = match rows
   Nil => {checked: checked, due: due_n, ran: ran_n, invalid: inv_n, skipped: skip_n, failed: fail_n}
   Cons(r, rest) => match r
-    Cons(tid, Cons(nm, Cons(cex, Cons(pr, Cons(pv, Cons(md, m)))))) =>
-      let res = lc_dmn_eval_due_task(db, tid, nm, cex, pr, pv, md, now_u, dry_run) in
+    Cons(tid, Cons(nm, Cons(cex, Cons(pr, Cons(pv, Cons(md, Cons(lr_s, m))))))) =>
+      let res = lc_dmn_eval_due_task(db, tid, nm, cex, pr, pv, md, toint(lr_s), now_u, dry_run) in
       lc_dmn_run_tasks_go(db, rest, now_u, dry_run, checked + 1, due_n + res.due, ran_n + res.ran, inv_n + res.invalid, skip_n + res.skipped, fail_n + res.failed)
     _ => lc_dmn_run_tasks_go(db, rest, now_u, dry_run, checked, due_n, ran_n, inv_n, skip_n, fail_n)
 
@@ -104,7 +106,7 @@ fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
     let em = lc_dmn_ensure_meta(db) in
     let au = lc_repo_audit_append(db, "daemon", "heartbeat-tick", "lumeclaw-daemon", "ok") in
     let acnt = lc_repo_audit_count(db) in
-    let q = sqlite_query(db, "SELECT s.id, s.name, s.cron_expr, COALESCE(m.prompt,''), COALESCE(m.provider,'ollama'), COALESCE(m.model,'qwen2.5:7b') FROM scheduled_tasks s LEFT JOIN scheduled_task_meta m ON m.task_id = s.id WHERE s.enabled = 1;", Nil) in
+    let q = sqlite_query(db, "SELECT s.id, s.name, s.cron_expr, COALESCE(m.prompt,''), COALESCE(m.provider,'ollama'), COALESCE(m.model,'qwen2.5:7b'), COALESCE(CAST(strftime('%s', s.last_run_at) AS INTEGER), 0) FROM scheduled_tasks s LEFT JOIN scheduled_task_meta m ON m.task_id = s.id WHERE s.enabled = 1;", Nil) in
     let stats = if q.ok == 1 then lc_dmn_run_tasks_go(db, q.rows, now_u, dry_run, 0, 0, 0, 0, 0, 0) else {checked: 0, due: 0, ran: 0, invalid: 0, skipped: 0, failed: 0} in
     let prom = lc_obs_record_genai_metrics("lumeclaw-daemon", OpBuildVerify, "local", "heartbeat", 0, 0, 0, 100) in
     json_write(jv_obj([
@@ -160,6 +162,7 @@ priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, ran: int) =
         if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
             {executed: ran, halted: 1}
         else
+            let tr = lc_dmn_tick_db(db) in
             let au = lc_repo_audit_append(db, "daemon", "loop-tick", "lumeclaw-daemon", "tick=" + str(ran + 1)) in
             let z = if left > 1 then os_sleep_ms(interval_ms) else 0 in
             if au == 1 then
@@ -168,8 +171,8 @@ priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, ran: int) =
                 {executed: ran, halted: 1}
 
 fn lc_dmn_loop_path_json(db_path: str, interval_ms: int, max_ticks: int) -> str =
-  let safe_iv = if interval_ms < 10 then 10 else if interval_ms > 5000 then 5000 else interval_ms in
-  let safe_n = if max_ticks < 1 then 1 else if max_ticks > 20 then 20 else max_ticks in
+  let safe_iv = if interval_ms < 10 then 10 else if interval_ms > 60000 then 60000 else interval_ms in
+  let safe_n = if max_ticks < 1 then 1 else if max_ticks > 1000 then 1000 else max_ticks in
   let o = lc_db_open(db_path) in
   if o.ok != 1 then
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
@@ -234,7 +237,8 @@ fn test_lc_dmn_due_cron_evaluation() =
     let t_bad = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-bad', 'Bad', '99 99 * * *', 1, datetime('now'));", Nil) in
     let t_not = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-future', 'Future', '0 0 1 1 *', 1, datetime('now'));", Nil) in
     let t_due = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, updated_at) VALUES ('t-due', 'DueNoPrompt', '* * * * *', 1, datetime('now'));", Nil) in
-    let out = lc_dmn_tick_db_at(o.db, 1735000020, 1) in
+    let t_dup = sqlite_query(o.db, "INSERT INTO scheduled_tasks (id, name, cron_expr, enabled, last_run_at, updated_at) VALUES ('t-dup', 'AlreadyRan', '* * * * *', 1, datetime(1735000020, 'unixepoch'), datetime('now'));", Nil) in
+    let out = lc_dmn_tick_db_at(o.db, 1735000035, 1) in
     let p = json_parse(out) in
     let q_st = sqlite_query(o.db, "SELECT last_status FROM scheduled_task_meta WHERE task_id = 't-bad' LIMIT 1;", Nil) in
     let q_du = sqlite_query(o.db, "SELECT last_status FROM scheduled_task_meta WHERE task_id = 't-due' LIMIT 1;", Nil) in
@@ -251,12 +255,14 @@ fn test_lc_dmn_due_cron_evaluation() =
       Cons(Cons(c, _), _) => c
       _ => ""
     else "" in
+    let lp = json_parse(lc_dmn_loop_path_json(":memory:", 10, 2)) in
     let cl = sqlite_close(o.db) in
-    s1.ok == 1 and s2 == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and cl == 1 and
-    p.ok and json_int(json_get(p.value, "enabled_scheduled_tasks")) == 3 and
+    s1.ok == 1 and s2 == 1 and t_bad.ok == 1 and t_not.ok == 1 and t_due.ok == 1 and t_dup.ok == 1 and cl == 1 and
+    p.ok and json_int(json_get(p.value, "enabled_scheduled_tasks")) == 4 and
     json_int(json_get(p.value, "invalid_cron_tasks")) == 1 and
     json_int(json_get(p.value, "due_tasks")) == 1 and
     json_int(json_get(p.value, "skipped_tasks")) == 1 and
+    lp.ok and json_int(json_get(lp.value, "ticks_executed")) == 2 and
     st_bad == "invalid-cron" and st_due == "no-prompt-skipped" and lr_bad == "NULL"
 
 print lc_dmn_dispatch()

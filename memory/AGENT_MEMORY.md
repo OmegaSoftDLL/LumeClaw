@@ -1,10 +1,10 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_WAVES_A_TO_F_AUDIT_REMEDIATED_2026_12_22`
+> **Phase Marker:** `LUMECLAW_V1_0_0_P0_AND_LIVE_CLI_FIXED_PARTIAL_PARITY_2026_12_22`
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
-> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) — rebuilt `LUMECLAW-Setup-1.0.0.exe` (`4,354,602` B, SHA-256 `bc686fb248917be027d85716cf3463ae7f3ba33714fb563f89dae5885678e049`), `29` routes, `36` CLI cmds, `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:643` (`803` installed E2E), `--agy-status` `remaining_pct:77`.
+> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) — rebuilt `LUMECLAW-Setup-1.0.0.exe` (`4,350,191` B, SHA-256 `ec6f7bd1d17ea9c6e0056863cfc5480a49f692cda90d93548aac5f2d55c54c28`, matched in `release/SHA256SUMS`), `29` routes, `37` CLI cmds, live-verified `agy`/`codex`/`grok-cli` (`OK`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:679` (`928` installed E2E), `--agy-status` `remaining_pct:78`. Full Waves A–F parity remains `PARTIAL`.
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 

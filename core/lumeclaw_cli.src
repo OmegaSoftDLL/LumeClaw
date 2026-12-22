@@ -11,6 +11,7 @@
 ##   --migrate-legacy <src_db> <dst_db>.
 use std/json
 use std/sqlite
+use std/http
 use core/db/schema_v178
 use core/db/repos
 use core/db/omegaclaw_importer
@@ -26,6 +27,7 @@ use runtime/router/hardware_fit
 use core/security/kill_switch
 use core/security/policy_engine
 use core/security/path_guard
+use core/security/ssrf_guard
 use core/security/taint_guard
 use core/telemetry/doctor_and_decisions
 use core/telemetry/otel_genai
@@ -37,7 +39,7 @@ use protocols/sync/live_sync_engine
 use intelligence/code-intel/repo_scanner_engine
 use core/security/redactor
 
-fn lc_cli_command_count() -> int = 36
+fn lc_cli_command_count() -> int = 37
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -100,7 +102,8 @@ fn lc_cli_help_json() -> str =
       jv_str("--git-diff <dir>"),
       jv_str("--git-revert <dir> <rel_path>"),
       jv_str("--git-worktrees <dir>"),
-      jv_str("--ambient-snapshot")
+      jv_str("--ambient-snapshot"),
+      jv_str("--otlp-push <db_path> <url>")
     ]))
   ]))
 
@@ -309,6 +312,54 @@ fn lc_cli_migrate_legacy_json(src_db: str, dst_db: str) -> str =
       jv_field("source_err", jv_str(src.err))
     ]))
 
+priv fn lc_cli_otlp_spans_go(rows, acc) = match rows
+  Nil => acc
+  Cons(r, rest) => match r
+    Cons(sid, Cons(rid, Cons(nm, Cons(dur, Cons(ts, Cons(sec, m)))))) =>
+      let d_ms = toint(dur) in
+      let s_sec = toint(sec) in
+      let start_ns = if s_sec > 0 then str(s_sec) + "000000000" else "0" in
+      let end_ns = if s_sec > 0 then str((s_sec * 1000) + (if d_ms < 0 then 0 else d_ms)) + "000000" else "0" in
+      let sp = jv_obj([
+        jv_field("traceId", jv_str(rid)),
+        jv_field("spanId", jv_str(sid)),
+        jv_field("name", jv_str(nm)),
+        jv_field("startTimeUnixNano", jv_str(start_ns)),
+        jv_field("endTimeUnixNano", jv_str(end_ns)),
+        jv_field("durationMs", jv_int(d_ms)),
+        jv_field("startTime", jv_str(ts))
+      ]) in
+      lc_cli_otlp_spans_go(rest, Cons(sp, acc))
+    _ => lc_cli_otlp_spans_go(rest, acc)
+
+fn lc_cli_otlp_push_json(db_path: str, url: str) -> str =
+  let sr = lc_ssrf_check_url(url, AllowLanNoMetadata) in
+  if sr.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("status", jv_int(0)), jv_field("err", jv_str("SSRF: " + sr.reason))]))
+  else
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("status", jv_int(0)), jv_field("err", jv_str(o.err))]))
+    else
+      let sch = lc_db_apply_schema(o.db) in
+      let q = sqlite_query(o.db, "SELECT id, run_id, name, duration_ms, started_at, COALESCE(CAST(strftime('%s', started_at) AS INTEGER), 0) FROM flight_spans ORDER BY rowid DESC LIMIT 100;", Nil) in
+      let spans = if q.ok == 1 then lc_cli_otlp_spans_go(q.rows, Nil) else Nil in
+      let cl = sqlite_close(o.db) in
+      let body = json_write(jv_obj([
+        jv_field("resourceSpans", jv_arr([
+          jv_obj([
+            jv_field("resource", jv_obj([jv_field("attributes", jv_arr([jv_obj([jv_field("key", jv_str("service.name")), jv_field("value", jv_obj([jv_field("stringValue", jv_str("lumeclaw-desktop"))]))])]))])),
+            jv_field("scopeSpans", jv_arr([jv_obj([jv_field("scope", jv_obj([jv_field("name", jv_str("lumeclaw.flight-recorder"))])), jv_field("spans", jv_arr(spans))])]))
+          ])
+        ]))
+      ])) in
+      let r = http_request_policy("POST", url, [{k: "Content-Type", v: "application/json"}], body, http_policy(8000, 1048576, "https+loopback")) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(sch.ok == 1 and cl == 1 and r.ok == 1 and r.status >= 200 and r.status < 300)),
+        jv_field("status", jv_int(r.status)),
+        jv_field("err", jv_str(lc_redact_text(r.err)))
+      ]))
+
 fn lc_cli_dispatch() -> str =
   let argc = os_arg_count() in
   if argc <= 1 then lc_cli_health_json()
@@ -416,6 +467,8 @@ fn lc_cli_dispatch() -> str =
       let ps = os_run_capture_limit("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 5 -ExpandProperty MainWindowTitle"], 4096, 5000) in
       let clean = lc_redact_text(if count(ps.out) > 0 then ps.out else "Sem janela ativa") in
       json_write(jv_obj([jv_field("ok", jv_bool(ps.exit_code == 0)), jv_field("text", jv_str(clean))]))
+    else if cmd == "--otlp-push" and argc >= 4 then
+      lc_cli_otlp_push_json(os_arg_at(2), os_arg_at(3))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -448,7 +501,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 36 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 37 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

@@ -1,7 +1,8 @@
 # LUMECLAW
 
-> **Status: Phase 0 Active — Lume `1.2.0 (edition 2026)` Verified at `C:\Lume` (Delivery `36922f4e`).**
-> Built 100% natively with **Lume `1.2.0`** (`C:\Lume\bin\lume.exe`). Formal Phase 0 bootstrap and verification pipeline validated on Windows x64 (`Dell-G3`).
+> **Status: `v1.0.0` Pre-Parity Build — Lume `1.2.0 (edition 2026)` (`2026.51.26`, delivery `2d58656a`).**
+> Built 100% natively with **Lume `1.2.0`** (`C:\Lume\bin\lume.exe`). Includes `10` native PE64 binaries, `29` Desktop routes, `37` CLI commands, `18` built-in skills, and `release/LUMECLAW-Setup-1.0.0.exe` (`4,350,191` B, SHA-256 `ec6f7bd1d17ea9c6e0056863cfc5480a49f692cda90d93548aac5f2d55c54c28`).
+> **Honest status:** P0 security/streaming/daemon/packaging defects are fixed and live-tested (`agy`, `codex`, `grok-cli` responded `OK` via `lumeclaw-cli.exe --ai-stream`). Full OmegaClaw `v7.1.0` Waves A–F parity remains **in progress / `PARTIAL`** — see [MASTER_TRACKING.md](MASTER_TRACKING.md) and [docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md).
 
 **LUMECLAW** is a **100% Pure Lume** Sovereign Personal AI Operating System by **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**. It is engineered as a 1:1 functional clone of **OmegaClaw `v7.1.0`** ("Sovereign Fleet & Self-Calibrating OS"), rebuilt from first principles in **Lume** with formal compile-time verification (`OmniProof-v4`: `QF_LIA` / `QF_NIA` / `lcert` / `ltv` / `lsmt`), constant-time cryptography (`[C0011]`), the 4-Tier Atomic Memory Compactor, and a native desktop GUI — **with zero Electron, zero Chromium/WebView2, zero React, zero TypeScript/JavaScript, zero Node.js, zero Python, zero SQLite C DLL, and zero OpenSSL**.
 
@@ -12,7 +13,7 @@
 | Reference | Path | Role |
 | :--- | :--- | :--- |
 | **OmegaClaw `v7.1.0`** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main` | Functional specification baseline (32 UI pages, 36 IPC domains / 644+ handlers, 30 MCP servers, schema `v178`, 112+ tables, 6 pipelines, v6/v7 Cognitive OS, Ed25519 signing) |
-| **Installed Lume (`1.2.0`)** | `C:\Lume\bin\lume.exe` (`C:\Lume\DELIVERY.txt = 36922f4e`, User `PATH = C:\Lume\bin`) | Authoritative installed toolchain (`lume 1.2.0 (edition 2026)`) — **do NOT touch or use** the outdated folder `53 - LUME` |
+| **Installed Lume (`1.2.0`)** | `C:\Lume\bin\lume.exe` (`C:\Lume\DELIVERY.txt = 2d58656a`, User `PATH = C:\Lume\bin`) | Authoritative installed toolchain (`lume 1.2.0 (edition 2026)`) — **do NOT touch or use** the outdated folder `53 - LUME` |
 
 ---
 

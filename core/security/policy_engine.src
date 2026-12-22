@@ -34,6 +34,19 @@ priv fn lc_pol_lower(s: str, i: int, acc: str) -> str =
         let c = ord_at(s, i) in
         lc_pol_lower(s, i + 1, acc + chr(if c >= 65 and c <= 90 then c + 32 else c))
 
+fn lc_pol_is_sensitive_target(target: str) -> int =
+    let low = lc_pol_lower(target, 0, "") in
+    if str_find(low, ".env", 0) >= 0 or
+       str_find(low, "release-signing.key", 0) >= 0 or
+       str_find(low, ".npmrc", 0) >= 0 or
+       str_find(low, "id_rsa", 0) >= 0 or
+       str_find(low, "credentials.json", 0) >= 0 or
+       str_find(low, "secrets.json", 0) >= 0 or
+       str_find(low, "/etc/shadow", 0) >= 0 or
+       str_find(low, "windows\\system32", 0) >= 0 or
+       str_find(low, "windows/system32", 0) >= 0 then 1
+    else 0
+
 fn lc_pol_is_dangerous_cmd(cmd: str) -> int =
     let low = lc_pol_lower(cmd, 0, "") in
     if str_find(low, "drop table", 0) >= 0 or str_find(low, "rm -rf", 0) >= 0 or str_find(low, "git push --force", 0) >= 0 or str_find(low, "release-signing.key", 0) >= 0 or str_find(low, "truncate table", 0) >= 0 then
@@ -75,4 +88,4 @@ fn test_lc_pol_datalog_and_jit_grants() =
     let d2 = lc_pol_evaluate("coder", "shell_destructive", "tmp/out", 1) in
     let d3 = lc_pol_evaluate("coder", "fs_write", ".env", 0) in
     let d4 = lc_pol_evaluate("coder", "fs_read", "README.md", 0) in
-    d1.stratified_ok == 1 and d1.allowed == 0 and d1.decision == "deny" and d2.stratified_ok == 1 and d2.allowed == 1 and d2.decision == "allow" and d3.stratified_ok == 1 and d3.allowed == 0 and d3.decision == "deny" and d4.stratified_ok == 1 and d4.allowed == 1 and d4.decision == "allow" and lc_pol_is_dangerous_cmd("git push --force origin main") == 1 and lc_pol_is_dangerous_cmd("DROP TABLE users;") == 1 and lc_pol_is_dangerous_cmd("lume verify core/boot.src") == 0 and lc_pol_hook_name(HookPreToolUse) == "PreToolUse" and lc_pol_grant_active(1000, 1300, 0) == 1 and lc_pol_grant_active(1000, 1300, 1) == 0 and lc_pol_grant_active(1300, 1300, 0) == 0
+    d1.stratified_ok == 1 and d1.allowed == 0 and d1.decision == "deny" and d2.stratified_ok == 1 and d2.allowed == 1 and d2.decision == "allow" and d3.stratified_ok == 1 and d3.allowed == 0 and d3.decision == "deny" and d4.stratified_ok == 1 and d4.allowed == 1 and d4.decision == "allow" and lc_pol_is_dangerous_cmd("git push --force origin main") == 1 and lc_pol_is_dangerous_cmd("DROP TABLE users;") == 1 and lc_pol_is_dangerous_cmd("lume verify core/boot.src") == 0 and lc_pol_is_sensitive_target(".npmrc") == 1 and lc_pol_is_sensitive_target("C:\\Users\\demo\\.ssh\\id_rsa") == 1 and lc_pol_is_sensitive_target("notes/readme.md") == 0 and lc_pol_hook_name(HookPreToolUse) == "PreToolUse" and lc_pol_grant_active(1000, 1300, 0) == 1 and lc_pol_grant_active(1000, 1300, 1) == 0 and lc_pol_grant_active(1300, 1300, 0) == 0

@@ -278,7 +278,10 @@ fn lc_view_scheduler_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Agendador, Gatilhos & Tasks", "Cron 5 campos (std/cron + std/tz), gatilhos de evento e tarefas pessoais em SQLite", "refresh", str(st.schedule_count) + " crons", []),
+    lc_ui_page_header("Agendador, Gatilhos & Tasks", "Cron 5 campos (std/cron + std/tz), gatilhos de evento e tarefas pessoais em SQLite", "refresh", if st.daemon_job.active == 1 then "DAEMON ON" else "DAEMON OFF", [
+      ui_button([ui_click(act("daemon-tick-once"))], "Rodar 1 Tick"),
+      if st.daemon_job.active == 1 then ui_button([ui_click(act("daemon-stop"))], "Parar Daemon") else ui_button_main([ui_click(act("daemon-start"))], "Iniciar Daemon")
+    ]),
     ui_row([ui_gap(6), ui_wrap()], [
       lc_ui_tab_btn(st.sched_tab, "crons", "Agenda Crons", act("sched-tab:crons")),
       lc_ui_tab_btn(st.sched_tab, "triggers", "Gatilhos de Evento", act("sched-tab:triggers")),
@@ -313,7 +316,7 @@ fn lc_view_scheduler_real(st, cb) =
         ]),
         lc_ui_section_card("Tarefas Agendadas (SQLite scheduled_tasks + meta)", "Mostra status, último disparo e saída real quando o daemon executa", [
           ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [
-            ui_input([ui_id("sc-id-act"), ui_width(140)], "id (ex.: sc-101)", st.sched_target_id, fn(s) => inp("sched-target-id", s)),
+            ui_input([ui_id("sc-id-act"), ui_width(175)], "id (ex.: sc-101)", st.sched_target_id, fn(s) => inp("sched-target-id", s)),
             ui_button([ui_click(act("sched-toggle"))], "Pausar / Retomar"),
             ui_button_quiet([ui_click(act("sched-del"))], "Excluir Tarefa")
           ]),
