@@ -82,6 +82,12 @@
       - `[E0200]` `global`: functions with `/ pure` or restricted rows cannot touch top-level cells/signals/buffers/arenas.
     - **Still open (reported by Lume dev):** real bootable UEFI (`442`), `--target x86_64-linux-elf` on Windows writing PE (`443`), interrupt handler calling heap functions (`444`).
     - **`httpd_run` on `48139`/`48141` closed:** confirmed Windows Hyper-V excluded TCP range `48061..48160` on `Dell-G3`; port `18130` works 100%.
+    - **New `2026.51.26` compiler/CLI observations discovered during LUMECLAW builds (2026-12-22):**
+      1. **`[R0200]` incremental `lcaas` `_tyann_` marker leak (`lumec.src:256` `wrap_tyann1`):** on `verification/lumeclaw_master_gate.src` and `orchestration/workflows/lumeclaw_daemon.src`, default incremental `lume check` reports `call to undefined function '_tyann_'` at EOF+1, whereas **`lume check --full` and `lume build` pass 100%**! Workaround: run `lume check --full` + `lume test` + `lume prove` + `lume certify` when `lcaas` hits `_tyann_`.
+      2. **`[K0014]` stdlib proof-carrying `--cert` limits:** `lumeclaw-archmap.exe.lcert` achieved full `kernel_verified: true, source_bound: true`. The other 7 `.lcert` binaries generated `hash_verified: true` certificates (`58/58` proven on `release.exe`) but `lume verify-binary` failed `source_bound` due to `lcrypto_tls.src` (`lct_tls13_seq_next`, `lct_k_eqbit`). `lumeclaw-desktop.exe` had `274` proven + `97` budget-checked (`374` total) and refused `--cert` solely because `ui_min`/`ui_max`/`ui_abs` in `uibase.src` are `checked: false`.
+      3. **`[L0002]` wrong file attribution:** unsupported `\u001b` in `desktop/lumeclaw_desktop.src` blamed `/c/Lume/compiler/stage1/json.src:5:54` (fixed in project code with `\x1b`).
+      4. **`lume run file.src -- <args>`:** arguments after `--` are not forwarded to `os_arg_at(1)`.
+      5. **Informational `lume verify` note:** `desktop/lumeclaw_desktop.src` passes 5/5 stages with `[not proven in imported modules: ui_min, ui_max, ui_abs]`.
 
 ---
 

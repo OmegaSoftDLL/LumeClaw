@@ -63,15 +63,79 @@ fn lc_relg_version_json() -> str =
     jv_field("platform", jv_str(os_platform()))
   ]))
 
+fn lc_relg_entry_with_cert(dir: str, name: str) =
+    let p = dir + "/" + name in
+    let e = lc_relg_hash_entry(p) in
+    let has_cert = if fs_path_exists(p + ".lcert") == 1 then 1 else 0 in
+    {ok: e.ok, name: name, bytes: e.bytes, sha256: e.sha256, has_cert: has_cert}
+
+fn lc_relg_cert_jv(e) =
+  jv_obj([
+    jv_field("name", jv_str(e.name)),
+    jv_field("ok", jv_bool(e.ok == 1)),
+    jv_field("bytes", jv_int(e.bytes)),
+    jv_field("sha256", jv_str(e.sha256)),
+    jv_field("lcert", jv_bool(e.has_cert == 1))
+  ])
+
+fn lc_relg_manifest_all_json(dir: str) -> str =
+  let e1 = lc_relg_entry_with_cert(dir, "lumeclaw-archmap.exe") in
+  let e2 = lc_relg_entry_with_cert(dir, "lumeclaw-cli.exe") in
+  let e3 = lc_relg_entry_with_cert(dir, "lumeclaw-companion.exe") in
+  let e4 = lc_relg_entry_with_cert(dir, "lumeclaw-daemon.exe") in
+  let e5 = lc_relg_entry_with_cert(dir, "lumeclaw-desktop.exe") in
+  let e6 = lc_relg_entry_with_cert(dir, "lumeclaw-mcp.exe") in
+  let e7 = lc_relg_entry_with_cert(dir, "lumeclaw-orchestrator.exe") in
+  let e8 = lc_relg_entry_with_cert(dir, "lumeclaw-rag.exe") in
+  let e9 = lc_relg_entry_with_cert(dir, "lumeclaw-release.exe") in
+  let found = e1.ok + e2.ok + e3.ok + e4.ok + e5.ok + e6.ok + e7.ok + e8.ok + e9.ok in
+  let certs = e1.has_cert + e2.has_cert + e3.has_cert + e4.has_cert + e5.has_cert + e6.has_cert + e7.has_cert + e8.has_cert + e9.has_cert in
+  let complete = lc_relg_all_present(found, 9) in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("found", jv_int(found)),
+    jv_field("expected", jv_int(9)),
+    jv_field("certs_present", jv_int(certs)),
+    jv_field("complete", jv_bool(complete == 1)),
+    jv_field("files", jv_arr([
+      lc_relg_cert_jv(e1),
+      lc_relg_cert_jv(e2),
+      lc_relg_cert_jv(e3),
+      lc_relg_cert_jv(e4),
+      lc_relg_cert_jv(e5),
+      lc_relg_cert_jv(e6),
+      lc_relg_cert_jv(e7),
+      lc_relg_cert_jv(e8),
+      lc_relg_cert_jv(e9)
+    ])),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_relg_help_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-release")),
+    jv_field("commands", jv_arr([
+      jv_str("--version"),
+      jv_str("--help"),
+      jv_str("--fleet-check"),
+      jv_str("--sha256 <file>"),
+      jv_str("--manifest <f1> <f2> <f3>"),
+      jv_str("--manifest-all <build_dir>")
+    ]))
+  ]))
+
 fn lc_relg_dispatch() -> str =
   let argc = os_arg_count() in
   if argc <= 1 then lc_relg_version_json()
   else
     let cmd = os_arg_at(1) in
     if cmd == "--version" then lc_relg_version_json()
+    else if cmd == "--help" then lc_relg_help_json()
     else if cmd == "--fleet-check" then lc_relg_fleet_json()
     else if cmd == "--sha256" and argc >= 3 then lc_relg_sha256_json(os_arg_at(2))
     else if cmd == "--manifest" and argc >= 5 then lc_relg_manifest_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
+    else if cmd == "--manifest-all" and argc >= 3 then lc_relg_manifest_all_json(os_arg_at(2))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -82,6 +146,6 @@ fn test_lc_relg_fleet_and_hash() =
     let e = lc_relg_hash_entry(p) in
     let rm = fs_remove(p) in
     let fl = lc_relg_fleet_json() in
-    wr == 1 and e.ok == 1 and e.bytes == 3 and e.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" and rm == 1 and json_valid(fl) and json_valid(lc_relg_version_json())
+    wr == 1 and e.ok == 1 and e.bytes == 3 and e.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" and rm == 1 and json_valid(fl) and json_valid(lc_relg_version_json()) and json_valid(lc_relg_help_json())
 
 print lc_relg_dispatch()

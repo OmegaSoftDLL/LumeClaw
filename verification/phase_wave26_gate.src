@@ -1,0 +1,51 @@
+## verification/phase_wave26_gate.src -- Dedicated cross-module gate for the
+## Lume 2026.51.26 (2d58656a) wave: SSE streaming, live chat runner, ConPTY,
+## Win32 live OS bridge, WASAPI audio, RFC 6455 WebSocket, and 12-view GUI.
+use std/json
+use runtime/providers/live_stream_client
+use runtime/providers/live_chat_runner
+use desktop/os-bridge/conpty_runner
+use desktop/os-bridge/win32_live_bridge
+use desktop/gui/app_state
+use desktop/gui/layout_engine
+use protocols/channels/meeting_audio
+use protocols/channels/ws_bridge
+
+fn lc_w26_all_ok(passed: int, total: int) -> int
+  requires passed >= 0 and total >= 1 and passed <= total
+  ensures result == 0 or passed == total
+= if passed == total then 1 else 0
+
+law lc_w26_eight_of_eight() = lc_w26_all_ok(8, 8) == 1
+law lc_w26_partial_fails() = lc_w26_all_ok(7, 8) == 0
+
+fn lc_w26_run_json() -> str =
+  let c1 = if lc_stream_timeout_safe(10) == 200 and lc_stream_timeout_safe(99999) == 60000 and lc_stream_extract_token("openai", "{\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}") == "ok" then 1 else 0 in
+  let c2 = if lc_chat_max_events_safe(0) == 1 and lc_chat_max_events_safe(9999) == 500 and str_find(lc_chat_build_body("anthropic", "claude-sonnet", "hi"), "max_tokens", 0) >= 0 and str_find(lc_chat_build_body("ollama", "qwen2.5", "hi"), "qwen2.5", 0) >= 0 then 1 else 0 in
+  let c3 = if lc_pty_clamp_cols(4) == 20 and lc_pty_clamp_cols(400) == 240 and lc_pty_clamp_rows(1) == 5 and lc_pty_clamp_rows(150) == 80 then 1 else 0 in
+  let c4 = if lc_w32b_session_valid(0 - 1) == 0 and lc_w32b_session_valid(1) == 1 and json_valid(lc_w32b_env_json()) then 1 else 0 in
+  let c5 = if lc_ui_recover_view("archmap") == "archmap" and lc_ui_recover_view("diff") == "diff" and lc_ui_sidebar_group_count() == 4 and lc_ui_onboarding_choices() == 6 then 1 else 0 in
+  let c6 = if fs_path_exists("desktop/lumeclaw_desktop.src") == 1 then 1 else 0 in
+  let c7 = if lc_aud_abs16(0 - 32768) == 32768 and lc_aud_level_pct(16384) == 50 and json_valid(lc_aud_probe_json()) then 1 else 0 in
+  let c8 = if lc_ws_max_frame_safe(0) == 1024 and (lc_ws_roundtrip_check("w26")).ok == 1 then 1 else 0 in
+  let passed = c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 in
+  let ok = lc_w26_all_ok(passed, 8) in
+  json_write(jv_obj([
+    jv_field("app", jv_str("LUMECLAW")),
+    jv_field("phase", jv_str("wave-2026-51-26-gate")),
+    jv_field("checks_passed", jv_int(passed)),
+    jv_field("checks_total", jv_int(8)),
+    jv_field("lume_delivery", jv_str("2d58656a")),
+    jv_field("desktop_views", jv_int(12)),
+    jv_field("cli_commands", jv_int(23)),
+    jv_field("mcp_servers_live", jv_int(10)),
+    jv_field("status", jv_str(if ok == 1 then "ok" else "fail"))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_w26_gate() =
+    let p = json_parse(lc_w26_run_json()) in
+    p.ok and json_int(json_get(p.value, "checks_passed")) == 8 and json_str(json_get(p.value, "status")) == "ok"
+
+print lc_w26_run_json()

@@ -89,15 +89,63 @@ fn lc_dmn_self_test_json() -> str =
       jv_field("halted_when_engaged", jv_bool(p2.ok and not json_bool(json_get(p2.value, "executed"))))
     ]))
 
+priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, ran: int) =
+    if left <= 0 then
+        {executed: ran, halted: 0}
+    else
+        let ks = lc_srepo_kill_switch_get(db) in
+        if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
+            {executed: ran, halted: 1}
+        else
+            let au = lc_repo_audit_append(db, "daemon", "loop-tick", "lumeclaw-daemon", "tick=" + str(ran + 1)) in
+            let z = if left > 1 then os_sleep_ms(interval_ms) else 0 in
+            if au == 1 then
+                lc_dmn_loop_go(db, interval_ms, left - 1, ran + 1)
+            else
+                {executed: ran, halted: 1}
+
+fn lc_dmn_loop_path_json(db_path: str, interval_ms: int, max_ticks: int) -> str =
+  let safe_iv = if interval_ms < 10 then 10 else if interval_ms > 5000 then 5000 else interval_ms in
+  let safe_n = if max_ticks < 1 then 1 else if max_ticks > 20 then 20 else max_ticks in
+  let o = lc_db_open(db_path) in
+  if o.ok != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+  else
+    let sch = lc_db_apply_schema(o.db) in
+    let lr = if sch.ok == 1 then lc_dmn_loop_go(o.db, safe_iv, safe_n, 0) else {executed: 0, halted: 1} in
+    let cl = sqlite_close(o.db) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(sch.ok == 1 and cl == 1)),
+      jv_field("ticks_executed", jv_int(lr.executed)),
+      jv_field("halted_by_kill_switch", jv_bool(lr.halted == 1)),
+      jv_field("interval_ms", jv_int(safe_iv)),
+      jv_field("max_ticks", jv_int(safe_n))
+    ]))
+
+fn lc_dmn_help_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-daemon")),
+    jv_field("commands", jv_arr([
+      jv_str("--version"),
+      jv_str("--help"),
+      jv_str("--self-test"),
+      jv_str("--cron-check <expr>"),
+      jv_str("--tick <db_path>"),
+      jv_str("--loop <db_path> <interval_ms> <max_ticks>")
+    ]))
+  ]))
+
 fn lc_dmn_dispatch() -> str =
   let argc = os_arg_count() in
   if argc <= 1 then lc_dmn_version_json()
   else
     let cmd = os_arg_at(1) in
     if cmd == "--version" then lc_dmn_version_json()
+    else if cmd == "--help" then lc_dmn_help_json()
     else if cmd == "--self-test" then lc_dmn_self_test_json()
     else if cmd == "--cron-check" and argc >= 3 then lc_dmn_cron_check_json(os_arg_at(2))
     else if cmd == "--tick" and argc >= 3 then lc_dmn_tick_path_json(os_arg_at(2))
+    else if cmd == "--loop" and argc >= 5 then lc_dmn_loop_path_json(os_arg_at(2), toint(os_arg_at(3)), toint(os_arg_at(4)))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -106,9 +154,12 @@ fn test_lc_dmn_cron_and_kill_switch() =
   let c1 = json_parse(lc_dmn_cron_check_json("*/15 * * * *")) in
   let c2 = json_parse(lc_dmn_cron_check_json("99 99 * * *")) in
   let st = json_parse(lc_dmn_self_test_json()) in
+  let lp = json_parse(lc_dmn_loop_path_json(":memory:", 10, 2)) in
   c1.ok and json_bool(json_get(c1.value, "ok")) and
   c2.ok and not json_bool(json_get(c2.value, "ok")) and
   st.ok and json_bool(json_get(st.value, "ok")) and
+  lp.ok and json_int(json_get(lp.value, "ticks_executed")) == 2 and
+  json_valid(lc_dmn_help_json()) and
   lc_hb_notify_user(0, 0) == 0
 
 print lc_dmn_dispatch()
