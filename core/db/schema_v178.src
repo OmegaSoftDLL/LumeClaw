@@ -18,7 +18,7 @@ law lc_db_migrate_reflexive(v: int) =
 law lc_db_no_downgrade() = lc_db_can_migrate(178, 177) == 0
 
 fn lc_db_open(path: str) =
-    let r = sqlite_open(chameleon_door(), path) in
+    let r = sqlite_open((unsafe chameleon_door()), path) in
     if r.ok != 1 then
         r
     else

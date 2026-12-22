@@ -17,7 +17,7 @@ fn lc_imp_open_ro(path: str) =
   if count(path) == 0 or fs_path_exists(path) != 1 then
     lc_imp_fail("source database not found")
   else
-    let door = chameleon_door() in
+    let door = (unsafe chameleon_door()) in
     if door.ok != 1 then lc_imp_fail("no chameleon door")
     else
       let lib = (door.open)(lc_imp_lib_path(door)) in
@@ -91,7 +91,7 @@ fn test_lc_imp_missing_file_fails_closed() =
 
 fn test_lc_imp_strict_readonly_and_inspect() =
     let p = lc_imp_tmp_dir() + "/lumeclaw_imp_test_" + str(os_getpid()) + ".db" in
-    let w = sqlite_open(chameleon_door(), p) in
+    let w = sqlite_open((unsafe chameleon_door()), p) in
     if w.ok != 1 then
         false
     else

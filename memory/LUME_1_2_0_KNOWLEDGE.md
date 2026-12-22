@@ -1,6 +1,6 @@
 # LUME `1.2.0` Knowledge Base (Anti-Compaction Reference)
 
-> Distilled from `lume help --all`, `lume manual ref` (all 11 sections + diagnostics table `[A0001]`–`[W0065]`), `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through `2026.51.25`).
+> Distilled from `lume help --all`, `lume manual ref` (all 11 sections + diagnostics table `[A0001]`–`[W0065]`), `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through `2026.51.26`, delivery `2d58656a`).
 > **Golden Rule:** Whenever a Lume compiler, stdlib, verifier, or toolchain bug/limitation is hit, **always** give Ricardo Bueno a concise, copy-paste-ready technical message in `pt-BR` to forward to the Lume dev for the next release.
 
 ---
@@ -65,6 +65,23 @@
     - **Item `440` (`lstack` `mmio_volatile_read64 -> mkint` inside `@interrupt` + slow `lume verify`):** reproduced by Lume dev on `2026.51.25` (`36922f4e`) — `lume stack` rejects `on_pit_timer` and `uefi_serial_kernel.src` proof took `30 s`. Queued for **`2026.51.26`** alongside items `438` (`[W0064]`, workaround `-o x.kernel`) and `439` (`[T0900]`).
 21. **`std/httpd` verified working 100% natively on Windows (`2026.51.25` / `36922f4e`, corrected 2026-12-21):** earlier `cannot listen on 127.0.0.1:48139|48141` was **NOT a Lume bug** — Windows Hyper-V/WSL2 reserved TCP port range `48061..48160` (`netsh int ipv4 show excludedportrange protocol=tcp`, which also overlaps default `48130` on `Dell-G3`). On free port `18130`, `build/lumeclaw-companion.exe --serve 18130 <token>` live-served `GET /health` (`200 ok`), `GET /.well-known/agent.json` (`200`), `GET /api/status` (`401` fail-closed without Bearer, `200` with Bearer), `GET /api/agents` (`200`), and `GET /metrics` (`200`, `12,252` B Prometheus histograms, `< 1 ms` latency).
 22. **Constant-time kernels (`@secret` + `@no_alloc`, `[C0011]`):** verified on `verification/crypto_rt_hardening.src` — `requires` clauses are forbidden on `@secret @no_alloc` functions (would introduce a secret-dependent branch). Mask operands with `bit_and` instead; `lume tv` proves `constant_time_kernels_validated: 1`, `ct_checked_transitively: true`, `ast_decisions: 0` (branch-free x86-64!).
+23. **Lume `2026.51.26` (delivery `2d58656a`) — Verified Shipped Features & Rules (2026-12-22):**
+    - **`lume self verify`:** PASS (`386` files, `manifest_verified: true`, `zero_c_required: true`, `version: 1.2.0`, `edition: 2026`).
+    - **Item `418` (`stream_parsers.src` check):** dropped from `77 s` to `954 ms` cold / `110 ms` warm.
+    - **Item `419` (module-scoped constructors):** `use std/sh` + `use std/http` now compile together with zero collision; ambiguous constructors report `[W0003]` and are qualified as `module.Name` (e.g. `http.Failed(..)`, `sh.ShError.Failed(..)`).
+    - **Item `420` (full native GUI suite):** `std/uikit` + `std/uidraw` + `std/uidraw_win` (Win32/GPU/WARP/GDI) + `std/uisoft` (deterministic headless software renderer for `test_*`, `ui_soft_bmp`) + `std/uiparts`, `std/uitext`, `std/uiboard`, `std/uiterm`, `std/uimd`, `std/uicode`, `std/uidiff`, `std/uichart`, `std/uicanvas`. Note: `use std/uidraw` brings in `std/uikit` (`ui_*` names) — prefix local helpers (e.g. `lc_desk_*`) to avoid `[W0003]`.
+    - **Item `421` (HTTP/1.1 chunked streaming + SSE):** `std/http` (`http_open`, `http_open_with`, `http_read`, `http_close`, `http_fd`, `http_rest`, rejects gzip with `"encoding"`) and `std/sse` (`sse_open`, `sse_next`, `sse_close`, `sse_options`, `sse_new`, `sse_in`, `lines_new`, `lines_in`, `json_lines_in`).
+    - **Item `422` (partial):** large imports improved from `15 s` to `~3 s` (2 s goal still open).
+    - **Item `424`:** `lume verify` no longer stops on `'alone'`.
+    - **Item `437`:** `-o missing/dir/x.exe` automatically creates parent directories at any depth.
+    - **Items `438`–`441`:** kernel `mem.turns`, `@stack_bound(N)`, unsupported UEFI/aarch64/non-kernel raw targets now refuse with explicit messages, and `#` inside strings fixed.
+    - **`what-may-break.md` breaking rules enforced in `2026.51.26`:**
+      - `[E0201]` `unsafe`: `chameleon_door()`, `mmio_volatile_*`, `sys_call`, `buf_shared`, `atomic_xadd64`, `cmem_*`, `arena_alloc`, and C calls must run inside `unsafe` (e.g. `(unsafe chameleon_door())`) or a `/ {unsafe}` function.
+      - `[O0011]` / `[O0013]` single-owner buffers: do not alias a mutated buffer across two variable names (e.g. `let s = {db: db}` then use both `db` and `s.db`).
+      - `[W0003]` module-scoped constructors & `use std/uidraw` re-exporting `ui_*`.
+      - `[E0200]` `global`: functions with `/ pure` or restricted rows cannot touch top-level cells/signals/buffers/arenas.
+    - **Still open (reported by Lume dev):** real bootable UEFI (`442`), `--target x86_64-linux-elf` on Windows writing PE (`443`), interrupt handler calling heap functions (`444`).
+    - **`httpd_run` on `48139`/`48141` closed:** confirmed Windows Hyper-V excluded TCP range `48061..48160` on `Dell-G3`; port `18130` works 100%.
 
 ---
 
