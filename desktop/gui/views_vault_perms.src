@@ -98,7 +98,8 @@ fn lc_view_vault_real(st, cb) =
           ui_input([ui_id("vl-in"), ui_grow(1)], "Rótulo opcional...", st.vault_label_draft, fn(s) => inp("vault-label", s))
         ]),
         ui_row([ui_gap(8), ui_align("center")], [
-          ui_input([ui_id("vv-in"), ui_grow(1)], "Valor secreto (vai direto ao OS Keychain)...", st.vault_val_draft, fn(s) => inp("vault-val", s)),
+          ui_input_with([ui_id("vv-in"), ui_grow(1)], {ui_input_opts() with hint: "Valor secreto (vai direto ao OS Keychain)...", password: if st.vault_show_val == 1 then 0 else 1}, st.vault_val_draft, fn(s) => inp("vault-val", s)),
+          ui_icon_button([ui_click(act("toggle-show-vault-val"))], if st.vault_show_val == 1 then lc_desk_eye_off_icon() else lc_desk_eye_icon(), if st.vault_show_val == 1 then "Ocultar valor" else "Mostrar valor"),
           ui_button_main([ui_click(act("vault-keychain-save"))], "Salvar no Keychain")
         ]),
         ui_quiet("Formato obrigatório: A-Z, 0-9 e _ (2-64 chars, inicia com maiúscula; ex.: OPENAI_API_KEY).")
@@ -113,8 +114,9 @@ fn lc_view_vault_real(st, cb) =
       else ui_none(),
       lc_ui_section_card("Alterar Senha Mestra (Argon2id RFC 9106)", "Hash OWASP 19 MiB / 2 passes -- nunca PIN inseguro", [
         ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
-          ui_input([ui_id("vpw-cur"), ui_width(190)], "Senha atual...", st.vault_cur_pw, fn(s) => inp("vault-cur-pw", s)),
-          ui_input([ui_id("vpw-new"), ui_width(210), ui_submit(act("vault-pw-change"))], "Nova senha (8+ chars)...", st.vault_new_pw, fn(s) => inp("vault-new-pw", s)),
+          ui_input_with([ui_id("vpw-cur"), ui_width(190)], {ui_input_opts() with hint: "Senha atual...", password: if st.vault_show_pw == 1 then 0 else 1}, st.vault_cur_pw, fn(s) => inp("vault-cur-pw", s)),
+          ui_input_with([ui_id("vpw-new"), ui_width(210), ui_submit(act("vault-pw-change"))], {ui_input_opts() with hint: "Nova senha (8+ chars)...", password: if st.vault_show_pw == 1 then 0 else 1}, st.vault_new_pw, fn(s) => inp("vault-new-pw", s)),
+          ui_icon_button([ui_click(act("toggle-show-vault-pw"))], if st.vault_show_pw == 1 then lc_desk_eye_off_icon() else lc_desk_eye_icon(), if st.vault_show_pw == 1 then "Ocultar senhas" else "Mostrar senhas"),
           ui_button_main([ui_click(act("vault-pw-change"))], "Atualizar Senha")
         ]),
         ui_quiet("Elevação Win32: " + (if st.elevated == 1 then "sim" else "não") + " | Sessão WTS: " + str(st.console_session) + " | DB: " + st.db_path)

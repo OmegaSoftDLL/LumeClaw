@@ -18,7 +18,7 @@
 | :--- | :--- | :--- | :--- |
 | Pure Lume source modules (`.src`) | 167+ | **180 `.src` on disk** (added `core/auth/totp_rfc6238.src`; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
 | Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `NONZERO_ERR_COUNT=0`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,403,192` B / ~4.20 MB, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,403,174` B / ~4.20 MB, SHA-256 `b971c095ebd0af7042f28585ce5469f5a1b1beae4c6b9fa79c896cb80af929a5`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
 | Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:974` [`841` installed], `--p0-self-test` `{"ok":true}`); TOTP, 8 PTY tabs, chat queue/attach/voice, auto `conversation_id`, 6-tab Settings, real Worktree Race, Darwin-Gödel promote/rollback, calibration proposals, fleet manifest check wired. Lighter than Electron/WebView2 (see full open list below) | PARTIAL |
 | SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `19` ext tables incl. `scheduled_task_meta` & `calibration_proposals`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
@@ -35,8 +35,8 @@
 ### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-22)
 
 - **Single-File Installer:** `release/LUMECLAW-Setup-1.0.0.exe`
-  - Size: **`4,403,192` bytes (~4.20 MB)**
-  - SHA-256: `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
+  - Size: **`4,403,174` bytes (~4.20 MB)**
+  - SHA-256: `b971c095ebd0af7042f28585ce5469f5a1b1beae4c6b9fa79c896cb80af929a5` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
   - Languages: **Brazilian Portuguese (`pt-BR`)** + **English**
   - Contents: All **10** icon-embedded PE64 binaries, `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
   - Silent Install/Uninstall E2E: **PASS** (`SILENT_INSTALL_EXIT=0`, `INSTALLED_EXES=10`, `INSTALLED_SKILLS=18`, `INSTALLED_CLI_VERSION command_count:40`, `INSTALLED_P0={"ok":true}`, `INSTALLED_HC ok:true, pages:29, agents_seeded:107, boot_ms:841, window_icon_large:true, window_icon_small:true`, `SILENT_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`; note: `DIR_STILL_EXISTS=True` immediately at 800ms before Inno's temp uninstaller finished removing the empty dir)
@@ -74,7 +74,8 @@
 | 11 | **Lume Toolchain Open Items** | `BLOCKED (Lume)` | `pendência 564` (Windows MSYS `/c/...` paths — fix planned after `2026.51.27`), **`pendência 571`** (constant-time `std/hash` HMAC planned after `2026.51.27`), `6` unrelated stdlib test failures (`std/capture`, `std/confine`, `test_stack_limit`), and post-`2026.51.26` roadmap items `426`–`436` / `442`–`444` (`std/pqc`, hybrid TLS 1.3, linear `qubit`, etc.). |
 | 12 | **Production Ed25519 Signing** | `PENDING` | Release installer (`release/LUMECLAW-Setup-1.0.0.exe`) is NOT signed with production Ed25519 release key (`kid 1494178398f756ce`) yet. |
 | 13 | **Tri-Machine Fleet Rollout** | `PENDING` | Tested locally on `Dell-G3` only; rollout to `NOTACER` (`100.74.196.89`) and `950NBK` (`100.67.85.21`) has NOT been executed yet. |
-| 14 | **Silent Uninstall E2E Timing** | `MINOR CAVEAT` | `DIR_STILL_EXISTS=True` was observed at 800ms after `unins000.exe` exited, before Inno Setup's temp uninstaller finished removing the empty install directory. |
+| 14 | **Silent Uninstall E2E Timing** | `MINOR CAVEAT` | `DIR_STILL_EXISTS=True` was observed at 1200ms after `unins000.exe` exited, before Inno Setup's temp uninstaller finished removing the empty install directory. |
+| 15 | **`uisoft` Password Bullet Glyph** | `MINOR CAVEAT` | Password/secret fields are masked (`ui_input_with(..., password: 1)` + eye toggle), but in software renderer `uisoft`, `std/uitext`'s `•` bullet renders as `□` rectangles. |
 
 ---
 

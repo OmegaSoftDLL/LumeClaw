@@ -1,6 +1,6 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`v1.0.0` WAVE 8 & 3RD-AUDIT REMEDIATED — `PARTIAL` (2026-12-22): `29/32` Desktop routes (`--headless-check` `boot_ms: 974`, `841` installed, `--p0-self-test` `{"ok":true}`), `40` CLI commands (`codex`/`grok-cli`/`agy` clean JSONL + real tokens + `conversation_id`; JSON `--ai-chat agy` for daemon; `--seed-agents` async), `10` PE64 executables (`2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,403,192` B, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`, matched in `release/SHA256SUMS`).**
+> **Current Phase:** **`v1.0.0` WAVE 8 & 3RD-AUDIT REMEDIATED — `PARTIAL` (2026-12-22): `29/32` Desktop routes (`--headless-check` `boot_ms: 974`, `841` installed, `--p0-self-test` `{"ok":true}`), `40` CLI commands (`codex`/`grok-cli`/`agy` clean JSONL + real tokens + `conversation_id`; JSON `--ai-chat agy` for daemon; `--seed-agents` async), `10` PE64 executables (`2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,403,174` B, SHA-256 `b971c095ebd0af7042f28585ce5469f5a1b1beae4c6b9fa79c896cb80af929a5`, matched in `release/SHA256SUMS`).**
 > **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** (including the full **"Known Limitations & Open Pendencies (NOT Completed)"** table).
 
 ## Open Pendencies & Known Limitations (NOT Done)

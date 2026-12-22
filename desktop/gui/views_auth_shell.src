@@ -35,15 +35,24 @@ fn lc_view_auth_gate(st, cb) =
       if is_setup then
         ui_col([ui_gap(8)], [
           ui_text("Defina a senha mestra local (mínimo 8 caracteres). Armazenada como hash Argon2id em SQLite v178."),
-          ui_field_box("Senha mestra", ui_input([ui_id("auth-pw"), ui_self("stretch"), ui_submit(act("auth-setup"))], "Mínimo 8 caracteres...", st.auth_pw_draft, fn(s) => inp("auth-pw", s))),
-          ui_field_box("Confirmar senha", ui_input([ui_id("auth-pw2"), ui_self("stretch"), ui_submit(act("auth-setup"))], "Repita a senha...", st.auth_pw2_draft, fn(s) => inp("auth-pw2", s))),
+          ui_field_box("Senha mestra", ui_row([ui_gap(6), ui_align("center"), ui_self("stretch")], [
+            ui_input_with([ui_id("auth-pw"), ui_grow(1), ui_submit(act("auth-setup"))], {ui_input_opts() with hint: "Mínimo 8 caracteres...", password: if st.auth_show_pw == 1 then 0 else 1}, st.auth_pw_draft, fn(s) => inp("auth-pw", s)),
+            ui_icon_button([ui_click(act("toggle-show-auth-pw"))], if st.auth_show_pw == 1 then lc_desk_eye_off_icon() else lc_desk_eye_icon(), if st.auth_show_pw == 1 then "Ocultar senha" else "Mostrar senha")
+          ])),
+          ui_field_box("Confirmar senha", ui_row([ui_gap(6), ui_align("center"), ui_self("stretch")], [
+            ui_input_with([ui_id("auth-pw2"), ui_grow(1), ui_submit(act("auth-setup"))], {ui_input_opts() with hint: "Repita a senha...", password: if st.auth_show_pw2 == 1 then 0 else 1}, st.auth_pw2_draft, fn(s) => inp("auth-pw2", s)),
+            ui_icon_button([ui_click(act("toggle-show-auth-pw2"))], if st.auth_show_pw2 == 1 then lc_desk_eye_off_icon() else lc_desk_eye_icon(), if st.auth_show_pw2 == 1 then "Ocultar senha" else "Mostrar senha")
+          ])),
           if count(st.auth_err) > 0 then ui_badge("danger", st.auth_err) else ui_none(),
           ui_button_main([ui_self("stretch"), ui_click(act("auth-setup"))], "Criar Senha & Entrar")
         ])
       else
         ui_col([ui_gap(8)], [
           ui_text("Digite sua senha mestra para desbloquear o LUMECLAW."),
-          ui_field_box("Senha", ui_input([ui_id("auth-pw"), ui_self("stretch"), ui_submit(act("auth-login"))], "Sua senha mestra...", st.auth_pw_draft, fn(s) => inp("auth-pw", s))),
+          ui_field_box("Senha", ui_row([ui_gap(6), ui_align("center"), ui_self("stretch")], [
+            ui_input_with([ui_id("auth-pw"), ui_grow(1), ui_submit(act("auth-login"))], {ui_input_opts() with hint: "Sua senha mestra...", password: if st.auth_show_pw == 1 then 0 else 1}, st.auth_pw_draft, fn(s) => inp("auth-pw", s)),
+            ui_icon_button([ui_click(act("toggle-show-auth-pw"))], if st.auth_show_pw == 1 then lc_desk_eye_off_icon() else lc_desk_eye_icon(), if st.auth_show_pw == 1 then "Ocultar senha" else "Mostrar senha")
+          ])),
           if st.totp_enabled == 1 then
             ui_field_box("Código TOTP (6 dígitos)", ui_input([ui_id("auth-totp"), ui_self("stretch"), ui_submit(act("auth-login"))], "000000", st.totp_code_draft, fn(s) => inp("auth-totp", s)))
           else ui_none(),

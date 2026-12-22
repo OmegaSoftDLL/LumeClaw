@@ -90,6 +90,7 @@
       5. **Informational `lume verify` note:** `desktop/lumeclaw_desktop.src` passes 5/5 stages with `[not proven in imported modules: ui_min, ui_max, ui_abs]`.
       6. **Official `pendência 564` (Windows MSYS paths, confirmed by Lume dev):** `hio_resolve`, `pty`, `process`, and `os_run` return/pass MSYS `/c/...` paths on Windows, rejected by Win32 `CreateProcessW` inside `std/pty`. Fix planned after `2026.51.27`. Workaround: `lc_ajob_win_path` / `lc_aie_win_path` (`C:\...`).
       7. **Official `pendência 571` (`[C0009]` `std/hash` `hmac_sha1` + secret-named parameters, confirmed by Lume dev):** `C0009` is working as intended — `std/hash` `hmac_sha1` and hashes are NOT constant-time in the key today. Constant-time HMAC in `std/hash` is planned **after `2026.51.27`**. Renaming parameters (`key_raw` / `key_b32`) suppresses the warning but does NOT remove the timing risk; only `std/lcrypto_tls` (`lcs_*`) primitives are constant-time today (note: migrating TOTP to `lcs_hmac_sha256` changes the algorithm from SHA-1 to SHA-256).
+      8. **`uisoft` password bullet glyph (`std/uitext`):** `ui_input_with(..., password: 1)` masks text properly, but in the `uisoft` software renderer the `•` (`tx_dotted`) glyph renders as `□` rectangles (no bullet glyph in fallback font).
 
 ---
 

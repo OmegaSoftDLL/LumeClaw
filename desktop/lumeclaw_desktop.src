@@ -434,7 +434,7 @@ fn lc_desk_handle_action(st, act: str) =
         let c1 = lc_pdb_set_setting(db, "auth_failures", "0") in
         let c2 = lc_pdb_set_setting(db, "lockout_until_unix", "0") in
         if sv == 1 and c1 == 1 and c2 == 1 then
-          {st with auth_has_pw: 1, locked: 0, auth_failures: 0, lockout_until_unix: 0, auth_pw_draft: "", auth_pw2_draft: "", auth_err: "", status_note: "Senha mestra Argon2id criada"}
+          {st with auth_has_pw: 1, locked: 0, auth_failures: 0, lockout_until_unix: 0, auth_pw_draft: "", auth_pw2_draft: "", auth_show_pw: 0, auth_show_pw2: 0, auth_err: "", status_note: "Senha mestra Argon2id criada"}
         else {st with auth_err: "Falha ao salvar hash no SQLite"}
   else if act == "auth-login" then
     let now_u = os_unix_time() in
@@ -451,7 +451,7 @@ fn lc_desk_handle_action(st, act: str) =
       if pw_ok == 1 and totp_ok == 1 then
         let c1 = lc_pdb_set_setting(db, "auth_failures", "0") in
         let c2 = lc_pdb_set_setting(db, "lockout_until_unix", "0") in
-        {st with locked: 0, auth_pw_draft: "", totp_code_draft: "", auth_err: "", auth_failures: 0, lockout_until_unix: 0, status_note: "Sessão desbloqueada (Argon2id" + (if st.totp_enabled == 1 then "+TOTP" else "") + ")"}
+        {st with locked: 0, auth_pw_draft: "", totp_code_draft: "", auth_show_pw: 0, auth_show_pw2: 0, auth_err: "", auth_failures: 0, lockout_until_unix: 0, status_note: "Sessão desbloqueada (Argon2id" + (if st.totp_enabled == 1 then "+TOTP" else "") + ")"}
       else
         let nf = st.auth_failures + 1 in
         let dl = lc_auth_lockout_secs(if nf > 100 then 100 else nf) in
@@ -462,7 +462,15 @@ fn lc_desk_handle_action(st, act: str) =
         let reason_lbl = if pw_ok == 1 then "Código TOTP inválido" else "Senha inválida" in
         {st with auth_pw_draft: "", totp_code_draft: "", auth_failures: nf, lockout_until_unix: until_u, auth_err: reason_lbl + " (" + lc_auth_lock_state_name(ls) + ", tentativa " + str(nf) + (if dl > 0 then ", aguarde " + str(dl) + "s)" else ")")}
   else if act == "toggle-lock" then
-    {st with locked: 1, auth_pw_draft: "", auth_err: "", palette_open: 0, quick_ask_open: 0, status_note: "Sessão bloqueada"}
+    {st with locked: 1, auth_pw_draft: "", auth_show_pw: 0, auth_show_pw2: 0, auth_err: "", palette_open: 0, quick_ask_open: 0, status_note: "Sessão bloqueada"}
+  else if act == "toggle-show-auth-pw" then
+    {st with auth_show_pw: if st.auth_show_pw == 1 then 0 else 1}
+  else if act == "toggle-show-auth-pw2" then
+    {st with auth_show_pw2: if st.auth_show_pw2 == 1 then 0 else 1}
+  else if act == "toggle-show-vault-val" then
+    {st with vault_show_val: if st.vault_show_val == 1 then 0 else 1}
+  else if act == "toggle-show-vault-pw" then
+    {st with vault_show_pw: if st.vault_show_pw == 1 then 0 else 1}
   ## --- Shell / Workspace / Palette ---
   else if act == "toggle-sidebar" then {st with sidebar_collapsed: if st.sidebar_collapsed == 1 then 0 else 1}
   else if act == "grp-ops" then {st with grp_ops_open: if st.grp_ops_open == 1 then 0 else 1}
@@ -617,7 +625,7 @@ fn lc_desk_handle_action(st, act: str) =
       let r = lc_vault_set(st.vault_key_draft, st.vault_val_draft) in
       let lbl = if count(st.vault_label_draft) > 0 then st.vault_label_draft else st.vault_key_draft in
       let m = if r.ok == 1 then lc_dbx_vault_custom_upsert(db, st.vault_key_draft, lbl, "OS Keychain", "custom") else 0 in
-      {st with vault_key_draft: "", vault_label_draft: "", vault_val_draft: "", vault_custom_rows: lc_dbx_vault_custom_rows(db), status_note: if r.ok == 1 then "Salvo no OS Keychain" else "Erro Keychain: " + r.err}
+      {st with vault_key_draft: "", vault_label_draft: "", vault_val_draft: "", vault_show_val: 0, vault_custom_rows: lc_dbx_vault_custom_rows(db), status_note: if r.ok == 1 then "Salvo no OS Keychain" else "Erro Keychain: " + r.err}
   else if count(act) > 14 and slice(act, 0, 14) == "vault-del-key:" then
     let k = slice(act, 14, count(act)) in
     let refs = lc_dbx_vault_agent_refs(db, k) in
@@ -641,7 +649,7 @@ fn lc_desk_handle_action(st, act: str) =
       if h.ok != 1 then {st with status_note: h.err}
       else
         let ok = lc_pdb_set_password_hash(db, h.hash) in
-        {st with auth_has_pw: 1, vault_cur_pw: "", vault_new_pw: "", status_note: if ok == 1 then "Senha Argon2id atualizada" else "Erro ao salvar"}
+        {st with auth_has_pw: 1, vault_cur_pw: "", vault_new_pw: "", vault_show_pw: 0, status_note: if ok == 1 then "Senha Argon2id atualizada" else "Erro ao salvar"}
   else if act == "perm-bypass-toggle" then
     let nb = if st.perm_bypass == 1 then 0 else 1 in
     let ok = lc_pdb_set_setting(db, "perm_bypass", str(nb)) in
@@ -1677,7 +1685,13 @@ fn lc_desk_headless_check() -> str =
 
 fn lc_desk_screenshot(path: str, view_name: str) -> str =
   let base = lc_desk_init_state(":memory:") in
-  let st0 = lc_desk_update(base, DeskNav(view_name)) in
+  let st0 =
+    if view_name == "auth-setup" then
+      {base with locked: 1, auth_has_pw: 0, auth_pw_draft: "minha-senha", auth_pw2_draft: "minha-senha", auth_show_pw: 0, auth_show_pw2: 0}
+    else if view_name == "auth-login" then
+      {base with locked: 1, auth_has_pw: 1, auth_pw_draft: "minha-senha", auth_show_pw: 0}
+    else
+      lc_desk_update(base, DeskNav(view_name)) in
   let init_cmd = ui_do(st0, [ui_use_theme(lc_desk_theme_omegaclaw())]) in
   let app = ui_open(ui_soft(1360, 840), {title: "LUMECLAW", w: 1360, h: 840}, init_cmd, lc_desk_update, lc_desk_view) in
   let wrote = ui_soft_bmp(app.be, path) in
@@ -1713,7 +1727,9 @@ fn lc_desk_main() -> str =
 
 fn test_lc_desk_p0_security_and_contracts() =
   let s0 = lc_desk_init_state(":memory:") in
-  ## P0.3 persistent lockout enforced + toggle-lock always locks
+  ## P0.3 persistent lockout enforced + toggle-lock always locks + password masked by default w/ eye toggle
+  let pw_vis_on = lc_desk_update(lc_desk_update(s0, DeskAction("toggle-show-auth-pw")), DeskAction("toggle-show-auth-pw2")) in
+  let pw_vis_rst = lc_desk_update(pw_vis_on, DeskAction("toggle-lock")) in
   let s1 = lc_desk_update(lc_desk_update(lc_desk_update(s0, DeskInput("auth-pw", "sovereign-pw-2026")), DeskInput("auth-pw2", "sovereign-pw-2026")), DeskAction("auth-setup")) in
   let lk = lc_desk_update(s1, DeskAction("toggle-lock")) in
   let lk2 = lc_desk_update(lk, DeskAction("toggle-lock")) in
@@ -1780,7 +1796,9 @@ fn test_lc_desk_p0_security_and_contracts() =
   let ah = lc_desk_update(dg3, DeskAction("auto-heal")) in
   let ah_c = lc_ajob_cancel(ah.cli_job) in
   let cl = sqlite_close(ah.db) in
-  cl == 1 and lk.locked == 1 and lk2.locked == 1 and
+  cl == 1 and s0.auth_show_pw == 0 and s0.auth_show_pw2 == 0 and s0.vault_show_val == 0 and s0.vault_show_pw == 0 and
+  pw_vis_on.auth_show_pw == 1 and pw_vis_on.auth_show_pw2 == 1 and pw_vis_rst.auth_show_pw == 0 and pw_vis_rst.auth_show_pw2 == 0 and
+  lk.locked == 1 and lk2.locked == 1 and
   l5.lockout_until_unix > 0 and str_find(blk.auth_err, "lockout", 0) >= 0 and
   deny_bash.ok == 0 and deny_wf.ok == 0 and deny_env.ok == 0 and deny_npmrc.ok == 0 and deny_rsa.ok == 0 and deny_dng.ok == 0 and
   str_find(seal0.status_note, "nenhum span", 0) >= 0 and sp_ok == 1 and

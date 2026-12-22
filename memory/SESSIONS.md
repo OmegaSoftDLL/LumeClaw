@@ -1,5 +1,11 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-22 (Password Masking + Eye Toggle in Auth & Vault)
+
+- Masked all password/secret inputs with `ui_input_with(..., password: 1)` and crisp vector eye/eye-off buttons (`lc_desk_eye_icon` / `lc_desk_eye_off_icon`, `w: 2400, wide: 200`): Setup (`Senha mestra`, `Confirmar senha`), Login (`Senha`), and Vault (`Valor secreto`, `Senha atual`, `Nova senha`). Always hidden by default (`0`) and reset on `auth-setup`, `auth-login`, `toggle-lock`, `vault-keychain-save`, and `vault-pw-change`.
+- Verified: `5/5` `lume check --full` OK, `lumeclaw-desktop.exe` rebuilt (`6,620,672` B, SHA-256 `aeb2588d805134813050940d874df0459888dc18dd7e8545bf89db4aac8b1ca5`, `compile.err=0`, `assemble.err=0`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:626`, screenshots `v9_auth_setup.png` & `v9_auth_login.png` visually inspected (passwords 100% masked; honest `uisoft` caveat: `•` bullet renders as `□` in software fallback font).
+- Repackaged `release/LUMECLAW-Setup-1.0.0.exe` (**`4,403,174` B**, SHA-256 `b971c095ebd0af7042f28585ce5469f5a1b1beae4c6b9fa79c896cb80af929a5`), `BUILD_HASH_ALL_MATCH=True`, `RELEASE_HASH_MATCH=True`, silent E2E PASS (`10` `.exe`, `18` `SKILL.md`, `P0 ok:true`, `HC boot_ms:905`, `LEFTOVER_COMPANION=0`; `DIR_STILL_EXISTS=True` at 1200ms).
+
 ## 2026-12-22 (Wave 8 + 3rd-Audit Remediation & Release `1.0.0` Sync)
 
 1. **Wave 8 Implemented (`180` `.src`, `40` CLI cmds, `29` Desktop routes):**
