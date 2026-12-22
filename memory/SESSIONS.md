@@ -2,7 +2,7 @@
 
 ## 2026-12-22 (Wave 8 + 3rd-Audit Remediation & Release `1.0.0` Sync)
 
-1. **Wave 8 Implemented (`181` `.src`, `40` CLI cmds, `29` Desktop routes):**
+1. **Wave 8 Implemented (`180` `.src`, `40` CLI cmds, `29` Desktop routes):**
    - Added `core/auth/totp_rfc6238.src` (RFC 6238 SHA-1 TOTP, Appendix B vectors verified, constant-time OTP compare; parameters named `key_raw`/`key_b32` due to `std/hash` `C0009` taint propagation).
    - Wired TOTP into Auth Gate & Settings (`totp-gen`, `totp-enable`, `totp-disable`), 8 PTY tabs (`T1..T8`), chat FIFO queue / attachments (`.npmrc` blocked) / voice STT (`--audio-transcribe`), auto `conversation_id` persistence per lane, 6-tab Settings (`Orquestrador`, `Canais & Companion`, `Segurança & TOTP`, `Sync E2EE`, `Frota & Licença`, `Diagnóstico & Auto-Heal`), real Worktree Race (`--race-worktree`), Darwin-Gödel promote/rollback, calibration proposals (`calibration_proposals`), and fleet manifest check.
 2. **3rd-Audit Surgical Fixes:**

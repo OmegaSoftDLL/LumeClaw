@@ -40,6 +40,7 @@
 8. **Brand Namespace:** `LUMECLAW`, `~/.lumeclaw/`, `lumeclaw-asset://`, `lumeclaw-*` MCP servers, `LumeDesign Studio`, `lume-sdk`, `LUMECLAW.md`.
 9. **Ready-to-Run Script Rule:** Whenever Ricardo must run interactive/local terminal steps, deliver a validated pure-ASCII PowerShell 5.1 `.ps1` script outside git repos and one single command to execute it.
 10. **Lume Language Bug Reporting Rule (Golden Rule):** Whenever any Lume compiler, stdlib, verifier, or toolchain bug/limitation is encountered, **ALWAYS** proactively draft a concise, technical, ready-to-send bug report message in **Portuguese (`pt-BR`)** for the Lume dev so the fix lands in the next Lume release.
+11. **Absolute Honesty Rule (User Correction 2026-12-22):** **NEVER** mark or claim anything as done/complete when it is partial, unverified, mocked, or still pending. Always record exact open limitations and pendencies in [MASTER_TRACKING.md](MASTER_TRACKING.md) and [ROADMAP.md](ROADMAP.md).
 
 ---
 

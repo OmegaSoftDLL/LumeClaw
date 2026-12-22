@@ -43,6 +43,7 @@
 6. **Zero secrets or signing keys** in files, logs, or memory.
 7. **Zero mocks/stubs/placeholders** in production source.
 8. **Lume Language Bug Reporting Rule (Golden Rule):** Whenever any Lume compiler, stdlib, verifier, or toolchain bug/limitation is found, **ALWAYS** proactively give Ricardo a concise, technical, ready-to-send message in **Portuguese (`pt-BR`)** for the Lume dev so the fix comes in the next version.
+9. **Absolute Honesty Rule (User Correction 2026-12-22):** **NEVER** mark or claim anything as done/complete when it is partial, unverified, mocked, or still pending. Always register exact limitations and open pendencies in `MASTER_TRACKING.md` and `ROADMAP.md`.
 
 ---
 

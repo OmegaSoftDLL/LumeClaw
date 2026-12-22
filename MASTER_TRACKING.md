@@ -16,15 +16,15 @@
 
 | Metric | Planned | Completed / Verified | Status |
 | :--- | :--- | :--- | :--- |
-| Pure Lume source modules (`.src`) | 167+ | **181 `.src` on disk** (added `core/auth/totp_rfc6238.src`; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
+| Pure Lume source modules (`.src`) | 167+ | **180 `.src` on disk** (added `core/auth/totp_rfc6238.src`; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
 | Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `NONZERO_ERR_COUNT=0`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,403,192` B / ~4.20 MB, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`, matches `release/SHA256SUMS`) | DONE |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:974` [`841` installed], `--p0-self-test` `{"ok":true}`); TOTP, 8 PTY tabs, chat queue/attach/voice, auto `conversation_id`, 6-tab Settings, real Worktree Race, Darwin-Gödel promote/rollback, calibration proposals, fleet manifest check wired. Lighter than Electron/WebView2 (no embedded Chromium, no WinRT OCR, no local Whisper binary) | PARTIAL (Honest) |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,403,192` B / ~4.20 MB, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:974` [`841` installed], `--p0-self-test` `{"ok":true}`); TOTP, 8 PTY tabs, chat queue/attach/voice, auto `conversation_id`, 6-tab Settings, real Worktree Race, Darwin-Gödel promote/rollback, calibration proposals, fleet manifest check wired. Lighter than Electron/WebView2 (see full open list below) | PARTIAL |
 | SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `19` ext tables incl. `scheduled_task_meta` & `calibration_proposals`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
 | Seed agents catalog | 107 | **107 / 107** (17 groups, async `--seed-agents` in `boot-hydrate`) | DONE |
-| MCP servers (catalog / live SQLite+FS) | 29 / 18 live | **29 catalog / 18 live** (10 Core + 8 Memory; 11 external Vault-gated) | CORE DONE |
-| Native CLI commands (`lumeclaw-cli.exe`) | 40 | **40 / 40** (incl. `--ai-stream [conv_id]`, JSON `--ai-chat` for CLI providers, `--agy-status`, `--git-revert`, `--otlp-push`, `--audio-transcribe`, `--race-worktree`, `--seed-agents`) | DONE |
+| MCP servers (catalog / live SQLite+FS) | 29 / 29 | **29 catalog / 18 live** (10 Core + 8 Memory; 11 external OAuth MCP servers NOT live-wired) | PARTIAL (18/29 live) |
+| Native CLI commands (`lumeclaw-cli.exe`) | 40 | **40 / 40** (`--ai-stream`/`--ai-chat` live-verified for `codex`/`grok-cli`/`agy`; `kimi-cli` & `ollama` NOT live-verified in this build) | PARTIAL |
 | Companion HTTP/SSE/A2A routes | 18 | **18 / 18** (port `18130`, Bearer CT, Prometheus) | DONE |
 | Verification gates (`master`, `wave27`, `wave26`, `phase3`) | 4 | **4 / 4 EXIT 0** (updated to dynamic `desktop_pages: 29` and `cli_commands: 40`) | DONE |
 | Binary formal certificate (`lume verify-binary`) | 10 | **2 / 10 `badge: "verified"`** (`lumeclaw-archmap.exe` `68e928c3...` & `lumeclaw-installer.exe` `65a6771f...`); other 8 built without `.lcert` (`[K0014]` in `lcrypto_tls.src`/`ote`/`vex` & `uibase.src`) | PARTIAL (Lume-blocked) |
@@ -54,6 +54,27 @@
   - **`ollama`:** Local server (`127.0.0.1:11434`) was offline during this verification run.
 - **Lume Toolchain Items:** `pendência 564` (Windows MSYS `/c/...` path fix planned after `2026.51.27`; `lc_ajob_win_path`/`lc_aie_win_path` active); `[C0009]` `std/hash` `hmac_sha1` tainted by `secret_*` parameter names (renamed to `key_raw`/`key_b32`, final OTP check uses `lc_crypto_ct_eq`); 6 unrelated stdlib test failures (`test_capture_open_and_frames`, `test_calls_and_sessions_run_confined_node`, `test_every_language_runs_confined`, `test_run_flags_reach_the_compiler`, `test_isolated_c_when_installed`, `test_isolated_cpp_when_installed` / `test_stack_limit`).
 - **Remaining Honest Product Scope Notes (vs Electron OmegaClaw `v7.1.0`):** No embedded Chromium/WebView2, no WinRT OCR (Ambient DVR uses PowerShell window titles), no local Whisper binary (voice STT posts to OpenAI/Groq Whisper API with Keychain key), channel toggles persist flags (continuous external bot polling needs valid Vault bot tokens), `8/10` binaries lack `verified` `.lcert` due to `[K0014]` in Lume stdlib (`lcrypto_tls.src`/`ote`/`vex` & `uibase.src`), and `Limpar` wraps to a second Chat toolbar row at 1360px width.
+
+### Known Limitations & Open Pendencies (NOT Completed)
+
+> **Honesty Mandate (2026-12-22):** Never mark any item below as `DONE` or complete until it is implemented, live-verified, and free of the listed caveat.
+
+| # | Area | Status | Exact Limitation / Pending Work |
+| :--- | :--- | :--- | :--- |
+| 1 | **`kimi-cli` (`2.4.1`)** | `NOT VERIFIED` | Still passes prompt via `-p <prompt>` on argv (`kimi 2.4.1` has no `--prompt-file` flag); local auth grant on `Dell-G3` returned invalid (`The provided authorization grant is invalid`), so live execution was NOT verified. |
+| 2 | **`ollama` local** | `NOT VERIFIED` | Local server (`127.0.0.1:11434`) was offline during verification; not live-tested in this build. |
+| 3 | **Omnichannel (`Telegram`, `Discord`, `Slack`, `WhatsApp`)** | `PARTIAL` | Settings toggles persist SQLite flags + Keychain token slots only; there is NO live continuous polling/webhook daemon yet. |
+| 4 | **Voice STT (`--audio-transcribe`)** | `PARTIAL` | Requires an OpenAI or Groq API key in the OS Keychain; there is NO local Whisper binary and NO live microphone capture inside the GUI. |
+| 5 | **Browser & Apps** | `PARTIAL` | SSRF-guarded HTTP fetch + declarative `ui://` projection only; NO embedded Chromium/WebView2 runtime (cannot render full JS apps). |
+| 6 | **Ambient DVR** | `PARTIAL` | On-demand PowerShell foreground window titles only; NO continuous capture daemon and NO WinRT OCR. |
+| 7 | **Desktop UI vs OmegaClaw `v7.1.0`** | `PARTIAL` | `29` routes vs OmegaClaw's `32` pages; `Limpar` wraps to a 2nd Chat toolbar row at `1360px`; deeper Electron/WebView2 workflows remain lighter/partial. |
+| 8 | **Binary Formal Certificates (`lume verify-binary`)** | `BLOCKED (Lume)` | Only **`2/10`** (`lumeclaw-archmap.exe`, `lumeclaw-installer.exe`) have `badge: "verified"`; the other **`8/10`** lack `.lcert` due to Lume `[K0014]` in `lcrypto_tls.src`/`ote`/`vex` and `uibase.src`. |
+| 9 | **TOTP (`core/auth/totp_rfc6238.src`)** | `PARTIAL (Caveat)` | `std/hash` `hmac_sha1` and Base32 decode are **NOT constant-time** (`key_raw`/`key_b32` workaround for `[C0009]`); only final 6-digit OTP comparison uses constant-time `lc_crypto_ct_eq`. |
+| 10 | **External MCP Servers (`11/29`)** | `NOT DONE` | `18/29` local SQLite/FS MCP servers are live; `11/29` external OAuth/third-party MCP adapters are NOT live-wired. |
+| 11 | **Lume Toolchain Open Items** | `BLOCKED (Lume)` | `pendência 564` (Windows MSYS `/c/...` paths — fix planned after `2026.51.27`), `[C0009]` taint propagation in `std/hash` `hmac_sha1`, `6` unrelated stdlib test failures (`std/capture`, `std/confine`, `test_stack_limit`), and post-`2026.51.26` roadmap items `426`–`436` / `442`–`444` (`std/pqc`, hybrid TLS 1.3, linear `qubit`, etc.). |
+| 12 | **Production Ed25519 Signing** | `PENDING` | Release installer (`release/LUMECLAW-Setup-1.0.0.exe`) is NOT signed with production Ed25519 release key (`kid 1494178398f756ce`) yet. |
+| 13 | **Tri-Machine Fleet Rollout** | `PENDING` | Tested locally on `Dell-G3` only; rollout to `NOTACER` (`100.74.196.89`) and `950NBK` (`100.67.85.21`) has NOT been executed yet. |
+| 14 | **Silent Uninstall E2E Timing** | `MINOR CAVEAT` | `DIR_STILL_EXISTS=True` was observed at 800ms after `unins000.exe` exited, before Inno Setup's temp uninstaller finished removing the empty install directory. |
 
 ---
 
