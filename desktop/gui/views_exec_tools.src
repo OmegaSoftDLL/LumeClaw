@@ -32,21 +32,24 @@ fn lc_view_arena_real(st, cb) =
       "star",
       if running then "RODANDO..." else "Vencedor: " + st.arena_winner,
       [
+        ui_button([ui_click(act("discover-models-async"))], if st.models_job.active == 1 then "Buscando..." else "Atualizar Modelos"),
         if running then ui_button([ui_click(act("arena-abort"))], "Abortar") else ui_button_main([ui_click(act("arena-run"))], "Iniciar Batalha Real"),
         ui_button([ui_click(act("arena-vote-a"))], "Votar A"),
         ui_button([ui_click(act("arena-vote-b"))], "Votar B"),
         ui_button([ui_click(act("arena-vote-c"))], "Votar C")
       ]
     ),
-    lc_ui_section_card("Prompt & Provedores", "Cada slot lê sua chave direto do Windows Credential Manager via lumeclaw-cli.exe", [
+    lc_ui_section_card("Prompt & Provedores", "CLIs locais (AGY, Claude Code, Codex, Grok, Kimi) e APIs via Windows Credential Manager", [
       ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
-        ui_input([ui_id("arena-in"), ui_grow(1), ui_submit(act("arena-run"))], "Prompt para comparar modelos reais...", st.arena_prompt, fn(s) => inp("arena", s)),
-        ui_input([ui_id("ar-pa"), ui_width(88)], "ollama", st.arena_prov_a, fn(s) => inp("arena-pa", s)),
-        ui_input([ui_id("ar-ma"), ui_width(120)], "auto (ao vivo)", st.arena_model_a, fn(s) => inp("arena-ma", s)),
-        ui_input([ui_id("ar-pb"), ui_width(88)], "openai", st.arena_prov_b, fn(s) => inp("arena-pb", s)),
-        ui_input([ui_id("ar-mb"), ui_width(120)], "auto (ao vivo)", st.arena_model_b, fn(s) => inp("arena-mb", s)),
-        ui_input([ui_id("ar-pc"), ui_width(88)], "anthropic", st.arena_prov_c, fn(s) => inp("arena-pc", s)),
-        ui_input([ui_id("ar-mc"), ui_width(120)], "auto (ao vivo)", st.arena_model_c, fn(s) => inp("arena-mc", s))
+        ui_input([ui_id("arena-in"), ui_grow(1), ui_submit(act("arena-run"))], "Prompt para comparar modelos reais...", st.arena_prompt, fn(s) => inp("arena", s))
+      ]),
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+        ui_select([ui_width(155)], lc_dth_provider_options(), st.arena_prov_a, fn(v) => inp("arena-pa", v)),
+        ui_select([ui_width(185)], lc_dth_model_options_for(st.models_cache_json, st.arena_prov_a, st.arena_model_a), if count(st.arena_model_a) > 0 then st.arena_model_a else "default", fn(v) => inp("arena-ma", v)),
+        ui_select([ui_width(155)], lc_dth_provider_options(), st.arena_prov_b, fn(v) => inp("arena-pb", v)),
+        ui_select([ui_width(185)], lc_dth_model_options_for(st.models_cache_json, st.arena_prov_b, st.arena_model_b), if count(st.arena_model_b) > 0 then st.arena_model_b else "default", fn(v) => inp("arena-mb", v)),
+        ui_select([ui_width(155)], lc_dth_provider_options(), st.arena_prov_c, fn(v) => inp("arena-pc", v)),
+        ui_select([ui_width(185)], lc_dth_model_options_for(st.models_cache_json, st.arena_prov_c, st.arena_model_c), if count(st.arena_model_c) > 0 then st.arena_model_c else "default", fn(v) => inp("arena-mc", v))
       ])
     ]),
     ui_row([ui_gap(8), ui_wrap()], [
@@ -85,8 +88,8 @@ fn lc_view_usage_real(st, cb) =
   let ch = ui_chart(
     [ui_height(175), ui_self("stretch")],
     "bar",
-    ["Codex", "Claude", "Ollama", "Gemini", "Kimi", "Grok"],
-    [ui_series_color(ui_series("Gasto real SQLite (micro/1k)", [st.spend_codex / 1000, st.spend_claude / 1000, st.spend_ollama / 1000, st.spend_gemini / 1000, st.spend_kimi / 1000, st.spend_grok / 1000]), tk_warn())],
+    ["AGY", "Claude", "Codex", "Ollama", "Gemini", "Kimi", "Grok"],
+    [ui_series_color(ui_series("Gasto real SQLite (micro/1k)", [st.spend_agy / 1000, st.spend_claude / 1000, st.spend_codex / 1000, st.spend_ollama / 1000, st.spend_gemini / 1000, st.spend_kimi / 1000, st.spend_grok / 1000]), tk_warn())],
     ui_chart_opts()
   ) in
   ui_col([ui_gap(12), ui_grow(1)], [

@@ -80,27 +80,45 @@ fn lc_pipe_phase_spec(kind_str: str, phase_num: int) =
     else if p == 4 then lc_pipe_mk_phase("Review & Tests", "feat-reviewer", "review-diff.md", 0, 5, 0)
     else lc_pipe_mk_phase("Release Gate", "feat-gate", "RELEASE_NOTE.md", 0, 5, 0)
   else if kind_str == "architecture-review" then
-    if p == 1 then lc_pipe_mk_phase("Repo Profiler", "arch-profiler", "repo-profile.md", 1, 11, 0)
-    else if p == 2 then lc_pipe_mk_phase("Candidate A", "arch-candidate-a", "ArchitectureCandidates.md", 1, 11, 0)
-    else if p == 3 then lc_pipe_mk_phase("Candidate B", "arch-candidate-b", "ArchitectureDiagnosis.md", 1, 11, 0)
-    else if p == 4 then lc_pipe_mk_phase("Trade-off Critic", "arch-critic", "ArchitectureDecisions.md", 1, 11, 0)
-    else if p == 5 then lc_pipe_mk_phase("ADR Synthesis", "arch-synth", "SPEC.md", 1, 11, 0)
-    else lc_pipe_mk_phase("Boundary Validation", "arch-validator", "arch-validation.md", 0, 11, 0)
+    if p == 1 then lc_pipe_mk_phase("Mapeamento Arquitetural", "architecture-mapper", "arch-map.md", 1, 11, 0)
+    else if p == 2 then lc_pipe_mk_phase("Triagem de Alvos", "architecture-target-triage", "arch-targets.md", 1, 11, 0)
+    else if p == 3 then lc_pipe_mk_phase("Diagnostico Arquitetural", "architecture-diagnostician", "ArchitectureDiagnosis.md", 1, 11, 0)
+    else if p == 4 then lc_pipe_mk_phase("Entrevista de Decisao", "architecture-decision-interviewer", "ArchitectureDecisions.md", 1, 11, 0)
+    else if p == 5 then lc_pipe_mk_phase("Spec Generation", "spec-builder", "SPEC.md", 1, 11, 0)
+    else if p == 6 then lc_pipe_mk_phase("Spec Validation", "arch-spec-validator", "spec-validation.md", 0, 11, 0)
+    else if p == 7 then lc_pipe_mk_phase("Spec Enricher", "architecture-spec-enricher", "SPEC-enriched.md", 0, 11, 0)
+    else if p == 8 then lc_pipe_mk_phase("Planner", "harness-planner", "PLAN.md", 0, 11, 0)
+    else if p == 9 then lc_pipe_mk_phase("Sprint Validator", "sprint-validator", "sprint-validation.md", 0, 11, 0)
+    else if p == 10 then lc_pipe_mk_phase("Coder", "harness-coder", "src-patch.md", 0, 11, 0)
+    else lc_pipe_mk_phase("Evaluator", "harness-evaluator", "eval-report.md", 0, 11, 0)
   else if kind_str == "development-v2" or kind_str == "dev-v2" then
-    if p == 1 then lc_pipe_mk_phase("Design Brief", "pipe2-design", "design-brief.md", 1, 17, 0)
-    else if p == 2 then lc_pipe_mk_phase("Design Tokens", "pipe2-tokens", "design-tokens.dtcg.json", 1, 17, 0)
-    else if p == 3 then lc_pipe_mk_phase("Design Lock Audit", "pipe2-lock", "wcag-audit.md", 1, 17, 0)
-    else if p == 4 then lc_pipe_mk_phase("Implementation", "pipe2-coder", "src-patch", 1, 17, 1)
-    else if p == 5 then lc_pipe_mk_phase("Visual QA", "pipe2-qa", "qa-report.md", 0, 17, 1)
-    else if p == 6 then lc_pipe_mk_phase("Perf Audit", "pipe2-perf", "perf-report.md", 0, 17, 1)
-    else lc_pipe_mk_phase("Ship Gate", "pipe2-ship", "SHIP_CHECKLIST.md", 0, 17, 1)
+    if p == 1 then lc_pipe_mk_phase("Discovery", "discovery-agent", "discovery.md", 1, 17, 0)
+    else if p == 2 then lc_pipe_mk_phase("User Stories", "prd-generator", "stories.md", 1, 17, 0)
+    else if p == 3 then lc_pipe_mk_phase("PRD Validator", "prd-validator", "prd-validation.md", 1, 17, 0)
+    else if p == 4 then lc_pipe_mk_phase("Design Plan", "design-plan", "design-plan.md", 1, 17, 0)
+    else if p == 5 then lc_pipe_mk_phase("LumeDesign Studio", "open-design-studio", "design-tokens.dtcg.json", 1, 17, 0)
+    else if p == 6 then lc_pipe_mk_phase("Design Lock", "design-lock", "design-lock.md", 1, 17, 0)
+    else if p == 7 then lc_pipe_mk_phase("PRD Completo", "pipe2-prd-completo", "PRD.md", 0, 17, 1)
+    else if p == 8 then lc_pipe_mk_phase("Database", "tech-database", "db-design.md", 0, 17, 1)
+    else if p == 9 then lc_pipe_mk_phase("Backend", "tech-backend", "backend-design.md", 0, 17, 1)
+    else if p == 10 then lc_pipe_mk_phase("Frontend Tecnico", "pipe2-tech-frontend", "frontend-design.md", 0, 17, 1)
+    else if p == 11 then lc_pipe_mk_phase("Security", "tech-security", "security-design.md", 0, 17, 1)
+    else if p == 12 then lc_pipe_mk_phase("Spec Generation", "pipe2-spec-builder", "SPEC.md", 0, 17, 1)
+    else if p == 13 then lc_pipe_mk_phase("Spec Enricher", "pipe2-spec-enricher", "SPEC-enriched.md", 0, 17, 1)
+    else if p == 14 then lc_pipe_mk_phase("Planner", "harness-planner", "PLAN.md", 0, 17, 1)
+    else if p == 15 then lc_pipe_mk_phase("Sprint Validator", "sprint-validator", "sprint-validation.md", 0, 17, 1)
+    else if p == 16 then lc_pipe_mk_phase("Coder", "harness-coder", "src-patch.md", 0, 17, 1)
+    else lc_pipe_mk_phase("Evaluator", "harness-evaluator", "eval-report.md", 0, 17, 1)
   else if kind_str == "bug" then
-    if p == 1 then lc_pipe_mk_phase("Bug Triage", "bug-intake", "repro.md", 1, 9, 0)
-    else if p == 2 then lc_pipe_mk_phase("Control-Flow RCA", "bug-analyst-1", "rca-a.md", 1, 9, 0)
-    else if p == 3 then lc_pipe_mk_phase("Data-State RCA", "bug-analyst-2", "rca-b.md", 1, 9, 0)
-    else if p == 4 then lc_pipe_mk_phase("Env/Concurrency RCA", "bug-analyst-3", "rca-c.md", 0, 9, 0)
-    else if p == 5 then lc_pipe_mk_phase("Minimal Patch", "bug-fixer", "fix.patch", 0, 9, 0)
-    else lc_pipe_mk_phase("Regression Verify", "bug-verifier", "verify-report.md", 0, 9, 0)
+    if p == 1 then lc_pipe_mk_phase("Bug Discovery", "bug-discovery", "repro.md", 1, 9, 0)
+    else if p == 2 then lc_pipe_mk_phase("Analise Paralela", "bug-analysis-multi", "rca-parallel.md", 1, 9, 0)
+    else if p == 3 then lc_pipe_mk_phase("Consolidacao", "bug-solution-consolidator", "rca-consolidated.md", 1, 9, 0)
+    else if p == 4 then lc_pipe_mk_phase("Spec Generation", "spec-builder", "SPEC.md", 0, 9, 0)
+    else if p == 5 then lc_pipe_mk_phase("Spec Validator", "bug-spec-validator", "spec-validation.md", 0, 9, 0)
+    else if p == 6 then lc_pipe_mk_phase("Planner", "harness-planner", "PLAN.md", 0, 9, 0)
+    else if p == 7 then lc_pipe_mk_phase("Sprint Validator", "sprint-validator", "sprint-validation.md", 0, 9, 0)
+    else if p == 8 then lc_pipe_mk_phase("Coder", "harness-coder", "fix-patch.md", 0, 9, 0)
+    else lc_pipe_mk_phase("Evaluator", "harness-evaluator", "verify-report.md", 0, 9, 0)
   else
     if p == 1 then lc_pipe_mk_phase("Discovery", "pipe-discovery", "SPEC.md", 1, 6, 0)
     else if p == 2 then lc_pipe_mk_phase("Architecture Design", "pipe-design", "DESIGN.md", 1, 6, 0)
@@ -112,7 +130,18 @@ fn lc_pipe_phase_spec(kind_str: str, phase_num: int) =
 ## --- Tests ---
 
 fn test_lc_pipe_all_six_and_events() =
-  let dv4 = lc_pipe_phase_spec("development-v2", 4) in
+  let dv6 = lc_pipe_phase_spec("development-v2", 6) in
+  let dv7 = lc_pipe_phase_spec("development-v2", 7) in
+  let dv16 = lc_pipe_phase_spec("development-v2", 16) in
+  let dv17 = lc_pipe_phase_spec("development-v2", 17) in
+  let ar6 = lc_pipe_phase_spec("architecture-review", 6) in
+  let ar11 = lc_pipe_phase_spec("architecture-review", 11) in
+  let bg6 = lc_pipe_phase_spec("bug", 6) in
+  let bg8 = lc_pipe_phase_spec("bug", 8) in
+  let bg9 = lc_pipe_phase_spec("bug", 9) in
   let sec1 = lc_pipe_phase_spec("security", 1) in
-  let bg5 = lc_pipe_phase_spec("bug", 5) in
-  lc_pipe_count() == 6 and lc_pipe_total_phases(PipeDevelopment) == 6 and lc_pipe_total_phases(PipeDevelopmentV2) == 17 and lc_pipe_total_phases(PipeFeature) == 5 and lc_pipe_total_phases(PipeSecurity) == 7 and lc_pipe_total_phases(PipeArchReview) == 11 and lc_pipe_total_phases(PipeBug) == 9 and lc_pipe_name(PipeDevelopmentV2) == "development-v2" and lc_pipe_auditor_concurrency_clamp(7) == 3 and lc_pipe_phase_advance(16, 17) == 17 and lc_pipe_phase_advance(17, 17) == 17 and dv4.requires_design_lock == 1 and dv4.agent_id == "pipe2-coder" and sec1.artifact == ".lumeclaw/manifest.json" and bg5.agent_id == "bug-fixer" and json_valid(lc_pipe_sprint_round_json("proj-1", 2, "coder", "running", 12500))
+  lc_pipe_count() == 6 and lc_pipe_total_phases(PipeDevelopment) == 6 and lc_pipe_total_phases(PipeDevelopmentV2) == 17 and lc_pipe_total_phases(PipeFeature) == 5 and lc_pipe_total_phases(PipeSecurity) == 7 and lc_pipe_total_phases(PipeArchReview) == 11 and lc_pipe_total_phases(PipeBug) == 9 and lc_pipe_name(PipeDevelopmentV2) == "development-v2" and lc_pipe_auditor_concurrency_clamp(7) == 3 and lc_pipe_phase_advance(16, 17) == 17 and lc_pipe_phase_advance(17, 17) == 17 and
+  dv6.requires_design_lock == 0 and dv7.requires_design_lock == 1 and dv16.name == "Coder" and dv17.name == "Evaluator" and dv7.name != dv16.name and dv16.name != dv17.name and
+  ar6.name == "Spec Validation" and ar11.name == "Evaluator" and ar6.name != ar11.name and
+  bg6.name == "Planner" and bg8.agent_id == "harness-coder" and bg9.name == "Evaluator" and bg6.name != bg8.name and bg8.name != bg9.name and
+  sec1.artifact == ".lumeclaw/manifest.json" and json_valid(lc_pipe_sprint_round_json("proj-1", 2, "coder", "running", 12500))

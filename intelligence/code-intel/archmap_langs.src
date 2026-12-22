@@ -101,15 +101,39 @@ priv fn lc_am_first_tok(s: str, i: int, n: int) -> int =
     if c == 32 or c == 9 or c == 59 or c == 13 or c == 10 or c == 123 then i
     else lc_am_first_tok(s, i + 1, n)
 
+priv fn lc_am_strip_comment(lang: str, s: str) -> str =
+  let n = count(s) in
+  if n == 0 then ""
+  else
+    let i_sl = if lang == "python" or lang == "ruby" or lang == "shell-yaml" then str_find(s, "#", 0)
+      else str_find(s, "//", 0) in
+    if i_sl >= 0 then
+      let in_q1 = str_find(s, "\"", 0) in
+      let in_q2 = str_find(s, "'", 0) in
+      if (in_q1 >= 0 and in_q1 < i_sl) or (in_q2 >= 0 and in_q2 < i_sl) then s
+      else slice(s, 0, i_sl)
+    else s
+
+priv fn lc_am_extract_call_arg(s: str, fn_tok: str) -> str =
+  let idx = str_find(s, fn_tok, 0) in
+  if idx < 0 then ""
+  else
+    let tail = slice(s, idx + count(fn_tok), count(s)) in
+    let q1 = lc_am_extract_quoted(tail, 39) in
+    if count(q1) > 0 then q1 else lc_am_extract_quoted(tail, 34)
+
 priv fn lc_am_parse_import_target(lang: str, line: str) -> str =
-  let t = lc_am_trim_l(line, 0) in
-  if lang == "lume" then
+  let t = lc_am_trim_l(lc_am_strip_comment(lang, line), 0) in
+  if count(t) == 0 then ""
+  else if lang == "lume" then
     if lc_am_starts(t, "use ") == 1 then
       let rest = lc_am_trim_l(slice(t, 4, count(t)), 0) in
       slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
     else ""
   else if lang == "ts-js" or lang == "dart" then
-    if lc_am_starts(t, "import ") == 1 or lc_am_starts(t, "export ") == 1 then
+    let rq = lc_am_extract_call_arg(t, "require(") in
+    if count(rq) > 0 then rq
+    else if lc_am_starts(t, "import ") == 1 or lc_am_starts(t, "export ") == 1 or lc_am_starts(t, "from ") == 1 or str_find(t, " from ", 0) >= 0 then
       let q1 = lc_am_extract_quoted(t, 39) in
       if count(q1) > 0 then q1 else lc_am_extract_quoted(t, 34)
     else ""
@@ -125,6 +149,9 @@ priv fn lc_am_parse_import_target(lang: str, line: str) -> str =
     if lc_am_starts(t, "use ") == 1 then
       let rest = lc_am_trim_l(slice(t, 4, count(t)), 0) in
       slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else if lc_am_starts(t, "mod ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 4, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
     else ""
   else if lang == "go" then
     if lc_am_starts(t, "import ") == 1 then lc_am_extract_quoted(t, 34) else ""
@@ -135,6 +162,19 @@ priv fn lc_am_parse_import_target(lang: str, line: str) -> str =
       let rest = lc_am_trim_l(slice(t, 6, count(t)), 0) in
       slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
     else ""
+  else if lang == "php" then
+    if lc_am_starts(t, "require_once ") == 1 or lc_am_starts(t, "require ") == 1 or lc_am_starts(t, "include ") == 1 then
+      let q1 = lc_am_extract_quoted(t, 39) in
+      if count(q1) > 0 then q1 else lc_am_extract_quoted(t, 34)
+    else if lc_am_starts(t, "use ") == 1 then
+      let rest = lc_am_trim_l(slice(t, 4, count(t)), 0) in
+      slice(rest, 0, lc_am_first_tok(rest, 0, count(rest)))
+    else ""
+  else if lang == "ruby" then
+    if lc_am_starts(t, "require_relative ") == 1 or lc_am_starts(t, "require ") == 1 then
+      let q1 = lc_am_extract_quoted(t, 39) in
+      if count(q1) > 0 then q1 else lc_am_extract_quoted(t, 34)
+    else ""
   else if lang == "java" or lang == "kotlin" or lang == "scala" or lang == "swift" then
     if lc_am_starts(t, "import ") == 1 then
       let rest = lc_am_trim_l(slice(t, 7, count(t)), 0) in
@@ -142,17 +182,28 @@ priv fn lc_am_parse_import_target(lang: str, line: str) -> str =
     else ""
   else ""
 
-priv fn lc_am_extract_go(lang: str, lines, acc, cap: int) =
+priv fn lc_am_extract_go(lang: str, lines, acc, cap: int, in_go_blk: int) =
   if cap <= 0 then acc
   else match lines
     Nil => acc
     Cons(h, t) =>
-      let tgt = lc_am_parse_import_target(lang, h) in
-      if count(tgt) > 0 then lc_am_extract_go(lang, t, Cons(tgt, acc), cap - 1)
-      else lc_am_extract_go(lang, t, acc, cap)
+      let trimmed = lc_am_trim_l(lc_am_strip_comment(lang, h), 0) in
+      if lang == "go" and in_go_blk == 1 then
+        if lc_am_starts(trimmed, ")") == 1 then
+          lc_am_extract_go(lang, t, acc, cap, 0)
+        else
+          let gt = lc_am_extract_quoted(trimmed, 34) in
+          if count(gt) > 0 then lc_am_extract_go(lang, t, Cons(gt, acc), cap - 1, 1)
+          else lc_am_extract_go(lang, t, acc, cap, 1)
+      else if lang == "go" and lc_am_starts(trimmed, "import (") == 1 then
+        lc_am_extract_go(lang, t, acc, cap, 1)
+      else
+        let tgt = lc_am_parse_import_target(lang, h) in
+        if count(tgt) > 0 then lc_am_extract_go(lang, t, Cons(tgt, acc), cap - 1, in_go_blk)
+        else lc_am_extract_go(lang, t, acc, cap, in_go_blk)
 
 fn lc_am_extract_imports(lang: str, source_text: str) =
-  lc_am_extract_go(lang, str_split(source_text, "\n"), Nil, 32)
+  lc_am_extract_go(lang, str_split(source_text, "\n"), Nil, 48, 0)
 
 ## --- Tests ---
 
@@ -161,14 +212,24 @@ fn test_lc_am_fifteen_languages() = lc_am_lang_count() == 15 and lc_am_detect_la
 fn test_lc_am_import_and_def_counts() =
     let lume_src = "use std/json\nuse core/auth/licensing\nfn a() = 1\npub fn b() = 2\npriv fn c() = 3\n" in
     let py_src = "from os import path\nimport sys\ndef hello():\n  return 1\n" in
-    let ts_src = "import { foo } from './bar'\nexport function run() {}\n" in
+    let ts_src = "import {\n  foo\n} from './bar'\nconst z = require('./baz')\nexport function run() {}\n" in
+    let go_src = "import (\n  \"fmt\"\n  \"pkg/netx\"\n)\n" in
+    let rs_src = "mod engine;\nuse crate::core;\n" in
     let li = lc_am_extract_imports("lume", lume_src) in
     let ti = lc_am_extract_imports("ts-js", ts_src) in
+    let gi = lc_am_extract_imports("go", go_src) in
+    let ri = lc_am_extract_imports("rust", rs_src) in
     let has_lic = match li
       Cons(a, Cons(b, _)) => a == "core/auth/licensing" or b == "core/auth/licensing"
       _ => false in
-    let has_bar = match ti
-      Cons(a, _) => a == "./bar"
+    let has_ts = match ti
+      Cons(a, Cons(b, _)) => (a == "./baz" and b == "./bar") or (a == "./bar" and b == "./baz")
       _ => false in
-    has_lic and has_bar and
+    let has_go = match gi
+      Cons(a, Cons(b, _)) => a == "pkg/netx" or b == "pkg/netx"
+      _ => false in
+    let has_rs = match ri
+      Cons(a, Cons(b, _)) => a == "engine" or b == "engine"
+      _ => false in
+    has_lic and has_ts and has_go and has_rs and
     lc_am_count_imports(lume_src) == 2 and lc_am_count_defs(lume_src) == 3 and lc_am_count_imports(py_src) == 2 and lc_am_count_defs(py_src) == 1

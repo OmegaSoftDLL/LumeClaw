@@ -326,6 +326,81 @@ fn lc_disc_parse_kimi_toml(toml_text: str) =
   if c == 0 then {ok: 0, count: 0, models: Nil, err: "no kimi models in config.toml"}
   else {ok: 1, count: c, models: ms, err: ""}
 
+priv fn lc_disc_is_claude_alias(s: str) -> int =
+  if s == "default" or s == "Default" or s == "opus" or s == "Opus" or s == "sonnet" or s == "Sonnet" or s == "haiku" or s == "Haiku" or s == "fable" or s == "Fable" then 1 else 0
+
+priv fn lc_disc_upgrade_label(xs, id: str, dn: str) = match xs
+  Nil => Nil
+  Cons(h, t) =>
+    if h.id == id and (h.label == id or count(h.label) == 0) and count(dn) > 0 and dn != id then
+      Cons({id: h.id, label: dn}, t)
+    else
+      Cons(h, lc_disc_upgrade_label(t, id, dn))
+
+priv fn lc_disc_strip_1m(s: str) -> str =
+  let n = count(s) in
+  if n >= 4 then
+    let tail = slice(s, n - 4, n) in
+    if tail == "[1m]" or tail == "[1M]" then lc_disc_trim(slice(s, 0, n - 4)) else s
+  else s
+
+priv fn lc_disc_clean_claude_label(id: str, raw_dn: str) -> str =
+  let s1 = lc_disc_trim(raw_dn) in
+  let idx_r = str_find(s1, "(recommended)", 0) in
+  let s2 = if idx_r >= 0 then lc_disc_trim(slice(s1, 0, idx_r) + slice(s1, idx_r + 13, count(s1))) else s1 in
+  let idx_m = str_find(s2, "(1M context)", 0) in
+  let s3 = if idx_m >= 0 then lc_disc_trim(slice(s2, 0, idx_m) + slice(s2, idx_m + 12, count(s2))) else s2 in
+  if count(s3) == 0 or lc_disc_is_claude_alias(s3) == 1 then id else s3
+
+priv fn lc_disc_claude_models_go(arr, i: int, n: int, acc, cnt: int) =
+  if i >= n or cnt >= 60 then lc_disc_rev_go(acc, Nil)
+  else
+    let it = json_at(arr, i) in
+    let rv = lc_disc_trim(json_str(json_get(it, "resolvedModel"))) in
+    let vl = lc_disc_trim(json_str(json_get(it, "value"))) in
+    let raw_id = if count(rv) > 0 then rv else vl in
+    let id = lc_disc_strip_1m(raw_id) in
+    if count(id) == 0 or lc_disc_is_claude_alias(id) == 1 then
+      lc_disc_claude_models_go(arr, i + 1, n, acc, cnt)
+    else
+      let dn = lc_disc_clean_claude_label(id, json_str(json_get(it, "displayName"))) in
+      if lc_disc_has_id(acc, id) == 1 then
+        lc_disc_claude_models_go(arr, i + 1, n, lc_disc_upgrade_label(acc, id, dn), cnt)
+      else
+        lc_disc_claude_models_go(arr, i + 1, n, Cons({id: id, label: dn}, acc), cnt + 1)
+
+## Parse a Claude Code CLI control_response JSONL line returned by subtype:"initialize".
+fn lc_disc_parse_claude_init_response(line: str) =
+  let p = json_parse(line) in
+  if not p.ok then {ok: 0, count: 0, models: Nil, err: "invalid claude init json"}
+  else if json_str(json_get(p.value, "type")) != "control_response" then
+    {ok: 0, count: 0, models: Nil, err: "not control_response"}
+  else
+    let resp = json_get(p.value, "response") in
+    if json_str(json_get(resp, "subtype")) != "success" then
+      let em = json_str(json_get(resp, "error")) in
+      {ok: 0, count: 0, models: Nil, err: if count(em) > 0 then em else "claude init failed"}
+    else
+      let arr = json_get(json_get(resp, "response"), "models") in
+      if json_kind(arr) != "arr" then
+        {ok: 0, count: 0, models: Nil, err: "missing models array"}
+      else
+        let ms = lc_disc_claude_models_go(arr, 0, json_len(arr), Nil, 0) in
+        let c = lc_disc_count_list(ms, 0) in
+        if c == 0 then {ok: 0, count: 0, models: Nil, err: "no claude models parsed"}
+        else {ok: 1, count: c, models: ms, err: ""}
+
+## Parse ONLY the non-secret top-level "model" field from ~/.claude/settings.json.
+fn lc_disc_parse_claude_settings_model(json_text: str) =
+  let p = json_parse(json_text) in
+  if not p.ok then {ok: 0, count: 0, models: Nil, err: "invalid settings json"}
+  else
+    let m = lc_disc_strip_1m(lc_disc_trim(json_str(json_get(p.value, "model")))) in
+    if count(m) == 0 or lc_disc_is_claude_alias(m) == 1 then
+      {ok: 0, count: 0, models: Nil, err: "no explicit model in settings.json"}
+    else
+      {ok: 1, count: 1, models: [{id: m, label: m}], err: ""}
+
 fn lc_disc_models_to_jv(xs) = match xs
   Nil => Nil
   Cons(h, t) => Cons(jv_obj([jv_field("id", jv_str(h.id)), jv_field("label", jv_str(h.label))]), lc_disc_models_to_jv(t))
@@ -409,6 +484,24 @@ fn test_lc_disc_all_provider_parsers() =
   gm.ok == 1 and gm.count == 1 and
   ol.ok == 1 and ol.count == 1 and
   pj.ok and json_bool(json_get(pj.value, "ok")) and lc_disc_count_list(rt, 0) == 2
+
+fn test_lc_disc_claude_parsers() =
+  let init_ln = "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"lc-init-1\",\"response\":{\"models\":[{\"value\":\"default\",\"resolvedModel\":\"claude-opus-5-5[1m]\",\"displayName\":\"Default (recommended)\"},{\"value\":\"opus\",\"displayName\":\"Opus\"},{\"value\":\"claude-opus-5-5[1m]\",\"displayName\":\"Claude Opus 5.5 (1M context)\"},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Claude Sonnet 5.5\"}]}}}" in
+  let r1 = lc_disc_parse_claude_init_response(init_ln) in
+  let r2 = lc_disc_parse_claude_settings_model("{\"model\":\"claude-opus-5-6[1m]\",\"permissions\":{}}") in
+  let r3 = lc_disc_parse_claude_settings_model("{\"model\":\"opus\"}") in
+  let f_id = match r1.models
+    Cons(h, _) => h.id
+    Nil => "" in
+  let f_lbl = match r1.models
+    Cons(h, _) => h.label
+    Nil => "" in
+  let s_id = match r2.models
+    Cons(h, _) => h.id
+    Nil => "" in
+  r1.ok == 1 and r1.count == 2 and f_id == "claude-opus-5-5" and f_lbl == "Claude Opus 5.5" and
+  r2.ok == 1 and r2.count == 1 and s_id == "claude-opus-5-6" and
+  r3.ok == 0
 
 fn test_lc_disc_atomic_cache_roundtrip() =
   let p = lc_disc_tmp_dir() + "/lumeclaw_models_cache_" + str(os_getpid()) + ".json" in

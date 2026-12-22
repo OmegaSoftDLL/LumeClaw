@@ -377,7 +377,25 @@ priv fn lc_dmn_maybe_dream(db, now_u: int, dry_run: int) -> int =
 priv fn lc_dmn_ensure_triggers(db) -> int =
   (sqlite_exec(db, "CREATE TABLE IF NOT EXISTS event_triggers (id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger_type TEXT NOT NULL, target_pattern TEXT NOT NULL, action_type TEXT NOT NULL, action_text TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, cooldown_sec INTEGER NOT NULL DEFAULT 60, last_fired_at TEXT, created_at TEXT NOT NULL);")).ok
 
-fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
+priv fn lc_dmn_maybe_night_shift(db, db_path: str, now_u: int, dry_run: int) -> int =
+  let en = lc_dmn_get_setting(db, "night_shift_enabled", "0") in
+  let raw_iv = toint(lc_dmn_get_setting(db, "night_shift_interval_min", "360")) in
+  let iv_min = if raw_iv < 15 then 15 else if raw_iv > 1440 then 1440 else raw_iv in
+  let last_u = toint(lc_dmn_get_setting(db, "last_night_shift_unix", "0")) in
+  if en != "1" or now_u < last_u + (iv_min * 60) then 0
+  else if dry_run == 1 then 1
+  else
+    let ws = lc_dmn_get_setting(db, "workspace_dir", ".") in
+    let cli_bin = lc_ajob_cli_exe() in
+    let ok_ns = if count(db_path) > 0 and db_path != ":memory:" and fs_path_exists(cli_bin) == 1 then
+      let r = os_run_capture_limit(lc_dmn_resolve_bin(cli_bin), ["--night-shift", db_path, ws], 16384, 30000) in
+      if r.exit_code == 0 then 1 else 0
+    else 0 in
+    let sv = sqlite_query(db, "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('last_night_shift_unix', ?1, datetime('now'));", [str(now_u)]) in
+    let lg = sqlite_query(db, "INSERT INTO activity_log (kind, summary, created_at) VALUES ('night-shift', ?1, datetime('now'));", ["scheduled run ok=" + str(ok_ns) + " ws=" + ws]) in
+    if sv.ok == 1 and lg.ok == 1 then 1 else 0
+
+fn lc_dmn_tick_db_at_path(db, db_path: str, now_u: int, dry_run: int) -> str =
   let ks = lc_srepo_kill_switch_get(db) in
   if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
     json_write(jv_obj([
@@ -399,6 +417,7 @@ fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
     let qw = sqlite_query(db, "SELECT id, definition_id FROM dynamic_workflow_runs WHERE state = 'queued' ORDER BY rowid ASC LIMIT 5;", Nil) in
     let wf_ran = if qw.ok == 1 then lc_dmn_drain_wf_go(db, qw.rows, dry_run, 0) else 0 in
     let dr_ran = lc_dmn_maybe_dream(db, now_u, dry_run) in
+    let ns_ran = lc_dmn_maybe_night_shift(db, db_path, now_u, dry_run) in
     let prom = lc_obs_record_genai_metrics("lumeclaw-daemon", OpBuildVerify, "local", "heartbeat", 0, 0, 0, 100) in
     json_write(jv_obj([
       jv_field("ok", jv_bool(em == 1 and et == 1 and au == 1 and q.ok == 1)),
@@ -414,9 +433,12 @@ fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str =
       jv_field("triggers_fired", jv_int(tstats.fired)),
       jv_field("queued_workflows_ran", jv_int(wf_ran)),
       jv_field("dreaming_ran", jv_int(dr_ran)),
+      jv_field("night_shift_ran", jv_int(ns_ran)),
       jv_field("audit_count", jv_int(acnt)),
       jv_field("metrics_bytes", jv_int(count(prom)))
     ]))
+
+fn lc_dmn_tick_db_at(db, now_u: int, dry_run: int) -> str = lc_dmn_tick_db_at_path(db, ":memory:", now_u, dry_run)
 
 fn lc_dmn_tick_db(db) -> str = lc_dmn_tick_db_at(db, os_unix_time(), 0)
 
@@ -426,7 +448,7 @@ fn lc_dmn_tick_path_json(db_path: str) -> str =
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
   else
     let sch = lc_db_apply_schema(o.db) in
-    let res = if sch.ok == 1 then lc_dmn_tick_db(o.db) else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sch.err))])) in
+    let res = if sch.ok == 1 then lc_dmn_tick_db_at_path(o.db, db_path, os_unix_time(), 0) else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sch.err))])) in
     let cl = sqlite_close(o.db) in
     if cl == 1 then res else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("close failed"))]))
 
@@ -449,7 +471,7 @@ fn lc_dmn_self_test_json() -> str =
       jv_field("halted_when_engaged", jv_bool(p2.ok and not json_bool(json_get(p2.value, "executed"))))
     ]))
 
-priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, unlimited: int, ran: int) =
+priv fn lc_dmn_loop_go(db, db_path: str, interval_ms: int, left: int, unlimited: int, ran: int) =
     if unlimited != 1 and left <= 0 then
         {executed: ran, halted: 0}
     else
@@ -457,11 +479,11 @@ priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, unlimited: int, ran: int
         if lc_dmn_tick_allowed(ks.engaged, 0) != 1 then
             {executed: ran, halted: 1}
         else
-            let tr = lc_dmn_tick_db(db) in
+            let tr = lc_dmn_tick_db_at_path(db, db_path, os_unix_time(), 0) in
             let au = lc_repo_audit_append(db, "daemon", "loop-tick", "lumeclaw-daemon", "tick=" + str(ran + 1)) in
             let z = if unlimited == 1 or left > 1 then os_sleep_ms(interval_ms) else 0 in
             if au == 1 then
-                lc_dmn_loop_go(db, interval_ms, if unlimited == 1 then 1 else left - 1, unlimited, ran + 1)
+                lc_dmn_loop_go(db, db_path, interval_ms, if unlimited == 1 then 1 else left - 1, unlimited, ran + 1)
             else
                 {executed: ran, halted: 1}
 
@@ -474,7 +496,7 @@ fn lc_dmn_loop_path_json(db_path: str, interval_ms: int, max_ticks: int) -> str 
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
   else
     let sch = lc_db_apply_schema(o.db) in
-    let lr = if sch.ok == 1 then lc_dmn_loop_go(o.db, safe_iv, safe_n, unlimited, 0) else {executed: 0, halted: 1} in
+    let lr = if sch.ok == 1 then lc_dmn_loop_go(o.db, db_path, safe_iv, safe_n, unlimited, 0) else {executed: 0, halted: 1} in
     let cl = sqlite_close(o.db) in
     json_write(jv_obj([
       jv_field("ok", jv_bool(sch.ok == 1 and cl == 1)),

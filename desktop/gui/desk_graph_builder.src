@@ -323,6 +323,11 @@ fn lc_dgb_kahn_order(nodes, edges) =
       let total = lc_dgb_len(nodes, 0) in
       lc_dgb_kahn_go(nodes, edges, Nil, Nil, 0, "", total, total + 2)
 
+## Returns parallel topological waves (each wave holds all zero-indegree nodes at that level).
+fn lc_dgb_kahn_waves(nodes, edges) =
+  let r = lc_dgb_kahn_order(nodes, edges) in
+  {ok: r.ok, waves: r.waves_list, wave_count: r.waves, summary: r.summary, err: r.err}
+
 ## --- Test ---
 
 fn test_lc_dgb_arch_builder() =
@@ -338,6 +343,10 @@ fn test_lc_dgb_kahn_and_wr_roundtrip() =
   let ns2 = lc_dgb_wr_load_nspecs(nj) in
   let es2 = lc_dgb_wr_load_especs(ej) in
   let ko = lc_dgb_kahn_order(ns2, es2) in
+  let kw = lc_dgb_kahn_waves(ns2, es2) in
+  let w2_len = match kw.waves
+    Cons(_, Cons(w2, _)) => lc_dgb_len(w2, 0)
+    _ => 0 in
   let cyc = lc_dgb_kahn_order([{id: "a", kind: "prompt", label: "A", note: "", x: 0, y: 0}, {id: "b", kind: "agent", label: "B", note: "", x: 0, y: 0}], [{from: "a", to: "b", label: ""}, {from: "b", to: "a", label: ""}]) in
   let slf = lc_dgb_kahn_order([{id: "a", kind: "prompt", label: "A", note: "", x: 0, y: 0}], [{from: "a", to: "a", label: ""}]) in
-  lc_dgb_len(ns2, 0) == 7 and lc_dgb_len(es2, 0) == 8 and ko.ok == 1 and ko.waves == 5 and cyc.ok == 0 and slf.ok == 0
+  lc_dgb_len(ns2, 0) == 7 and lc_dgb_len(es2, 0) == 8 and ko.ok == 1 and ko.waves == 5 and kw.ok == 1 and w2_len == 3 and cyc.ok == 0 and slf.ok == 0

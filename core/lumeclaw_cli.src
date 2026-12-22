@@ -12,6 +12,9 @@
 use std/json
 use std/sqlite
 use std/http
+use std/pty
+use std/encoding
+use std/lcrypto_tls
 use core/db/schema_v178
 use core/db/repos
 use core/db/omegaclaw_importer
@@ -452,17 +455,147 @@ priv fn lc_cli_race_cleanup(rd: str, branch: str, wt_dir: str) -> int =
   let r2 = if count(branch) > 0 then os_run_capture_limit(git_bin, ["-C", rd, "branch", "-D", branch], 4096, 5000) else {exit_code: 0, out: "", err: ""} in
   if r1.exit_code == 0 then 1 else 0
 
+priv fn lc_cli_race_spawn_one(rd: str, race_id: str, tag: str, vcmd: str) =
+  let safe_tag = if count(tag) > 0 then tag else "cand1" in
+  let cmd_s = if count(vcmd) > 0 then vcmd else "lume --version" in
+  if lc_pol_is_dangerous_cmd(cmd_s) == 1 or lc_cli_safe_cmd_go(cmd_s, 0, count(cmd_s)) != 1 then
+    {active: 0, p: (pty_run("cmd /c exit 1", 80, 24)), has_p: 0, tag: safe_tag, branch: "", wt_dir: "", t0: 0, buf: "", done: 1, exit_code: 0 - 1, dur_ms: 0, err: "policy blocked or unsafe shell metacharacter in verify command"}
+  else
+    let git_bin = lc_cli_resolve_bin("git") in
+    let sh_bin = if os_platform() == "windows" then lc_cli_resolve_bin("cmd") else lc_cli_resolve_bin("sh") in
+    let tmp_root = let t = os_getenv("TEMP") in if count(t) > 0 then t else "." in
+    let branch = "lc-race-" + race_id + "-" + safe_tag in
+    let wt_dir = lc_ajob_win_path_cli(tmp_root + "\\lc_race_" + safe_tag + "_" + str(os_getpid()) + "_" + str(os_monotonic_ns() % 100000)) in
+    let t0 = os_monotonic_ns() / 1000000 in
+    let add = os_run_capture_limit(git_bin, ["-C", rd, "worktree", "add", "-b", branch, wt_dir, "HEAD"], 8192, 15000) in
+    if add.exit_code != 0 then
+      {active: 0, p: (pty_run("cmd /c exit 1", 80, 24)), has_p: 0, tag: safe_tag, branch: "", wt_dir: "", t0: t0, buf: slice(add.out, 0, 200), done: 1, exit_code: add.exit_code, dur_ms: (os_monotonic_ns() / 1000000) - t0, err: if count(add.err) > 0 then slice(add.err, 0, 250) else "git worktree add failed"}
+    else
+      let full_cmd = if os_platform() == "windows" then
+        (if str_find(wt_dir, " ", 0) >= 0 then
+          lc_aie_q(lc_cli_resolve_bin("powershell")) + " -NoProfile -Command \"Set-Location -LiteralPath '" + wt_dir + "'; " + cmd_s + "; exit $LASTEXITCODE\""
+        else
+          lc_aie_q(sh_bin) + " /c \"cd /d " + wt_dir + " && " + cmd_s + "\"")
+      else
+        lc_aie_q(sh_bin) + " -c \"cd '" + wt_dir + "' && " + cmd_s + "\"" in
+      let p = pty_run(full_cmd, 120, 30) in
+      if p.ok != 1 then
+        let cl = pty_close(p) in
+        {active: 0, p: p, has_p: 0, tag: safe_tag, branch: branch, wt_dir: wt_dir, t0: t0, buf: "", done: 1, exit_code: 0 - 1, dur_ms: (os_monotonic_ns() / 1000000) - t0, err: "pty spawn failed"}
+      else
+        {active: 1, p: p, has_p: 1, tag: safe_tag, branch: branch, wt_dir: wt_dir, t0: t0, buf: "", done: 0, exit_code: 0, dur_ms: 0, err: ""}
+
+priv fn lc_cli_race_poll_step(xs) = match xs
+  Nil => {list: Nil, any_active: 0}
+  Cons(c, rest) =>
+    let tail = lc_cli_race_poll_step(rest) in
+    if c.active != 1 then {list: Cons(c, tail.list), any_active: tail.any_active}
+    else
+      let chunk = pty_read_max(c.p, 8192) in
+      let nbuf = slice(c.buf + chunk, 0, 4096) in
+      let w = pty_wait(c.p) in
+      if w.done == 1 then
+        let tail_b = pty_read_max(c.p, 4096) in
+        let dur = (os_monotonic_ns() / 1000000) - c.t0 in
+        let cl = pty_close(c.p) in
+        let nc = {c with active: 0, has_p: 0, buf: slice(nbuf + tail_b, 0, 4096), done: 1, exit_code: w.code, dur_ms: dur} in
+        {list: Cons(nc, tail.list), any_active: tail.any_active}
+      else
+        let nc = {c with buf: nbuf} in
+        {list: Cons(nc, tail.list), any_active: 1}
+
+priv fn lc_cli_race_poll_all(xs, tries: int) =
+  let st = lc_cli_race_poll_step(xs) in
+  if st.any_active == 0 or tries <= 0 then st.list
+  else
+    let z = os_sleep_ms(25) in
+    lc_cli_race_poll_all(st.list, tries - 1)
+
+priv fn lc_cli_race_diff_metrics(numstat_out: str) =
+  lc_cli_race_numstat_go(str_split(numstat_out, "\n"), 0, 0)
+
+priv fn lc_cli_race_numstat_go(lines, files: int, total_ln: int) = match lines
+  Nil => {files: files, lines: total_ln}
+  Cons(ln, rest) =>
+    if count(ln) < 3 then lc_cli_race_numstat_go(rest, files, total_ln)
+    else
+      let parts = str_split(ln, "\t") in
+      let add_n = match parts
+        Cons(a, _) => toint(a)
+        _ => 0 in
+      let del_n = match parts
+        Cons(_, Cons(d, _)) => toint(d)
+        _ => 0 in
+      lc_cli_race_numstat_go(rest, files + 1, total_ln + add_n + del_n)
+
+priv fn lc_cli_race_score(ok: int, diff_files: int, diff_lines: int, dur_ms: int) -> int =
+  if ok != 1 then 0
+  else
+    let d_bonus = if diff_files > 0 then 200 else 0 in
+    let bloat_pen = if diff_lines > 500 then 150 else 0 in
+    let raw_spd = 100 - (dur_ms / 500) in
+    let spd = if raw_spd < 0 then 0 else raw_spd in
+    1000 + d_bonus - bloat_pen + spd
+
+priv fn lc_cli_race_finalize_one(rd: str, c) =
+  let git_bin = lc_cli_resolve_bin("git") in
+  let cl = if c.has_p == 1 then pty_close(c.p) else 0 in
+  let ec = if c.active == 1 then 0 - 1 else c.exit_code in
+  let dur = if c.active == 1 then (os_monotonic_ns() / 1000000) - c.t0 else c.dur_ms in
+  let ok = if ec == 0 and count(c.branch) > 0 then 1 else 0 in
+  let st_r = if count(c.wt_dir) > 0 then os_run_capture_limit(git_bin, ["-C", c.wt_dir, "status", "--porcelain"], 4096, 5000) else {out: ""} in
+  let ns_r = if count(c.wt_dir) > 0 then os_run_capture_limit(git_bin, ["-C", c.wt_dir, "diff", "--numstat"], 4096, 5000) else {out: ""} in
+  let dm = lc_cli_race_diff_metrics(ns_r.out) in
+  let sc = lc_cli_race_score(ok, dm.files, dm.lines, dur) in
+  let er = if c.active == 1 then "timeout (30s)" else c.err in
+  let dstat = if dm.files > 0 then str(dm.files) + "f/" + str(dm.lines) + "L" else slice(st_r.out, 0, 120) in
+  {ok: ok, tag: c.tag, branch: c.branch, wt_dir: c.wt_dir, diff_stat: dstat, diff_files: dm.files, diff_lines: dm.lines, score: sc, exit_code: ec, dur_ms: dur, out: slice(lc_redact_text(lc_aie_strip_ansi(c.buf)), 0, 400), err: slice(lc_redact_text(er), 0, 250)}
+
+priv fn lc_cli_race_finalize_all(rd: str, xs) = match xs
+  Nil => Nil
+  Cons(c, rest) => Cons(lc_cli_race_finalize_one(rd, c), lc_cli_race_finalize_all(rd, rest))
+
+priv fn lc_cli_race_spawn_list(rd: str, race_id: str, pairs) = match pairs
+  Nil => Nil
+  Cons(pr, rest) => Cons(lc_cli_race_spawn_one(rd, race_id, pr.tag, pr.cmd), lc_cli_race_spawn_list(rd, race_id, rest))
+
+priv fn lc_cli_race_best(xs, cur) = match xs
+  Nil => cur
+  Cons(r, rest) =>
+    let better = if r.ok == 1 and cur.ok != 1 then 1
+      else if r.ok == 1 and cur.ok == 1 and (r.score > cur.score or (r.score == cur.score and r.dur_ms < cur.dur_ms)) then 1
+      else 0 in
+    lc_cli_race_best(rest, if better == 1 then r else cur)
+
+priv fn lc_cli_race_cleanup_losers(rd: str, xs, keep_w: int, win_tag: str) -> int = match xs
+  Nil => 0
+  Cons(r, rest) =>
+    let do_rm = (not keep_w) or r.tag != win_tag in
+    let c = if do_rm and count(r.wt_dir) > 0 then lc_cli_race_cleanup(rd, r.branch, r.wt_dir) else 0 in
+    c + lc_cli_race_cleanup_losers(rd, rest, keep_w, win_tag)
+
 priv fn lc_cli_race_jv(r) =
   jv_obj([
     jv_field("ok", jv_bool(r.ok == 1)),
     jv_field("tag", jv_str(r.tag)),
     jv_field("branch", jv_str(r.branch)),
     jv_field("diff_stat", jv_str(r.diff_stat)),
+    jv_field("diff_files", jv_int(r.diff_files)),
+    jv_field("diff_lines", jv_int(r.diff_lines)),
+    jv_field("score", jv_int(r.score)),
     jv_field("exit_code", jv_int(r.exit_code)),
     jv_field("dur_ms", jv_int(r.dur_ms)),
     jv_field("out", jv_str(r.out)),
     jv_field("err", jv_str(r.err))
   ])
+
+priv fn lc_cli_race_list_jv(xs) = match xs
+  Nil => Nil
+  Cons(r, rest) => Cons(lc_cli_race_jv(r), lc_cli_race_list_jv(rest))
+
+priv fn lc_cli_race_count(xs, acc: int) -> int = match xs
+  Nil => acc
+  Cons(_, t) => lc_cli_race_count(t, acc + 1)
 
 priv fn lc_cli_race_save_state(db_path: str, race_id: str, status_s: str, rd: str, w_tag: str, w_branch: str, w_wt: str) -> int =
   if count(db_path) == 0 or db_path == "-" then 0
@@ -484,22 +617,23 @@ priv fn lc_cli_race_save_state(db_path: str, race_id: str, status_s: str, rd: st
       let cl = sqlite_close(o.db) in
       if s1.ok == 1 and s2.ok == 1 and cl == 1 then 1 else 0
 
-fn lc_cli_race_worktree_json(repo_dir: str, tag1: str, cmd1: str, tag2: str, cmd2: str, db_path: str) -> str =
+fn lc_cli_race_worktree_json(repo_dir: str, tag1: str, cmd1: str, tag2: str, cmd2: str, tag3: str, cmd3: str, tag4: str, cmd4: str, db_path: str) -> str =
   let rd = lc_ajob_win_path_cli(repo_dir) in
   let race_id = "r-" + str(os_unix_time()) + "-" + str(os_getpid()) in
-  let r1 = lc_cli_race_one(rd, race_id, tag1, cmd1) in
-  let r2 = if count(cmd2) > 0 then lc_cli_race_one(rd, race_id, if count(tag2) > 0 then tag2 else "cand2", cmd2) else {ok: 0, tag: "", branch: "", wt_dir: "", diff_stat: "", exit_code: 0 - 1, dur_ms: 0, out: "", err: ""} in
-  let has2 = count(cmd2) > 0 in
-  let win = if not has2 then (if r1.ok == 1 then r1.tag else "none")
-    else if r1.ok == 1 and r2.ok != 1 then r1.tag
-    else if r2.ok == 1 and r1.ok != 1 then r2.tag
-    else if r1.ok == 1 and r2.ok == 1 then (if r1.dur_ms <= r2.dur_ms then r1.tag else r2.tag)
-    else "none" in
-  let w_br = if win == r1.tag then r1.branch else if win == r2.tag then r2.branch else "" in
-  let w_wt = if win == r1.tag then r1.wt_dir else if win == r2.tag then r2.wt_dir else "" in
+  let p4 = if count(cmd4) > 0 then [{tag: (if count(tag4) > 0 then tag4 else "cand4"), cmd: cmd4}] else Nil in
+  let p3 = if count(cmd3) > 0 then Cons({tag: (if count(tag3) > 0 then tag3 else "cand3"), cmd: cmd3}, p4) else p4 in
+  let p2 = if count(cmd2) > 0 then Cons({tag: (if count(tag2) > 0 then tag2 else "cand2"), cmd: cmd2}, p3) else p3 in
+  let pairs = Cons({tag: (if count(tag1) > 0 then tag1 else "cand1"), cmd: cmd1}, p2) in
+  let spawned = lc_cli_race_spawn_list(rd, race_id, pairs) in
+  let polled = lc_cli_race_poll_all(spawned, 1200) in
+  let results = lc_cli_race_finalize_all(rd, polled) in
+  let none_r = {ok: 0, tag: "none", branch: "", wt_dir: "", diff_stat: "", diff_files: 0, diff_lines: 0, score: 0, exit_code: 0 - 1, dur_ms: 0, out: "", err: ""} in
+  let best = lc_cli_race_best(results, none_r) in
+  let win = best.tag in
+  let w_br = best.branch in
+  let w_wt = best.wt_dir in
   let keep_w = count(db_path) > 0 and db_path != "-" and win != "none" and count(w_br) > 0 in
-  let c_l1 = if (not keep_w or win != r1.tag) and count(r1.wt_dir) > 0 then lc_cli_race_cleanup(rd, r1.branch, r1.wt_dir) else 0 in
-  let c_l2 = if has2 and (not keep_w or win != r2.tag) and count(r2.wt_dir) > 0 then lc_cli_race_cleanup(rd, r2.branch, r2.wt_dir) else 0 in
+  let cl_l = lc_cli_race_cleanup_losers(rd, results, if keep_w then 1 else 0, win) in
   let git_bin = lc_cli_resolve_bin("git") in
   let cmt = if keep_w then
     let st_w = os_run_capture_limit(git_bin, ["-C", w_wt, "status", "--porcelain"], 4096, 5000) in
@@ -511,15 +645,22 @@ fn lc_cli_race_worktree_json(repo_dir: str, tag1: str, cmd1: str, tag2: str, cmd
   else 0 in
   let st_lbl = if keep_w then "ready" else if win != "none" then "completed" else "failed" in
   let sv = if keep_w then lc_cli_race_save_state(db_path, race_id, "ready", rd, win, w_br, w_wt) else 0 in
-  let base_f = [
-    jv_field("ok", jv_bool(win != "none")),
-    jv_field("race_id", jv_str(race_id)),
-    jv_field("status", jv_str(st_lbl)),
-    jv_field("winner", jv_str(win)),
-    jv_field("winner_branch", jv_str(if keep_w then w_br else "")),
-    jv_field("cand1", lc_cli_race_jv(r1))
-  ] in
-  json_write(jv_obj(if has2 then Cons(jv_field("cand2", lc_cli_race_jv(r2)), base_f) else base_f))
+  let c1_f = match results
+    Cons(r1, _) => [jv_field("cand1", lc_cli_race_jv(r1))]
+    Nil => Nil in
+  let c2_f = match results
+    Cons(_, Cons(r2, _)) => Cons(jv_field("cand2", lc_cli_race_jv(r2)), c1_f)
+    _ => c1_f in
+  let all_f = Cons(jv_field("ok", jv_bool(win != "none")),
+    Cons(jv_field("parallel", jv_bool(true)),
+    Cons(jv_field("candidates_count", jv_int(lc_cli_race_count(results, 0))),
+    Cons(jv_field("race_id", jv_str(race_id)),
+    Cons(jv_field("status", jv_str(st_lbl)),
+    Cons(jv_field("winner", jv_str(win)),
+    Cons(jv_field("winner_score", jv_int(best.score)),
+    Cons(jv_field("winner_branch", jv_str(if keep_w then w_br else "")),
+    Cons(jv_field("candidates", jv_arr(lc_cli_race_list_jv(results))), c2_f))))))))) in
+  json_write(jv_obj(all_f))
 
 fn lc_cli_race_adopt_json(db_path: str, race_id: str, cand_tag: str) -> str =
   let o = lc_db_open(db_path) in
@@ -636,22 +777,58 @@ priv fn lc_cli_ns_count_nonempty(xs, acc: int) -> int = match xs
   Nil => acc
   Cons(h, t) => lc_cli_ns_count_nonempty(t, acc + (if count(h) > 1 then 1 else 0))
 
+priv fn lc_cli_trust_add(ws: str, rel: str, label: str, acc) =
+  if fs_path_exists(ws + "\\" + rel) == 1 then Cons(label, acc) else acc
+
+priv fn lc_cli_strs_to_jarr(xs) = match xs
+  Nil => Nil
+  Cons(h, t) => Cons(jv_str(h), lc_cli_strs_to_jarr(t))
+
+priv fn lc_cli_join_lines_nl(xs, acc: str) -> str = match xs
+  Nil => acc
+  Cons(h, t) => lc_cli_join_lines_nl(t, if count(acc) == 0 then h else acc + "\n" + h)
+
+priv fn lc_cli_fmt_rows_md(rows, pfx: str, acc: str) -> str = match rows
+  Nil => acc
+  Cons(r, rest) =>
+    let line = pfx + match r
+      Cons(a, Cons(b, Cons(c, _))) => a + " | " + slice(lc_redact_text(b), 0, 90) + " | " + c
+      Cons(a, Cons(b, _)) => a + " | " + slice(lc_redact_text(b), 0, 90)
+      Cons(a, _) => slice(lc_redact_text(a), 0, 90)
+      Nil => "" in
+    lc_cli_fmt_rows_md(rest, pfx, if count(acc) == 0 then line else acc + "\n" + line)
+
+priv fn lc_cli_fmt_todo_md(todo_jvs, acc: str) -> str = match todo_jvs
+  Nil => acc
+  Cons(o, rest) =>
+    let line = "  - " + json_str(json_get(o, "file")) + ":" + str(json_int(json_get(o, "line"))) + " -> " + json_str(json_get(o, "text")) in
+    lc_cli_fmt_todo_md(rest, if count(acc) == 0 then line else acc + "\n" + line)
+
 fn lc_cli_night_shift_json(db_path: str, ws_dir: str) -> str =
   let ws = lc_ajob_win_path_cli(ws_dir) in
   let git_bin = lc_cli_resolve_bin("git") in
   ## 1. todo-scan
   let raw_d = fs_read_dir(ws) in
   let ts = lc_cli_ns_todo_walk(ws, str_split(raw_d, "\n"), 3, 0, Nil, 0) in
-  ## 2. repo-audit (trust markers + git status --porcelain)
-  let has_env = fs_path_exists(ws + "\\.env") in
-  let has_hooks = fs_path_exists(ws + "\\.git\\hooks\\pre-commit") in
-  let trust_st = if has_env == 1 or has_hooks == 1 then "review-markers" else "trusted" in
+  ## 2. repo-audit (expanded directory trust markers + git status --porcelain)
+  let tr0 = lc_cli_trust_add(ws, ".env", ".env present", Nil) in
+  let tr1 = lc_cli_trust_add(ws, ".npmrc", ".npmrc present", tr0) in
+  let tr2 = lc_cli_trust_add(ws, ".git\\hooks\\pre-commit", "git pre-commit hook", tr1) in
+  let tr3 = lc_cli_trust_add(ws, ".git\\hooks\\post-checkout", "git post-checkout hook", tr2) in
+  let tr4 = lc_cli_trust_add(ws, ".vscode\\tasks.json", ".vscode/tasks.json", tr3) in
+  let tr5 = lc_cli_trust_add(ws, ".mcp.json", ".mcp.json project MCP", tr4) in
+  let trust_reasons = lc_cli_trust_add(ws, "Makefile", "Makefile present", tr5) in
+  let trust_st = if trust_reasons != Nil then "review-markers" else "trusted" in
   let gs = os_run_capture_limit(git_bin, ["-C", ws, "status", "--porcelain"], 8192, 6000) in
   let dirty_n = if gs.exit_code == 0 then lc_cli_ns_count_nonempty(str_split(gs.out, "\n"), 0) else 0 in
   ## 3. worktree-drafts
   let wt = os_run_capture_limit(git_bin, ["-C", ws, "worktree", "list", "--porcelain"], 8192, 6000) in
   let pending_wt = if wt.exit_code == 0 then lc_cli_ns_count_wt(wt.out) else 0 in
-  ## 4. memory-consolidate (flight_runs + ai_spend_ledger -> digest markdown)
+  ## 4. memory-consolidate (flight failures + audit warnings + vault hygiene summary)
+  let v_p = json_parse(lc_aie_vault_audit_json()) in
+  let v_cfg = if v_p.ok then json_int(json_get(v_p.value, "configured_count")) else 0 in
+  let v_tot = if v_p.ok then json_int(json_get(v_p.value, "total_builtin")) else 0 in
+  let v_npmrc = if v_p.ok then json_bool(json_get(v_p.value, "npmrc_plaintext_token")) else false in
   let o = lc_db_open(db_path) in
   let fl_tot = if o.ok == 1 then
     let s = lc_db_apply_schema(o.db) in
@@ -661,13 +838,11 @@ fn lc_cli_night_shift_json(db_path: str, ws_dir: str) -> str =
       _ => 0
     else 0
   else 0 in
-  let fl_fail = if o.ok == 1 then
-    let q = sqlite_query(o.db, "SELECT COUNT(*) FROM flight_runs WHERE status = 'failed' OR status = 'err';", Nil) in
-    if q.ok == 1 then match q.rows
-      Cons(Cons(c, _), _) => toint(c)
-      _ => 0
-    else 0
-  else 0 in
+  let fl_q = if o.ok == 1 then sqlite_query(o.db, "SELECT id, COALESCE(label,''), status FROM flight_runs WHERE status = 'failed' OR status = 'err' ORDER BY rowid DESC LIMIT 5;", Nil) else {ok: 0, rows: Nil} in
+  let fl_fail = if fl_q.ok == 1 then lc_cli_race_count(fl_q.rows, 0) else 0 in
+  let fl_md = if fl_q.ok == 1 then lc_cli_fmt_rows_md(fl_q.rows, "  - ", "") else "" in
+  let au_q = if o.ok == 1 then sqlite_query(o.db, "SELECT action, detail, created_at FROM audit_log WHERE action LIKE '%fail%' OR action LIKE '%deny%' OR action LIKE '%block%' ORDER BY rowid DESC LIMIT 5;", Nil) else {ok: 0, rows: Nil} in
+  let au_md = if au_q.ok == 1 then lc_cli_fmt_rows_md(au_q.rows, "  - ", "") else "" in
   let sp_micro = if o.ok == 1 then
     let q = sqlite_query(o.db, "SELECT COALESCE(SUM(cost_micro_usd), 0) FROM ai_spend_ledger;", Nil) in
     if q.ok == 1 then match q.rows
@@ -680,7 +855,16 @@ fn lc_cli_night_shift_json(db_path: str, ws_dir: str) -> str =
   let mk = if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir) in
   let dig_p = mdir + "\\night-shift-digest.md" in
   let prev = if fs_path_exists(dig_p) == 1 then slice(fs_read_file(dig_p), 0, 2000) else "" in
-  let entry = "## Night Shift " + str(os_unix_time()) + "\n- todo-scan: " + str(ts.t_cnt) + " marcador(es) em " + str(ts.files) + " arquivo(s)\n- repo-audit: trust=" + trust_st + " | dirty=" + str(dirty_n) + "\n- worktree-drafts: " + str(pending_wt) + " worktree(s) pendente(s)\n- memory-consolidate: flight_runs=" + str(fl_tot) + " (falhas=" + str(fl_fail) + ") | spend_micro=" + str(sp_micro) + "\n" in
+  let todo_md = lc_cli_fmt_todo_md(ts.todos, "") in
+  let tr_txt = lc_cli_join_lines_nl(trust_reasons, "") in
+  let entry = "## Night Shift " + str(os_unix_time()) +
+    "\n- todo-scan: " + str(ts.t_cnt) + " marcador(es) em " + str(ts.files) + " arquivo(s)" + (if count(todo_md) > 0 then "\n" + todo_md else "") +
+    "\n- repo-audit: trust=" + trust_st + (if count(tr_txt) > 0 then " (" + str_replace(tr_txt, "\n", ", ") + ")" else "") + " | dirty=" + str(dirty_n) +
+    "\n- worktree-drafts: " + str(pending_wt) + " worktree(s) pendente(s)" +
+    "\n- vault-hygiene: " + str(v_cfg) + "/" + str(v_tot) + " chaves configuradas | npmrc_plaintext=" + (if v_npmrc then "true" else "false") +
+    "\n- memory-consolidate: flight_runs=" + str(fl_tot) + " (falhas=" + str(fl_fail) + ") | spend_micro=" + str(sp_micro) +
+    (if count(fl_md) > 0 then "\n  Falhas flight:\n" + fl_md else "") +
+    (if count(au_md) > 0 then "\n  Alertas audit:\n" + au_md else "") + "\n" in
   let wr = if mk == 1 then fs_write_sync(dig_p, entry + (if count(prev) > 0 then "\n" + prev else "")) else 0 in
   json_write(jv_obj([
     jv_field("ok", jv_bool(true)),
@@ -689,10 +873,16 @@ fn lc_cli_night_shift_json(db_path: str, ws_dir: str) -> str =
     jv_field("todo_findings", jv_int(ts.t_cnt)),
     jv_field("todos", jv_arr(ts.todos)),
     jv_field("trust_status", jv_str(trust_st)),
+    jv_field("trust_reasons", jv_arr(lc_cli_strs_to_jarr(trust_reasons))),
     jv_field("dirty_files", jv_int(dirty_n)),
     jv_field("pending_worktrees", jv_int(pending_wt)),
+    jv_field("vault_configured", jv_int(v_cfg)),
+    jv_field("vault_total", jv_int(v_tot)),
+    jv_field("npmrc_plaintext", jv_bool(v_npmrc)),
     jv_field("flight_runs", jv_int(fl_tot)),
     jv_field("flight_failures", jv_int(fl_fail)),
+    jv_field("failure_details", jv_str(fl_md)),
+    jv_field("audit_warnings", jv_str(au_md)),
     jv_field("spend_micro", jv_int(sp_micro)),
     jv_field("digest_path", jv_str(if wr == 1 then dig_p else "")),
     jv_field("digest_written", jv_bool(wr == 1))
@@ -766,7 +956,7 @@ fn lc_cli_workflow_run_json(db_path: str, run_id: str, def_id: str) -> str =
 ## --- Provider-Embedding Knowledge Search (--kb-search, with offline hash fallback) ---
 
 priv fn lc_cli_emb_jarr_to_vec(arr, i: int, n: int, acc) =
-  if i >= n or i >= 128 then acc
+  if i >= n or i >= 512 then acc
   else
     let raw = json_write(json_at(arr, i)) in
     Cons(lc_emb_parse_float_str_x10k(raw), lc_cli_emb_jarr_to_vec(arr, i + 1, n, acc))
@@ -820,7 +1010,7 @@ priv fn lc_cli_kb_score_go(db, rows, prov: str, qvec, query: str, acc) = match r
   Cons(r, rest) => match r
     Cons(cid, Cons(src_id, Cons(txt, m))) =>
       let score = if prov != "offline-hash-fallback" then
-        let cq = sqlite_query(db, "SELECT vec_csv FROM knowledge_chunk_embeddings WHERE chunk_id = ?1 AND provider = ?2 LIMIT 1;", [cid, prov]) in
+        let cq = sqlite_query(db, "SELECT vec_csv FROM knowledge_chunk_vectors WHERE chunk_id = ?1 AND provider = ?2 LIMIT 1;", [cid, prov]) in
         let cached = if cq.ok == 1 then match cq.rows
           Cons(Cons(v, _), _) => v
           _ => ""
@@ -828,7 +1018,8 @@ priv fn lc_cli_kb_score_go(db, rows, prov: str, qvec, query: str, acc) = match r
         let cvec = if count(cached) > 0 then lc_emb_deserialize_vec(cached)
           else
             let fv = lc_cli_emb_fetch_vec(prov, txt) in
-            let sv = if fv.ok == 1 then (sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunk_embeddings (chunk_id, provider, vec_csv, updated_at) VALUES (?1, ?2, ?3, datetime('now'));", [cid, prov, lc_emb_serialize_vec(fv.vec)])).ok else 0 in
+            let d_n = lc_cli_race_count(fv.vec, 0) in
+            let sv = if fv.ok == 1 then (sqlite_query(db, "INSERT OR REPLACE INTO knowledge_chunk_vectors (chunk_id, provider, dims, vec_csv, updated_at) VALUES (?1, ?2, CAST(?3 AS INTEGER), ?4, datetime('now'));", [cid, prov, str(d_n), lc_emb_serialize_vec(fv.vec)])).ok else 0 in
             fv.vec in
         if cvec != Nil then lc_emb_vec_cosine(qvec, cvec) else lc_emb_similarity(query, txt)
       else
@@ -860,9 +1051,11 @@ fn lc_cli_kb_search_json(db_path: str, scope_v: str, query: str) -> str =
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
   else
     let sch = lc_db_apply_schema(o.db) in
-    let tbl = sqlite_exec(o.db, "CREATE TABLE IF NOT EXISTS knowledge_chunk_embeddings (chunk_id TEXT PRIMARY KEY, provider TEXT NOT NULL, vec_csv TEXT NOT NULL, updated_at TEXT NOT NULL);") in
-    let q = sqlite_query(o.db, "SELECT id, source_id, text FROM knowledge_chunks WHERE scope = ?1 ORDER BY rowid DESC LIMIT 40;", [scope_v]) in
+    let tbl = sqlite_exec(o.db, "CREATE TABLE IF NOT EXISTS knowledge_chunk_vectors (chunk_id TEXT NOT NULL, provider TEXT NOT NULL, dims INTEGER NOT NULL DEFAULT 0, vec_csv TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (chunk_id, provider));") in
+    let q = sqlite_query(o.db, "SELECT id, source_id, text FROM knowledge_chunks WHERE scope = ?1 ORDER BY rowid DESC LIMIT 500;", [scope_v]) in
+    let scanned_n = if q.ok == 1 then lc_cli_race_count(q.rows, 0) else 0 in
     let pick = if count(query) > 0 then lc_cli_kb_pick_provider(query) else {prov: "offline-hash-fallback", vec: Nil} in
+    let v_dims = if pick.prov == "offline-hash-fallback" then 16 else lc_cli_race_count(pick.vec, 0) in
     let scored = if q.ok == 1 then lc_cli_kb_sort(lc_cli_kb_score_go(o.db, q.rows, pick.prov, pick.vec, query, Nil), Nil) else Nil in
     let cl = sqlite_close(o.db) in
     let eng_lbl = if pick.prov == "offline-hash-fallback" then "offline-hash-fallback" else "provider-embedding:" + pick.prov in
@@ -871,10 +1064,34 @@ fn lc_cli_kb_search_json(db_path: str, scope_v: str, query: str) -> str =
       jv_field("engine", jv_str(eng_lbl)),
       jv_field("scope", jv_str(scope_v)),
       jv_field("query", jv_str(query)),
+      jv_field("chunks_scanned", jv_int(scanned_n)),
+      jv_field("vector_dims", jv_int(v_dims)),
       jv_field("hits", jv_arr(lc_cli_kb_hits_jv(scored, 10)))
     ]))
 
 ## --- Real Tailscale Mesh Inference Dispatch (--mesh-dispatch) ---
+
+priv fn lc_cli_bytes_to_str(bs, acc: str) -> str = match bs
+  Nil => acc
+  Cons(b, rest) => lc_cli_bytes_to_str(rest, acc + chr(b))
+
+priv fn lc_cli_mesh_device_seed() =
+  let seed_key = "MESH_DEVICE_ED25519_SEED_HEX" in
+  let vg = lc_vault_get(seed_key) in
+  if vg.ok == 1 and count(vg.value) == 64 then
+    let sd = lcs_unhex(vg.value) in
+    if count(sd) == 32 then {ok: 1, seed: sd, err: ""} else {ok: 0, seed: "", err: "corrupt device seed in vault"}
+  else
+    let rnd = lct_os_random(32) in
+    if rnd.ok != 1 then
+      {ok: 0, seed: "", err: "kernel CSPRNG (lct_os_random) failed"}
+    else
+      let sd = lc_cli_bytes_to_str(rnd.bytes, "") in
+      if count(sd) != 32 then
+        {ok: 0, seed: "", err: "short CSPRNG read"}
+      else
+        let sv = lc_vault_set(seed_key, lcs_hex(sd)) in
+        if sv.ok == 1 then {ok: 1, seed: sd, err: ""} else {ok: 0, seed: "", err: "vault save failed: " + sv.err}
 
 fn lc_cli_mesh_dispatch_json(peer_url: str, model: str, prompt_file: str) -> str =
   let vr = lc_mesh_validate_peer_url(peer_url) in
@@ -902,15 +1119,20 @@ fn lc_cli_mesh_dispatch_json(peer_url: str, model: str, prompt_file: str) -> str
         let g1 = json_str(json_get(p.value, "response")) in
         if count(g1) > 0 then g1 else json_str(json_get(json_get(json_at(json_get(p.value, "choices"), 0), "message"), "content"))
       else r.body in
-      let seed = lc_crypto_sha256_raw("lumeclaw-mesh-dispatch-receipt") in
-      let rcpt = lc_mesh_seal_receipt(seed, "genesis", "mesh-dispatch", resp_txt) in
-      json_write(jv_obj([
-        jv_field("ok", jv_bool(true)),
-        jv_field("peer", jv_str(url)),
-        jv_field("model", jv_str(mdl)),
-        jv_field("response", jv_str(slice(lc_redact_text(resp_txt), 0, 1200))),
-        jv_field("receipt_sig", jv_str(rcpt.sig_b64url))
-      ]))
+      let ds = lc_cli_mesh_device_seed() in
+      if ds.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("peer", jv_str(url)), jv_field("err", jv_str(ds.err))]))
+      else
+        let dev_pk_hex = lcs_hex(lc_crypto_ed25519_public(ds.seed)) in
+        let rcpt = lc_mesh_seal_receipt(ds.seed, "genesis", "mesh-dispatch", resp_txt) in
+        json_write(jv_obj([
+          jv_field("ok", jv_bool(true)),
+          jv_field("peer", jv_str(url)),
+          jv_field("model", jv_str(mdl)),
+          jv_field("response", jv_str(slice(lc_redact_text(resp_txt), 0, 1200))),
+          jv_field("device_pubkey_hex", jv_str(dev_pk_hex)),
+          jv_field("receipt_sig", jv_str(rcpt.sig_b64url))
+        ]))
 
 priv fn lc_cli_kb_chunk_go(db, scope_v: str, fpath: str, txt: str, pos: int, n: int, sz: int, seq: int, done_n: int) -> int =
   if pos >= n or done_n >= 40 then done_n
@@ -1076,8 +1298,19 @@ fn lc_cli_dispatch() -> str =
       let c1 = if argc >= 5 then os_arg_at(4) else "lume --version" in
       let t2 = if argc >= 6 then os_arg_at(5) else "" in
       let c2 = if argc >= 7 then os_arg_at(6) else "" in
-      let dbp = if argc >= 8 then os_arg_at(7) else "" in
-      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), c1, t2, c2, dbp)
+      let a7 = if argc >= 8 then os_arg_at(7) else "" in
+      let a8 = if argc >= 9 then os_arg_at(8) else "" in
+      let a9 = if argc >= 10 then os_arg_at(9) else "" in
+      let a10 = if argc >= 11 then os_arg_at(10) else "" in
+      let a11 = if argc >= 12 then os_arg_at(11) else "" in
+      let is_3 = argc >= 10 in
+      let is_4 = argc >= 12 in
+      let t3 = if is_3 then a7 else "" in
+      let c3 = if is_3 then a8 else "" in
+      let t4 = if is_4 then a9 else "" in
+      let c4 = if is_4 then a10 else "" in
+      let dbp = if is_4 then a11 else if is_3 then a9 else if argc == 8 then a7 else "" in
+      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), c1, t2, c2, t3, c3, t4, c4, dbp)
     else if cmd == "--race-adopt" and argc >= 4 then
       lc_cli_race_adopt_json(os_arg_at(2), os_arg_at(3), if argc >= 5 then os_arg_at(4) else "")
     else if cmd == "--race-discard" and argc >= 4 then

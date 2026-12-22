@@ -1,8 +1,8 @@
 ## runtime/providers/ai_live_exec.src -- Multi-provider live AI execution,
-## delta streaming (--ai-stream), AGY CLI / Codex / Kimi / Grok process drivers,
+## delta streaming (--ai-stream), AGY / Claude Code / Codex / Kimi / Grok CLI drivers,
 ## provider connectivity probes, and Vault hygiene audit.
 ## Reads API keys exclusively from OS keychain (std/keychain) via secrets_vault.
-## Never puts secrets on CLI args. Never invokes claude.exe.
+## Never puts secrets or user prompts on CLI args.
 use std/http
 use std/sse
 use std/json
@@ -69,7 +69,7 @@ fn lc_aie_default_vault_key(provider: str) -> str =
         ""
 
 fn lc_aie_is_process_cli(provider: str) -> int =
-    if provider == "agy" or provider == "codex" or provider == "kimi-cli" or provider == "grok-cli" then
+    if provider == "agy" or provider == "claude-cli" or provider == "claude" or provider == "codex" or provider == "kimi-cli" or provider == "grok-cli" then
         1
     else
         0
@@ -131,6 +131,119 @@ priv fn lc_aie_user_home() -> str =
     let u = os_getenv("USERPROFILE") in
     if count(u) > 0 then u else os_getenv("HOME")
 
+fn lc_aie_resolve_claude_bin() -> str =
+    if os_platform() == "windows" then
+        let ad = os_getenv("APPDATA") in
+        let c1 = if count(ad) > 0 then ad + "\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" else "" in
+        let c2 = if count(ad) > 0 then ad + "\\npm\\node_modules\\@anthropic-ai\\claude-code-win32-x64\\claude.exe" else "" in
+        if count(c1) > 0 and fs_path_exists(c1) == 1 then c1
+        else if count(c2) > 0 and fs_path_exists(c2) == 1 then c2
+        else lc_aie_win_path(hio_resolve("claude"))
+    else
+        hio_resolve("claude")
+
+fn lc_aie_resolve_agy_bin() -> str =
+    let r = lc_aie_win_path(hio_resolve("agy")) in
+    if fs_path_exists(r) == 1 then r
+    else if os_platform() == "windows" then
+        let lad = os_getenv("LOCALAPPDATA") in
+        let ad = os_getenv("APPDATA") in
+        let c1 = if count(lad) > 0 then lad + "\\agy\\bin\\agy.exe" else "" in
+        let c2 = if count(ad) > 0 then ad + "\\npm\\agy.cmd" else "" in
+        if count(c1) > 0 and fs_path_exists(c1) == 1 then c1
+        else if count(c2) > 0 and fs_path_exists(c2) == 1 then c2
+        else r
+    else r
+
+fn lc_aie_claude_init_req() -> str =
+    json_write(jv_obj([
+        jv_field("request_id", jv_str("lc-init-1")),
+        jv_field("type", jv_str("control_request")),
+        jv_field("request", jv_obj([jv_field("subtype", jv_str("initialize"))]))
+    ]))
+
+priv fn lc_aie_find_arr_end(s: str, i: int, n: int, depth: int, in_str: int, esc: int) -> int =
+    if i >= n then 0 - 1
+    else
+        let c = ord_at(s, i) in
+        if in_str == 1 then
+            if esc == 1 then lc_aie_find_arr_end(s, i + 1, n, depth, 1, 0)
+            else if c == 92 then lc_aie_find_arr_end(s, i + 1, n, depth, 1, 1)
+            else if c == 34 then lc_aie_find_arr_end(s, i + 1, n, depth, 0, 0)
+            else lc_aie_find_arr_end(s, i + 1, n, depth, 1, 0)
+        else if c == 34 then lc_aie_find_arr_end(s, i + 1, n, depth, 1, 0)
+        else if c == 91 then lc_aie_find_arr_end(s, i + 1, n, depth + 1, 0, 0)
+        else if c == 93 then
+            if depth == 1 then i + 1 else lc_aie_find_arr_end(s, i + 1, n, depth - 1, 0, 0)
+        else lc_aie_find_arr_end(s, i + 1, n, depth, 0, 0)
+
+priv fn lc_aie_try_extract_claude_models(buf: str) =
+    let key = "\"models\":[" in
+    let idx = str_find(buf, key, 0) in
+    if idx < 0 then {done: 0, ok: 0, models: Nil, err: ""}
+    else
+        let arr_start = idx + 9 in
+        let arr_end = lc_aie_find_arr_end(buf, arr_start, count(buf), 0, 0, 0) in
+        if arr_end < 0 then {done: 0, ok: 0, models: Nil, err: ""}
+        else
+            let arr_json = slice(buf, arr_start, arr_end) in
+            let lb = chr(123) in
+            let rb = chr(125) in
+            let wrapped = lb + "\"type\":\"control_response\",\"response\":" + lb + "\"subtype\":\"success\",\"response\":" + lb + "\"models\":" + arr_json + rb + rb + rb in
+            let pr = lc_disc_parse_claude_init_response(wrapped) in
+            {done: 1, ok: pr.ok, models: pr.models, err: pr.err}
+
+priv fn lc_aie_claude_init_tmp(tag: str, ext: str) -> str =
+    let is_win = os_platform() == "windows" in
+    let t1 = os_getenv("TEMP") in
+    let t2 = os_getenv("TMP") in
+    let base = if count(t1) > 0 then t1 else if count(t2) > 0 then t2 else if is_win then "." else "/tmp" in
+    let sep = if is_win then "\\" else "/" in
+    base + sep + "lc_claude_init_" + tag + "_" + str(os_getpid()) + ext
+
+priv fn lc_aie_discover_claude_cli_models(resolved: str) =
+    let pr0 = if fs_path_exists(resolved) == 1 then
+        let inp_p = lc_aie_claude_init_tmp("in", ".jsonl") in
+        let out_p = lc_aie_claude_init_tmp("out", ".jsonl") in
+        let err_p = lc_aie_claude_init_tmp("err", ".txt") in
+        let w0 = fs_write_private(inp_p, lc_aie_claude_init_req() + "\n") in
+        if w0 != 1 then
+            let r1 = fs_remove(inp_p) in
+            {ok: 0, models: Nil, err: "Falha ao gravar stdin temporario do Claude CLI"}
+        else
+            let status = os_run_input_capture_timeout(lc_aie_win_path(resolved), ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"], inp_p, out_p, err_p, 12000) in
+            let raw_out = if fs_path_exists(out_p) == 1 then fs_read_file(out_p) else "" in
+            let st = lc_aie_try_extract_claude_models(raw_out) in
+            let r1 = fs_remove(inp_p) in
+            let r2 = fs_remove(out_p) in
+            let r3 = fs_remove(err_p) in
+            if st.ok == 1 then {ok: 1, models: st.models, err: ""}
+            else {ok: 0, models: Nil, err: if count(st.err) > 0 then st.err else "Timeout/falha no initialize do Claude CLI (status=" + str(status) + ")"}
+    else
+        {ok: 0, models: Nil, err: "Claude CLI não encontrado"} in
+    if pr0.ok == 1 then
+        {ok: 1, provider: "claude-cli", source: "claude-cli-init", models: pr0.models, err: ""}
+    else
+        let g = lc_vault_get("ANTHROPIC_API_KEY") in
+        let key = if g.ok == 1 then g.value else "" in
+        let pr1 = if count(key) > 0 then
+            let r = http_request_policy("GET", "https://api.anthropic.com/v1/models", lc_aie_headers("anthropic", key), "", http_policy(5000, 1048576, "https")) in
+            if r.ok == 1 and r.status >= 200 and r.status < 300 then lc_disc_parse_openai_list(r.body)
+            else {ok: 0, count: 0, models: Nil, err: ""}
+        else {ok: 0, count: 0, models: Nil, err: ""} in
+        if pr1.ok == 1 and pr1.count > 0 then
+            {ok: 1, provider: "claude-cli", source: "anthropic-http-fallback", models: pr1.models, err: ""}
+        else
+            let sp = lc_aie_user_home() + "\\.claude\\settings.json" in
+            if fs_path_exists(sp) == 1 then
+                let pr2 = lc_disc_parse_claude_settings_model(fs_read_file(sp)) in
+                if pr2.ok == 1 and pr2.count > 0 then
+                    {ok: 1, provider: "claude-cli", source: "claude-settings-json", models: pr2.models, err: ""}
+                else
+                    {ok: 0, provider: "claude-cli", source: "claude-cli-init", models: Nil, err: pr0.err}
+            else
+                {ok: 0, provider: "claude-cli", source: "claude-cli-init", models: Nil, err: pr0.err}
+
 priv fn lc_aie_first_model_id(xs) -> str = match xs
     Nil => ""
     Cons(h, _) => h.id
@@ -139,7 +252,7 @@ priv fn lc_aie_list_len(xs, acc: int) -> int = match xs
     Nil => acc
     Cons(_, t) => lc_aie_list_len(t, acc + 1)
 
-## Discover live models for one provider (never invokes claude.exe or reads auth/token files).
+## Discover live models for one provider (never sends inference prompts or reads secret files).
 fn lc_aie_discover_one_rec(provider: str, base_url: str, vault_key: str) =
     if provider == "codex" then
         let home = lc_aie_user_home() in
@@ -160,13 +273,15 @@ fn lc_aie_discover_one_rec(provider: str, base_url: str, vault_key: str) =
         else
             {ok: 0, provider: "codex", source: "missing", models: Nil, err: "models_cache.json não encontrado"}
     else if provider == "agy" then
-        let resolved = lc_aie_win_path(hio_resolve("agy")) in
+        let resolved = lc_aie_resolve_agy_bin() in
         if fs_path_exists(resolved) != 1 then
             {ok: 0, provider: "agy", source: "missing", models: Nil, err: "CLI agy não encontrado no PATH"}
         else
             let r = os_run_capture_limit(resolved, ["models"], 65536, 10000) in
             let pr = lc_disc_parse_agy_models_out(r.out + "\n" + r.err) in
             {ok: pr.ok, provider: "agy", source: "agy-cli", models: pr.models, err: pr.err}
+    else if provider == "claude-cli" or provider == "claude" then
+        lc_aie_discover_claude_cli_models(lc_aie_resolve_claude_bin())
     else if provider == "grok-cli" then
         let resolved = lc_aie_win_path(hio_resolve("grok")) in
         if fs_path_exists(resolved) != 1 then
@@ -231,7 +346,7 @@ priv fn lc_aie_discover_all_go(xs, now_u: int, fields_acc, total: int, synced: i
 fn lc_aie_discover_models_json(provider: str, base_url: str, vault_key: str) -> str =
     let now_u = os_unix_time() in
     if count(provider) == 0 or provider == "all" then
-        let all_p = ["minimax", "zai", "grok", "kimi", "qwen", "deepseek", "gemini", "openrouter", "anthropic", "openai", "lmstudio", "ollama", "kimi-cli", "grok-cli", "codex", "agy"] in
+        let all_p = ["minimax", "zai", "grok", "kimi", "qwen", "deepseek", "gemini", "openrouter", "anthropic", "openai", "lmstudio", "ollama", "kimi-cli", "grok-cli", "codex", "claude-cli", "agy"] in
         lc_aie_discover_all_go(all_p, now_u, Nil, 0, 0)
     else
         let r = lc_aie_discover_one_rec(provider, base_url, vault_key) in
@@ -360,7 +475,7 @@ fn lc_aie_first_pct(s: str) -> int =
         if st >= idx then 0 else toint(slice(s, st, idx))
 
 fn lc_aie_agy_status_json() -> str =
-  let resolved = hio_resolve("agy") in
+  let resolved = lc_aie_resolve_agy_bin() in
   if fs_path_exists(resolved) != 1 then
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("installed", jv_bool(false)), jv_field("err", jv_str("CLI agy não encontrado no PATH"))]))
   else
@@ -391,8 +506,10 @@ fn lc_aie_agy_status_json() -> str =
 
 fn lc_aie_provider_test_json(provider: str, base_url: str, vault_key: str) -> str =
   if lc_aie_is_process_cli(provider) == 1 then
-    let bin = if provider == "kimi-cli" then "kimi" else if provider == "grok-cli" then "grok" else provider in
-    let resolved = hio_resolve(bin) in
+    let bin = if provider == "kimi-cli" then "kimi" else if provider == "grok-cli" then "grok" else if provider == "claude-cli" or provider == "claude" then "claude" else provider in
+    let resolved = if provider == "claude-cli" or provider == "claude" then lc_aie_resolve_claude_bin()
+      else if provider == "agy" then lc_aie_resolve_agy_bin()
+      else lc_aie_win_path(hio_resolve(bin)) in
     if fs_path_exists(resolved) != 1 then
       json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str(provider)), jv_field("mode", jv_str("binary-version-check")), jv_field("status", jv_int(0)), jv_field("err", jv_str("CLI não encontrado no PATH: " + bin))]))
     else
@@ -455,8 +572,73 @@ priv fn lc_aie_safe_mode(mode: str) -> str =
 priv fn lc_aie_safe_effort(eff: str) -> str =
     if eff == "low" or eff == "medium" or eff == "high" or eff == "xhigh" then
         eff
+    else if eff == "max" then
+        "xhigh"
     else
         "medium"
+
+fn lc_aie_claude_safe_perm_mode(mode: str) -> str =
+    if mode == "plan" or mode == "Plan" then "plan"
+    else if mode == "accept-edits" or mode == "Agent" or mode == "agent" then "acceptEdits"
+    else "default"
+
+fn lc_aie_claude_safe_effort(eff: str) -> str =
+    if eff == "low" or eff == "medium" or eff == "high" or eff == "xhigh" or eff == "max" then eff
+    else ""
+
+## Build Claude Code CLI command line (prompt travels over stdin JSONL, zero prompt on argv).
+fn lc_aie_build_claude_cmdline(resolved: str, model: str, workdir: str, effort: str, mode: str, conv_id: str) -> str =
+    let res_w = lc_aie_win_path(resolved) in
+    let wd = lc_aie_win_path(if count(workdir) > 0 then workdir else ".") in
+    let base = lc_aie_q(res_w) + " --output-format stream-json --verbose --input-format stream-json --include-partial-messages --add-dir " + lc_aie_q(wd) + " --permission-mode " + lc_aie_q(lc_aie_claude_safe_perm_mode(mode)) in
+    let with_mdl = if lc_aie_is_explicit_model(model) == 1 then base + " --model " + lc_aie_q(model) else base in
+    let ce = lc_aie_claude_safe_effort(effort) in
+    let with_eff = if count(ce) > 0 then with_mdl + " --effort " + lc_aie_q(ce) else with_mdl in
+    if count(conv_id) > 0 then with_eff + " --resume " + lc_aie_q(conv_id) else with_eff
+
+fn lc_aie_claude_user_msg(prompt: str) -> str =
+    json_write(jv_obj([
+        jv_field("type", jv_str("user")),
+        jv_field("message", jv_obj([
+            jv_field("role", jv_str("user")),
+            jv_field("content", jv_str(prompt))
+        ]))
+    ]))
+
+## Parse one JSONL event line from Claude Code CLI (--output-format stream-json --include-partial-messages).
+fn lc_aie_parse_claude_json_line(line: str) =
+  let p = json_parse(line) in
+  if not p.ok then
+    {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: "", is_result: 0}
+  else
+    let ev = json_str(json_get(p.value, "type")) in
+    let sid = json_str(json_get(p.value, "session_id")) in
+    if ev == "stream_event" then
+      let inner = json_get(p.value, "event") in
+      let itype = json_str(json_get(inner, "type")) in
+      let dl = json_get(inner, "delta") in
+      if itype == "content_block_delta" and json_str(json_get(dl, "type")) == "text_delta" then
+        {delta: json_str(json_get(dl, "text")), final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: sid, is_result: 0}
+      else
+        {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: sid, is_result: 0}
+    else if ev == "assistant" then
+      let txt = json_str(json_get(json_at(json_get(json_get(p.value, "message"), "content"), 0), "text")) in
+      let er = json_str(json_get(p.value, "error")) in
+      {delta: "", final_text: txt, tin: 0, tout: 0, rep: 0, err: er, conv_id: sid, is_result: 0}
+    else if ev == "result" then
+      let u = json_get(p.value, "usage") in
+      let raw_in = json_int(json_get(u, "input_tokens")) in
+      let cache_in = json_int(json_get(u, "cache_read_input_tokens")) in
+      let tin = if raw_in > 0 then raw_in else cache_in in
+      let tout = json_int(json_get(u, "output_tokens")) in
+      let rep = if tin > 0 or tout > 0 then 1 else 0 in
+      let is_err = json_bool(json_get(p.value, "is_error")) in
+      let rtxt = json_str(json_get(p.value, "result")) in
+      let e0 = json_str(json_at(json_get(p.value, "errors"), 0)) in
+      let er = if is_err then (if count(rtxt) > 0 then rtxt else if count(e0) > 0 then e0 else "Claude CLI error") else "" in
+      {delta: "", final_text: if is_err then "" else rtxt, tin: tin, tout: tout, rep: rep, err: er, conv_id: sid, is_result: 1}
+    else
+      {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: sid, is_result: 0}
 
 priv fn lc_aie_tmp_path(tag: str) -> str =
     let t = os_getenv("TEMP") in
@@ -816,6 +998,7 @@ priv fn lc_aie_parse_jsonl_by_kind(kind: str, ln: str) =
     if kind == "codex" then lc_aie_parse_codex_json_line(ln)
     else if kind == "grok" then lc_aie_parse_grok_json_line(ln)
     else if kind == "kimi" then lc_aie_parse_kimi_json_line(ln)
+    else if kind == "claude" then lc_aie_parse_claude_json_line(ln)
     else lc_aie_parse_agy_stream_line(ln)
 
 priv fn lc_aie_emit_jsonl_go(kind: str, xs, ftxt: str, tin: int, tout: int, rep: int, err: str, cid: str, emitted: int, got_res: int) = match xs
@@ -873,7 +1056,7 @@ priv fn lc_aie_pty_stream_raw(p, emitted: int, tries: int) =
 
 ## Live streaming execution: writes text deltas directly to stdout via emit+flush
 ## and finishes with __LC_USAGE__ JSON containing only provider-reported usage.
-## CLI providers (agy, codex, kimi-cli, grok-cli) stream live over std/pty.
+## CLI providers (agy, claude-cli, codex, kimi-cli, grok-cli) stream live over std/pty.
 fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: str, prompt_file: str, workdir: str, effort: str, mode: str, conv_id: str) -> str =
   if fs_path_exists(prompt_file) != 1 then
     lc_aie_emit_footer(0, 0, 0, 0, "Arquivo de prompt não encontrado: " + prompt_file)
@@ -882,7 +1065,7 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
     if count(prompt) == 0 then
       lc_aie_emit_footer(0, 0, 0, 0, "Prompt vazio")
     else if provider == "agy" then
-      let resolved = lc_aie_win_path(hio_resolve("agy")) in
+      let resolved = lc_aie_resolve_agy_bin() in
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "CLI agy (Antigravity) não encontrado no PATH")
       else
@@ -896,6 +1079,21 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
           let req_j = json_write(jv_obj([jv_field("event", jv_str("user")), jv_field("message", jv_obj([jv_field("content", jv_str(prompt))]))])) + "\r\n" in
           let wr = pty_write(p, req_j) in
           let rs = lc_aie_pty_stream_jsonl(p, "agy", "", "", 0, 0, 0, "", "", 0, 4800) in
+          lc_aie_emit_footer_cid(rs.ok, rs.tin, rs.tout, rs.rep, rs.err, rs.cid)
+    else if provider == "claude-cli" or provider == "claude" then
+      let resolved = lc_aie_resolve_claude_bin() in
+      if fs_path_exists(resolved) != 1 then
+        lc_aie_emit_footer(0, 0, 0, 0, "Claude Code CLI não encontrado no PATH")
+      else
+        let cmd = lc_aie_build_claude_cmdline(resolved, model, workdir, effort, mode, conv_id) in
+        let p = pty_run(cmd, 4096, 30) in
+        if p.ok != 1 then
+          let cl = pty_close(p) in
+          lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar Claude CLI via PTY: " + resolved)
+        else
+          let z0 = os_sleep_ms(150) in
+          let wr = pty_write(p, lc_aie_claude_user_msg(prompt) + "\r\n") in
+          let rs = lc_aie_pty_stream_jsonl(p, "claude", "", "", 0, 0, 0, "", "", 0, 4800) in
           lc_aie_emit_footer_cid(rs.ok, rs.tin, rs.tout, rs.rep, rs.err, rs.cid)
     else if provider == "codex" then
       let resolved = lc_aie_win_path(hio_resolve("codex")) in
@@ -1023,7 +1221,7 @@ fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, pr
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Arquivo de prompt não encontrado: " + prompt_file))]))
   else if provider == "agy" then
     let prompt = fs_read_file(prompt_file) in
-    let resolved = lc_aie_win_path(hio_resolve("agy")) in
+    let resolved = lc_aie_resolve_agy_bin() in
     if count(prompt) == 0 then
       json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("agy")), jv_field("err", jv_str("Prompt vazio"))]))
     else if fs_path_exists(resolved) != 1 then
@@ -1038,6 +1236,22 @@ fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, pr
         let req_j = json_write(jv_obj([jv_field("event", jv_str("user")), jv_field("message", jv_obj([jv_field("content", jv_str(prompt))]))])) + "\r\n" in
         let wr = pty_write(p, req_j) in
         lc_aie_cli_collect_json("agy", lc_aie_pty_collect_jsonl(p, "agy", "", "", "", 0, 0, 0, "", "", 4800))
+  else if provider == "claude-cli" or provider == "claude" then
+    let prompt = fs_read_file(prompt_file) in
+    let resolved = lc_aie_resolve_claude_bin() in
+    if count(prompt) == 0 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("claude-cli")), jv_field("err", jv_str("Prompt vazio"))]))
+    else if fs_path_exists(resolved) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("claude-cli")), jv_field("err", jv_str("Claude Code CLI não encontrado no PATH"))]))
+    else
+      let p = pty_run(lc_aie_build_claude_cmdline(resolved, model, ".", "medium", "auto", ""), 4096, 30) in
+      if p.ok != 1 then
+        let cl = pty_close(p) in
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("claude-cli")), jv_field("err", jv_str("Falha ao iniciar Claude CLI via PTY: " + resolved))]))
+      else
+        let z0 = os_sleep_ms(150) in
+        let wr = pty_write(p, lc_aie_claude_user_msg(prompt) + "\r\n") in
+        lc_aie_cli_collect_json("claude-cli", lc_aie_pty_collect_jsonl(p, "claude", "", "", "", 0, 0, 0, "", "", 4800))
   else if provider == "codex" then
     let resolved = lc_aie_win_path(hio_resolve("codex")) in
     let pf_w = lc_aie_win_path(prompt_file) in
@@ -1160,8 +1374,32 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
       "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Pronto\"}}",
       "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":55,\"output_tokens\":7}}"
     ], "", "", 0, 0, 0, "", "", 0) in
+    let cl_cmd = lc_aie_build_claude_cmdline("C:\\bin\\claude.exe", "claude-opus-5-5", "C:\\ws", "max", "Plan", "sid-cl-1") in
+    let cl_um = lc_aie_claude_user_msg("oi claude") in
+    let cl_d = lc_aie_parse_claude_json_line("{\"type\":\"stream_event\",\"session_id\":\"s-c\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Oi \"}}}") in
+    let cl_a = lc_aie_parse_claude_json_line("{\"type\":\"assistant\",\"session_id\":\"s-c\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Oi Claude\"}]}}") in
+    let cl_r = lc_aie_parse_claude_json_line("{\"type\":\"result\",\"is_error\":false,\"result\":\"Oi Claude\",\"session_id\":\"s-c\",\"usage\":{\"input_tokens\":120,\"output_tokens\":15}}") in
+    let cl_e = lc_aie_parse_claude_json_line("{\"type\":\"result\",\"is_error\":true,\"errors\":[\"auth expired\"],\"session_id\":\"s-c\"}") in
+    let col_cl = lc_aie_collect_jsonl_go("claude", [
+      "{\"type\":\"stream_event\",\"session_id\":\"s-c\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Oi \"}}}",
+      "{\"type\":\"stream_event\",\"session_id\":\"s-c\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Claude\"}}}",
+      "{\"type\":\"assistant\",\"session_id\":\"s-c\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Oi Claude\"}]}}",
+      "{\"type\":\"result\",\"is_error\":false,\"result\":\"Oi Claude\",\"session_id\":\"s-c\",\"usage\":{\"input_tokens\":120,\"output_tokens\":15}}"
+    ], "", "", 0, 0, 0, "", "", 0) in
     lc_aie_needs_key("agy") == 0 and lc_aie_is_process_cli("agy") == 1 and
+    lc_aie_is_process_cli("claude-cli") == 1 and lc_aie_needs_key("claude-cli") == 0 and
     lc_aie_needs_key("kimi-cli") == 0 and lc_aie_needs_key("grok-cli") == 0 and
+    str_find(cl_cmd, "--output-format stream-json", 0) >= 0 and
+    str_find(cl_cmd, "--include-partial-messages", 0) >= 0 and
+    str_find(cl_cmd, "--permission-mode plan", 0) >= 0 and
+    str_find(cl_cmd, "--model claude-opus-5-5", 0) >= 0 and
+    str_find(cl_cmd, "--effort max", 0) >= 0 and
+    str_find(cl_cmd, "--resume sid-cl-1", 0) >= 0 and
+    str_find(cl_um, "\"type\":\"user\"", 0) >= 0 and str_find(cl_um, "oi claude", 0) >= 0 and
+    cl_d.delta == "Oi " and cl_a.delta == "" and cl_a.final_text == "Oi Claude" and
+    cl_r.tin == 120 and cl_r.tout == 15 and cl_r.rep == 1 and cl_r.is_result == 1 and
+    cl_e.err == "auth expired" and cl_e.is_result == 1 and
+    col_cl.acc == "Oi Claude" and col_cl.tin == 120 and col_cl.tout == 15 and col_cl.cid == "s-c" and col_cl.got_res == 1 and
     lc_aie_default_base("agy") == "" and p_delta.delta == "Oi AGY" and
     p_res.final_text == "Done" and p_res.tin == 42 and p_res.tout == 19 and
     p_res.rep == 1 and p_res.is_result == 1 and

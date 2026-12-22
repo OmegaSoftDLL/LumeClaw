@@ -16,6 +16,7 @@ use core/security/taint_guard
 use core/security/policy_engine
 use runtime/router/budget_guard
 use runtime/providers/model_discovery
+use orchestration/pipelines/pipeline_engine
 
 priv fn lc_dth_find_last(s: str, needle: str, pos: int, last: int) -> int =
     let idx = str_find(s, needle, pos) in
@@ -33,7 +34,7 @@ fn lc_dth_estimate_cost_micro(provider: str, model: str, tin: int, tout: int) ->
   else if provider == "ollama" or provider == "lmstudio" then 0
   else
     let raw =
-      if provider == "anthropic" or provider == "grok" or provider == "grok-cli" then
+      if provider == "anthropic" or provider == "claude-cli" or provider == "claude" or provider == "grok" or provider == "grok-cli" then
         (safe_in * 3000 + safe_out * 15000) / 1000
       else if provider == "gemini" or provider == "agy" then
         (safe_in * 1250 + safe_out * 5000) / 1000
@@ -221,11 +222,20 @@ priv fn lc_dth_fmt_race_cand(lbl: str, c) -> str =
     let ok = json_bool(json_get(c, "ok")) in
     let ec = json_int(json_get(c, "exit_code")) in
     let dm = json_int(json_get(c, "dur_ms")) in
+    let sc = json_int(json_get(c, "score")) in
+    let ds = json_str(json_get(c, "diff_stat")) in
     let out = json_str(json_get(c, "out")) in
     let err = json_str(json_get(c, "err")) in
-    lbl + " (" + tag + "): " + (if ok then "OK" else "Falha") + " | exit=" + str(ec) + " | " + str(dm) + "ms" +
+    lbl + " (" + tag + "): " + (if ok then "OK" else "Falha") + " | score=" + str(sc) + " | exit=" + str(ec) + " | " + str(dm) + "ms" +
+    (if count(ds) > 0 then " | diff=" + ds else "") +
     (if count(out) > 0 then "\n  Saída: " + slice(out, 0, 180) else "") +
     (if count(err) > 0 then "\n  Erro: " + slice(err, 0, 180) else "")
+
+priv fn lc_dth_fmt_race_arr_go(arr, i: int, n: int, acc: str) -> str =
+  if i >= n then acc
+  else
+    let s = lc_dth_fmt_race_cand("Cand " + str(i + 1), json_at(arr, i)) in
+    lc_dth_fmt_race_arr_go(arr, i + 1, n, if count(acc) == 0 then s else acc + "\n" + s)
 
 priv fn lc_dth_fmt_kb_hits_go(arr, i: int, n: int, acc: str) -> str =
   if i >= n then acc
@@ -252,11 +262,18 @@ fn lc_dth_fmt_night_shift(j: str) -> str =
   if not p.ok or not json_bool(json_get(p.value, "ok")) then
     "Falha no Night Shift: " + slice(j, 0, 200)
   else
+    let vc = json_int(json_get(p.value, "vault_configured")) in
+    let vt = json_int(json_get(p.value, "vault_total")) in
+    let np = json_bool(json_get(p.value, "npmrc_plaintext")) in
+    let fd = json_str(json_get(p.value, "failure_details")) in
+    let aw = json_str(json_get(p.value, "audit_warnings")) in
     "Night Shift (4 tarefas reais)\n" +
     "1) todo-scan: " + str(json_int(json_get(p.value, "todo_findings"))) + " marcador(es) em " + str(json_int(json_get(p.value, "todo_files_scanned"))) + " arquivo(s)\n" +
     "2) repo-audit: trust=" + json_str(json_get(p.value, "trust_status")) + " | dirty=" + str(json_int(json_get(p.value, "dirty_files"))) + "\n" +
     "3) worktree-drafts: " + str(json_int(json_get(p.value, "pending_worktrees"))) + " worktree(s) pendente(s)\n" +
-    "4) memory-consolidate: flight_runs=" + str(json_int(json_get(p.value, "flight_runs"))) + " (falhas=" + str(json_int(json_get(p.value, "flight_failures"))) + ") | spend=" + str(json_int(json_get(p.value, "spend_micro"))) + "u$\n" +
+    "4) vault & falhas: " + str(vc) + "/" + str(vt) + " chaves | npmrc_plain=" + (if np then "SIM" else "nao") + " | flight_runs=" + str(json_int(json_get(p.value, "flight_runs"))) + " (falhas=" + str(json_int(json_get(p.value, "flight_failures"))) + ")\n" +
+    (if count(fd) > 0 then "Falhas recentes:\n" + fd + "\n" else "") +
+    (if count(aw) > 0 then "Alertas audit:\n" + aw + "\n" else "") +
     "Digest: " + json_str(json_get(p.value, "digest_path"))
 
 fn lc_dth_fmt_race(j: str) -> str =
@@ -274,13 +291,20 @@ fn lc_dth_fmt_race(j: str) -> str =
       "Erro: " + json_str(json_get(p.value, "err"))
     else
       let win = json_str(json_get(p.value, "winner")) in
+      let wsc = json_int(json_get(p.value, "winner_score")) in
       let wbr = json_str(json_get(p.value, "winner_branch")) in
-      let s1 = lc_dth_fmt_race_cand("Candidato 1", json_get(p.value, "cand1")) in
-      let s2 = lc_dth_fmt_race_cand("Candidato 2", json_get(p.value, "cand2")) in
-      "Corrida: " + rid + " | Status: " + st_s + "\nVencedor: " + (if count(win) > 0 then win else "nenhum") +
+      let par = json_bool(json_get(p.value, "parallel")) in
+      let carr = json_get(p.value, "candidates") in
+      let body = if json_kind(carr) == "arr" and json_len(carr) > 0 then
+        lc_dth_fmt_race_arr_go(carr, 0, json_len(carr), "")
+      else
+        let s1 = lc_dth_fmt_race_cand("Candidato 1", json_get(p.value, "cand1")) in
+        let s2 = lc_dth_fmt_race_cand("Candidato 2", json_get(p.value, "cand2")) in
+        s1 + (if count(s2) > 0 then "\n" + s2 else "") in
+      "Corrida: " + rid + " | Status: " + st_s + (if par then " (paralelo)" else "") +
+      "\nVencedor: " + (if count(win) > 0 then win else "nenhum") + (if wsc > 0 then " (score=" + str(wsc) + ")" else "") +
       (if count(wbr) > 0 then "\nBranch preservada para merge: " + wbr else "") +
-      (if count(s1) > 0 then "\n" + s1 else "") +
-      (if count(s2) > 0 then "\n" + s2 else "")
+      (if count(body) > 0 then "\n" + body else "")
 
 priv fn lc_dth_fmt_fleet_files_go(arr, i: int, n: int, acc: str) -> str =
   if i >= n then acc
@@ -603,9 +627,26 @@ fn lc_dth_poll_all(st) =
         let sp = lc_dth_split_usage(r.job.buf) in
         let body = lc_redact_text(if count(sp.text) > 0 then sp.text else sp.err) in
         let ok_p = if sp.ok == 1 and count(sp.text) > 0 then "completed" else "failed" in
-        let add_m = if s22.db_ok == 1 then lc_dbx_pipe_msg_add(s22.db, s22.pipe_active_id, s22.pipe_round_num, "assistant:" + s22.pipe_kind, slice(body, 0, 600)) else 0 in
+        let pspec = lc_pipe_phase_spec(s22.pipe_kind, s22.pipe_round_num) in
+        let art_note = if ok_p == "completed" and str_find(pspec.artifact, "..", 0) < 0 and str_find(s22.pipe_active_id, "..", 0) < 0 then
+          let d0 = s22.repo_scan_dir + "\\.lumeclaw" in
+          let m0 = if fs_path_exists(d0) == 1 then 1 else fs_mkdir(d0) in
+          let d1 = d0 + "\\pipelines" in
+          let m1 = if fs_path_exists(d1) == 1 then 1 else fs_mkdir(d1) in
+          let d2 = d1 + "\\" + s22.pipe_kind in
+          let m2 = if fs_path_exists(d2) == 1 then 1 else fs_mkdir(d2) in
+          let d3 = d2 + "\\" + s22.pipe_active_id in
+          let m3 = if fs_path_exists(d3) == 1 then 1 else fs_mkdir(d3) in
+          let art_file = if str_find(pspec.artifact, "/", 0) >= 0 then
+            let lp = str_split(pspec.artifact, "/") in
+            let last_f = lc_dth_last_seg(lp, pspec.artifact) in d3 + "\\" + last_f
+          else d3 + "\\" + pspec.artifact in
+          let wf = if m0 == 1 and m1 == 1 and m2 == 1 and m3 == 1 then fs_write_sync(art_file, body) else 0 in
+          if wf == 1 then "\n[artefato salvo: " + art_file + "]" else ""
+        else "" in
+        let add_m = if s22.db_ok == 1 then lc_dbx_pipe_msg_add(s22.db, s22.pipe_active_id, s22.pipe_round_num, "assistant:" + s22.pipe_kind, slice(body, 0, 500) + art_note) else 0 in
         let add_r = if s22.db_ok == 1 then (sqlite_query(s22.db, "INSERT INTO harness_rounds (id, project_id, round_num, status, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'));", ["rd-" + str(s22.seq_counter + 1), s22.pipe_active_id, str(s22.pipe_round_num), ok_p])).ok else 0 in
-        {s22 with pipe_job: r.job, seq_counter: s22.seq_counter + 1, pipe_msgs_text: if s22.db_ok == 1 then lc_dbx_pipe_msgs_text(s22.db, s22.pipe_active_id) else s22.pipe_msgs_text, rounds_list: if s22.db_ok == 1 then lc_pdb_list_text(s22.db, "SELECT id, project_id, round_num, status FROM harness_rounds ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhum round.") else s22.rounds_list, status_note: "Pipeline fase " + ok_p} in
+        {s22 with pipe_job: r.job, seq_counter: s22.seq_counter + 1, pipe_msgs_text: if s22.db_ok == 1 then lc_dbx_pipe_msgs_text(s22.db, s22.pipe_active_id) else s22.pipe_msgs_text, rounds_list: if s22.db_ok == 1 then lc_pdb_list_text(s22.db, "SELECT id, project_id, round_num, status FROM harness_rounds ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhum round.") else s22.rounds_list, status_note: "Pipeline fase " + ok_p + (if count(art_note) > 0 then " | artefato: " + pspec.artifact else "")} in
   let s24 =
     if s23.wf_job.active != 1 then s23
     else
@@ -625,7 +666,20 @@ fn lc_dth_poll_all(st) =
       else
         let sp = lc_dth_split_usage(r.job.buf) in
         let body = lc_redact_text(if count(sp.text) > 0 then sp.text else sp.err) in
-        if r.job.tag == "summary" then
+        if count(r.job.tag) > 8 and slice(r.job.tag, 0, 8) == "compact:" then
+          let csid = slice(r.job.tag, 8, count(r.job.tag)) in
+          let sv = if s24.db_ok == 1 and sp.ok == 1 and count(sp.text) > 0 then lc_pdb_set_setting(s24.db, "chat_summary:" + csid, slice(body, 0, 1200)) else 0 in
+          let lane_n = if csid == "desktop-lane-1" then 1 else if csid == "desktop-lane-2" then 2 else if csid == "desktop-lane-3" then 3 else if csid == "desktop-lane-4" then 4 else 0 in
+          let lmd = if sv == 1 and lane_n > 0 then lc_pdb_load_chat_md(s24.db, csid, "") else "" in
+          {s24 with
+            mem_job: r.job,
+            chat_md: if sv == 1 and lane_n == 1 and count(lmd) > 0 then lmd else s24.chat_md,
+            lane2_md: if sv == 1 and lane_n == 2 and count(lmd) > 0 then lmd else s24.lane2_md,
+            lane3_md: if sv == 1 and lane_n == 3 and count(lmd) > 0 then lmd else s24.lane3_md,
+            lane4_md: if sv == 1 and lane_n == 4 and count(lmd) > 0 then lmd else s24.lane4_md,
+            status_note: if sv == 1 then "Resumo de compactação atualizado pelo modelo" else "Compactação manteve resumo determinístico"
+          }
+        else if r.job.tag == "summary" then
           let ins = if s24.db_ok == 1 and sp.ok == 1 and count(sp.text) > 0 then lc_repo_memory_insert(s24.db, "sum-" + str(s24.seq_counter + 1), "workspace", "ws-desktop", "L1", slice(body, 0, 1200)) else 0 in
           let mdir = s24.repo_scan_dir + "\\memory" in
           let mk = if sp.ok == 1 and count(sp.text) > 0 then (if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir)) else 0 in
@@ -667,27 +721,125 @@ fn lc_dth_poll_all(st) =
         else s27.ollama_model in
         let wo = if s27.db_ok == 1 and next_mdl != s27.ollama_model then lc_pdb_set_setting(s27.db, "ollama_model", next_mdl) else 0 in
         {s27 with models_job: r.job, models_cache_json: mg.map_json, models_sync_note: mg.summary, ollama_model: next_mdl, status_note: mg.summary} in
-  if s28.wr_job.active != 1 then s28
+  let s29 = lc_dth_poll_wr_wave(s28) in
+  s29
+
+priv fn lc_dth_last_seg(xs, fallback: str) -> str = match xs
+  Nil => fallback
+  Cons(h, Nil) => if count(h) > 0 then h else fallback
+  Cons(_, t) => lc_dth_last_seg(t, fallback)
+
+priv fn lc_dth_poll_wr_list(entries, prev_out: str, failed_ids, db_ok: int, db) = match entries
+  Nil => {still: Nil, prev_out: prev_out, failed_ids: failed_ids, finished: 0}
+  Cons(e, rest) =>
+    let tail = lc_dth_poll_wr_list(rest, prev_out, failed_ids, db_ok, db) in
+    let r = lc_ajob_poll(e.job) in
+    if r.done != 1 then
+      {still: Cons({nid: e.nid, job: r.job}, tail.still), prev_out: tail.prev_out, failed_ids: tail.failed_ids, finished: tail.finished}
+    else
+      let sp = lc_dth_split_usage(r.job.buf) in
+      let body = lc_redact_text(if count(sp.text) > 0 then sp.text else r.job.buf) in
+      let ok_w = sp.ok == 1 and count(body) > 0 in
+      let np = slice(tail.prev_out + "\n[" + e.nid + (if ok_w then ":ok] " else ":failed] ") + slice(body, 0, 300), 0, 1400) in
+      let nf = if ok_w then tail.failed_ids else Cons(e.nid, tail.failed_ids) in
+      {still: tail.still, prev_out: np, failed_ids: nf, finished: tail.finished + 1}
+
+priv fn lc_dth_poll_wr_wave(st) =
+  if st.wr_active_jobs != Nil then
+    let pr = lc_dth_poll_wr_list(st.wr_active_jobs, st.wr_prev_out, st.wr_failed_ids, st.db_ok, st.db) in
+    let s1 = {st with wr_active_jobs: pr.still, wr_prev_out: pr.prev_out, wr_failed_ids: pr.failed_ids} in
+    if pr.still == Nil then lc_dth_wr_start_next_wave(s1)
+    else {s1 with status_note: "War-Room wave em paralelo... (" + str(st.wr_step_idx) + "/" + str(st.wr_total_steps) + ")"}
+  else if st.wr_job.active != 1 then st
   else
-    let r = lc_ajob_poll(s28.wr_job) in
+    let r = lc_ajob_poll(st.wr_job) in
     if r.done != 1 then
       let preview = lc_redact_text(lc_dth_strip_marker_preview(r.job.buf)) in
-      {s28 with wr_job: r.job, status_note: "War-Room [" + str(s28.wr_step_idx) + "/" + str(s28.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
+      {st with wr_job: r.job, status_note: "War-Room [" + str(st.wr_step_idx) + "/" + str(st.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
     else
       let sp = lc_dth_split_usage(r.job.buf) in
       let body = lc_redact_text(sp.text) in
       let ok_w = sp.ok == 1 and count(body) > 0 in
       if ok_w then
-        let nxt_prev = slice(s28.wr_prev_out + "\n" + body, 0, 1200) in
-        let s_next = {s28 with wr_job: r.job, wr_prev_out: nxt_prev} in
-        lc_dth_wr_advance(s_next)
+        let nxt_prev = slice(st.wr_prev_out + "\n" + body, 0, 1200) in
+        lc_dth_wr_advance({st with wr_job: r.job, wr_prev_out: nxt_prev})
       else
         let snip = slice(if count(body) > 0 then body else sp.err, 0, 120) in
-        let u = if s28.db_ok == 1 and count(s28.wr_run_id) > 0 then
-          sqlite_query(s28.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [s28.wr_run_id, snip])
+        let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+          sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip])
         else {ok: 0, rows: Nil} in
-        let log_t = if s28.db_ok == 1 then lc_pdb_list_text(s28.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s28.wr_wave_log in
-        {s28 with wr_job: r.job, wr_queue: Nil, wr_wave_log: log_t, status_note: "War-Room run " + s28.wr_run_id + ": failed"}
+        let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+        {st with wr_job: r.job, wr_queue: Nil, wr_waves: Nil, wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": failed"}
+
+priv fn lc_dth_wr_spawn_wave_nodes(st, nids, active_acc) = match nids
+  Nil => {st: st, active: active_acc}
+  Cons(nid, rest) =>
+    let nd = lc_dth_find_wr_node(st.wr_node_specs, nid) in
+    let step_n = st.wr_step_idx + 1 in
+    if lc_dgb_has_failed_upstream(st.wr_edge_specs, st.wr_failed_ids, nid) == 1 then
+      lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[skipped:" + nid + "] upstream failed"}, rest, active_acc)
+    else if nd.kind == "rag" then
+      let rag_ctx = if st.db_ok == 1 then lc_dbx_rag_query_text(st.db, nd.label) else "" in
+      lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_rag_note: rag_ctx, wr_prev_out: st.wr_prev_out + "\n[rag:" + nd.id + "] " + rag_ctx}, rest, active_acc)
+    else if nd.kind == "gate" then
+      let tn = lc_taint_scan_injection(st.wr_prev_out) in
+      let pl = lc_pol_evaluate("operator", "wr-gate", st.repo_scan_dir, 0) in
+      let must_key = if count(nd.note) > 5 and slice(nd.note, 0, 5) == "must:" then slice(nd.note, 5, count(nd.note)) else "" in
+      let crit_ok = if count(must_key) > 0 then (if str_find(st.wr_prev_out, must_key, 0) >= 0 then 1 else 0)
+        else if count(st.wr_prev_out) > 0 and str_find(st.wr_prev_out, "[ERRO]", 0) < 0 then 1 else 0 in
+      if tn.suspicious == 1 or pl.allowed != 1 or crit_ok != 1 then
+        let why = if tn.suspicious == 1 then "taint detected" else if pl.allowed != 1 then pl.decision else "gate criterion not met" in
+        lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[gate:" + nd.id + ":failed:" + why + "]"}, rest, active_acc)
+      else
+        lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + "\n[gate:" + nd.id + ":ok]"}, rest, active_acc)
+    else if nd.kind == "output" then
+      let out_snip = "\n[output:" + nd.id + "] " + slice(st.wr_prev_out, 0, 200) in
+      lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + out_snip}, rest, active_acc)
+    else if nd.kind == "terminal" then
+      let bash_on = st.perm_bypass == 1 or str_find(st.perm_states_str, "[Bash=1]", 0) >= 0 in
+      let why_blk = if st.ks_engaged == 1 then "kill-switch active"
+        else if not bash_on then "Bash permission disabled"
+        else if lc_dth_safe_shell_cmd(nd.note) != 1 then "unsafe or placeholder command"
+        else "" in
+      if count(why_blk) > 0 then
+        lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[terminal:" + nd.id + ":blocked:" + why_blk + "]"}, rest, active_acc)
+      else
+        let sh_bin = if os_platform() == "windows" then lc_ajob_win_path(hio_resolve("cmd")) else lc_ajob_win_path(hio_resolve("sh")) in
+        let eff_sh = if count(sh_bin) > 0 then sh_bin else (if os_platform() == "windows" then "cmd" else "sh") in
+        let flag = if os_platform() == "windows" then " /c " else " -c " in
+        let tj = lc_ajob_start("wr", nd.id, lc_ajob_q(eff_sh) + flag + nd.note, "", 90, 24) in
+        if tj.active == 1 then
+          lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n}, rest, Cons({nid: nd.id, job: tj}, active_acc))
+        else
+          lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[terminal:" + nd.id + ":spawn_fail]"}, rest, active_acc)
+    else
+      let role_hint = if nd.kind == "repo" then "Inspect repository structure and cite files. "
+        else if nd.kind == "prompt" then "Decompose goal into concrete steps. "
+        else "Act as specialist agent. " in
+      let np = role_hint + "War-Room node [" + nd.id + "/" + nd.kind + "]: " + nd.label + " (" + nd.note + ")" + (if count(st.wr_prev_out) > 0 then "\nPrior context:\n" + slice(st.wr_prev_out, 0, 800) else "") in
+      let wj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, np, "wr-" + st.wr_run_id + "-" + nd.id, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+      if wj.active == 1 then
+        lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n}, rest, Cons({nid: nd.id, job: wj}, active_acc))
+      else
+        lc_dth_wr_spawn_wave_nodes({st with wr_step_idx: step_n, wr_failed_ids: Cons(nid, st.wr_failed_ids), wr_prev_out: st.wr_prev_out + "\n[node:" + nd.id + ":spawn_fail]"}, rest, active_acc)
+
+fn lc_dth_wr_start_next_wave(st) = match st.wr_waves
+  Nil =>
+    let has_fail = st.wr_failed_ids != Nil in
+    let final_st = if has_fail then "failed" else "completed" in
+    let snip = slice(st.wr_prev_out, 0, 120) in
+    let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+      sqlite_query(st.db, "UPDATE swarm_runs SET status = ?3, goal = goal || ' | out=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip, final_st])
+    else {ok: 0, rows: Nil} in
+    let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+    {st with wr_active_jobs: Nil, wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": " + final_st}
+  Cons(wave, rest_waves) =>
+    let res = lc_dth_wr_spawn_wave_nodes({st with wr_waves: rest_waves}, wave, Nil) in
+    let log_t = if res.st.db_ok == 1 then lc_pdb_list_text(res.st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else res.st.wr_wave_log in
+    if res.active == Nil then
+      lc_dth_wr_start_next_wave({res.st with wr_wave_log: log_t})
+    else
+      {res.st with wr_active_jobs: res.active, wr_wave_log: log_t, status_note: "War-Room wave iniciada em paralelo (" + str(res.st.wr_step_idx) + "/" + str(res.st.wr_total_steps) + ")"}
 
 fn lc_dth_find_wr_node(specs, nid: str) = match specs
   Nil => {ok: 0, id: nid, kind: "agent", label: nid, note: ""}
@@ -822,9 +974,29 @@ fn lc_dth_export_diagnostics(st) -> str =
   if ok == 1 then out_p else ""
 
 fn lc_dth_all_providers() = [
-  "codex", "agy", "grok-cli", "kimi-cli",
+  "agy", "claude-cli", "codex", "grok-cli", "kimi-cli",
   "anthropic", "openai", "gemini", "ollama", "lmstudio",
   "openrouter", "deepseek", "qwen", "kimi", "grok", "zai", "minimax"
+]
+
+fn lc_dth_provider_options() = [
+  ui_option("agy", "AGY (Antigravity CLI)"),
+  ui_option("claude-cli", "Claude Code CLI"),
+  ui_option("codex", "Codex CLI"),
+  ui_option("grok-cli", "Grok CLI"),
+  ui_option("kimi-cli", "Kimi CLI"),
+  ui_option("anthropic", "Anthropic API"),
+  ui_option("openai", "OpenAI API"),
+  ui_option("gemini", "Google Gemini"),
+  ui_option("ollama", "Ollama Local"),
+  ui_option("lmstudio", "LM Studio"),
+  ui_option("openrouter", "OpenRouter"),
+  ui_option("deepseek", "DeepSeek"),
+  ui_option("qwen", "Qwen"),
+  ui_option("kimi", "Kimi"),
+  ui_option("grok", "xAI Grok"),
+  ui_option("zai", "Z.ai GLM"),
+  ui_option("minimax", "MiniMax")
 ]
 
 priv fn lc_dth_ms_len(xs, acc: int) -> int = match xs
@@ -846,7 +1018,7 @@ priv fn lc_dth_ms_to_opts(xs, cap: int) =
     Cons(h, t) => Cons(ui_option(h.id, h.label), lc_dth_ms_to_opts(t, cap - 1))
 
 fn lc_dth_default_model_for(prov: str) -> str =
-  if prov == "agy" or prov == "codex" or prov == "kimi-cli" or prov == "grok-cli" then "default" else ""
+  if prov == "agy" or prov == "claude-cli" or prov == "claude" or prov == "codex" or prov == "kimi-cli" or prov == "grok-cli" then "default" else ""
 
 fn lc_dth_models_list_for(cache_json: str, prov: str) =
   let p = json_parse(cache_json) in

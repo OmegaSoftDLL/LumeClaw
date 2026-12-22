@@ -1,10 +1,10 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-22
-> **Phase Marker:** `LUMECLAW_V1_0_0_SEC8_MODEL_DISCOVERY_2026_12_22`
+> **Phase Marker:** `LUMECLAW_V1_0_0_CLAUDE_AGY_CF57C81_AUDIT_2026_12_22`
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
-> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline) — commits `024cc6a` (`--discover-models`, `40` live models across 4 CLIs) and `3a4fa22` (all 8 Section 8 audit items) rebuilt into `LUMECLAW-Setup-1.0.0.exe` (`4,531,399` B, SHA-256 `f9bfa8842a689463b3aef94fc80a383a7df4390045b167976321c66fa5f4733b`, matched in `release/SHA256SUMS`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`), `29` routes (unhosted surfaces disabled via `ui_disabled(true)`), `49` CLI cmds, `lumeclaw-release.exe --manifest-all build` `10/10` (`certs_present: 2`: `archmap` `f08a2a81...`, `installer` `65a6771f...`), gates `wave26` `8/8`, `wave27` `7/7`, `master` `10/10`, `--p0-self-test` `{"ok":true}`, installed `--headless-check` `boot_ms:945`. See honest remaining limits in `MASTER_TRACKING.md`.
+> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline; Section 8 audited `fd70bbe`) — current wave adds first-class **`claude-cli` + `agy`** (`--discover-models all`: **`54` live models across `5` CLIs**, incl. `claude-cli`: `14` via zero-token `control_request` `initialize` over `os_run_input_capture_timeout`, `agy`: `23`) and closes **`cf57c81` audit items 1–9**. Rebuilt into `LUMECLAW-Setup-1.0.0.exe` (`4,567,120` B, SHA-256 `5e1d029b9a01848c55745e4d97a4ae33bc6ce40cb25363f39933d941258ed812`, matched in `release/SHA256SUMS`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`), `29` routes (Item 10 unhosted surfaces disabled via `ui_disabled(true)`), `49` CLI cmds, `lumeclaw-release.exe --manifest-all build` `10/10` (`certs_present: 2`: `archmap` `6816347e...`, `installer` `65a6771f...`), `--p0-self-test` `{"ok":true}`, `--headless-check` `boot_ms:699` (build) / `789` (installed). See honest Item 10 limits in `MASTER_TRACKING.md`.
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 

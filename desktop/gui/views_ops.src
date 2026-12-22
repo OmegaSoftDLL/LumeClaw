@@ -114,29 +114,13 @@ fn lc_view_chat(st, cb) =
     else if st.active_lane == 4 then st.lane4_md
     else st.chat_md in
   let streaming = st.chat_job.active == 1 in
-  let prov_opts = [
-    ui_option("agy", "AGY (Antigravity)"),
-    ui_option("ollama", "Ollama Local"),
-    ui_option("lmstudio", "LM Studio"),
-    ui_option("openai", "OpenAI"),
-    ui_option("anthropic", "Anthropic"),
-    ui_option("openrouter", "OpenRouter"),
-    ui_option("gemini", "Gemini"),
-    ui_option("deepseek", "DeepSeek"),
-    ui_option("qwen", "Qwen"),
-    ui_option("kimi", "Kimi"),
-    ui_option("kimi-cli", "Kimi CLI"),
-    ui_option("grok", "Grok"),
-    ui_option("grok-cli", "Grok CLI"),
-    ui_option("zai", "Z.ai GLM"),
-    ui_option("minimax", "MiniMax"),
-    ui_option("codex", "Codex CLI")
-  ] in
+  let prov_opts = lc_dth_provider_options() in
   let eff_opts = [
     ui_option("low", "low"),
     ui_option("medium", "medium"),
     ui_option("high", "high"),
-    ui_option("xhigh", "xhigh")
+    ui_option("xhigh", "xhigh"),
+    ui_option("max", "max")
   ] in
   ui_col([ui_gap(8), ui_grow(1)], [
     ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [

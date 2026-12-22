@@ -1,5 +1,32 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-22 (First-Class `claude-cli` + `agy`, `cf57c81` Audit Items 1–9 & Release `1.0.0` Sync)
+
+- **First-Class `claude-cli` & `agy` + Zero-Token Discovery:**
+  - Added full `claude-cli` driver (`--output-format stream-json --verbose --input-format stream-json --include-partial-messages`, stdin JSONL, zero prompt on argv) + Windows `claude.exe` / `agy.exe` detection (`live_drivers.src` detects `claude 2.1.356` & `agy 1.6.2`).
+  - Switched `lc_aie_discover_claude_cli_models` from `pty_run` (truncated 189 KB response in ConPTY) to `os_run_input_capture_timeout` + fixed `[W0006]` brace escaping using `chr(123)`/`chr(125)`. Deleted leftover `std_process_stdin_probe`.
+  - Live `--discover-models claude-cli`: `ok:true, source:"claude-cli-init", count:14` (`claude-opus-5-6`, `claude-fable-5-2`, `claude-sonnet-5-6`, `claude-haiku-5-5`, ...; zero tokens spent).
+  - Live `--discover-models all`: **`total_models:54, providers_synced:5`** (`agy`: `23`, `claude-cli`: `14`, `codex`: `9`, `grok-cli`: `4`, `kimi-cli`: `4`; `ollama`/`lmstudio` offline locally).
+  - Shared 17-provider picker (`lc_dth_provider_options()`) + `max` effort across Chat, Settings, Arena, Scheduler, Usage/Codeburn, and SubAgents.
+- **`cf57c81` Audit Items 1–9 Closed** (clearly distinct from `docs/11` Section 8, which audited `fd70bbe`):
+  1. `chat-rewind` (`lc_pdb_rewind_session`) fixed to `ORDER BY rowid DESC`; `chat-checkpoint` reads real `.git/HEAD` SHA.
+  2. Async model-assisted compaction (`compact:<sid>` -> `chat_summary:<sid>`) with deterministic fallback.
+  3. Night Shift expanded to 7 trust markers, failed `flight_runs`, `audit_log` warnings, Vault hygiene, markdown digest, and daemon scheduler (`night_shift_enabled`/`night_shift_interval_min`).
+  4. Parallel 2–4 candidate `--race-worktree` via `std/pty` + diff-based scoring + merge winner (dirty-tree refusal kept).
+  5. War Room true parallel topological waves (`lc_dgb_kahn_waves`, `wr_active_jobs`).
+  6. Distinct phases for `architecture-review` (1..11), `development-v2` (1..17), and `bug` (1..9), plus real artifact writes to `<repo>\.lumeclaw\pipelines\<kind>\<id>\<artifact>`.
+  7. `kb-search` composite `PRIMARY KEY (chunk_id, provider)`, `512` dims, `500`-chunk corpus, and async scope switch.
+  8. ArchMap comment stripping, multi-line JS/TS `from`, `require()`, Go `import (...)`, Rust `mod`, PHP, Ruby; raised caps (`80`/`120`).
+  9. Per-device Keychain Ed25519 mesh receipt (`lct_os_random(32)` -> `MESH_DEVICE_ED25519_SEED_HEX`) + `device_pubkey_hex`.
+  - Item 10 remains honestly open/disabled (`ui_disabled(true)`): visual Chromium/WebMCP DOM, microphone/local Whisper, Telegram/Discord/Slack/WhatsApp bots, ambient OCR/DVR, Open Design canvas, signed fleet blockmap; OS `winsqlite3.dll` lacks C `sqlite-vec`; pure-Lume parser lacks C `tree-sitter`; Kanban trigger targets `main`; omnichannel table has no gateway bus.
+- **Build, Verify & Packaging:**
+  - `lume check --full runtime/providers/ai_live_exec.src`: `OK`, `0` errors, `0` warnings.
+  - Rebuilt `lumeclaw-archmap.exe` (`316,928` B, `6816347e...`, `badge:"verified"`), `lumeclaw-cli.exe` (`3,021,312` B, `af274138...`), `lumeclaw-daemon.exe` (`2,541,568` B, `30438900...`), `lumeclaw-desktop.exe` (`7,071,232` B, `e74987ff...`), `lumeclaw-installer.exe` (`686,080` B, `65a6771f...`, `badge:"verified"`).
+  - Live checks: daemon `--self-test` `{"ok":true}`, desktop `--p0-self-test` `{"ok":true}`, `--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:699`.
+  - `BUILD_HASH_ALL_MATCH=True`, `SUMS_CRLF=0`, `lumeclaw-release.exe --manifest-all build` (`found:10, expected:10, certs_present:2, complete:true`).
+  - Rebuilt `release/LUMECLAW-Setup-1.0.0.exe` (**`4,567,120` B**, SHA-256 `5e1d029b9a01848c55745e4d97a4ae33bc6ce40cb25363f39933d941258ed812`, `RELEASE_HASH_MATCH=True`, `RELEASE_SUMS_CRLF=0`).
+  - Isolated silent E2E PASS (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, SHA-256 match on `cli`/`daemon`/`desktop`/`archmap`, `command_count:49`, `--discover-models claude-cli` `count:14`, daemon `--self-test` `ok:true`, `ISO_P0={"ok":true}`, `ISO_HL boot_ms:789`, `ISO_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`, `DIR_STILL_EXISTS=False`). `docs/11` untouched & unstaged.
+
 ## 2026-12-22 (Live Model Discovery `024cc6a` + Section 8 Audit Fixes `3a4fa22` & Release `1.0.0` Sync)
 
 - **Live Model Discovery (`024cc6a`, `13 files, +787/-117`):** Added `--discover-models` CLI (#43) with parsers for `codex` (`models_cache.json` + `config.toml`), `agy models`, `grok models`, `kimi` (`config.toml`), OpenAI/Anthropic/OpenRouter/Gemini/Ollama/LMStudio; `-m`/`effort` forwarding to `codex`, `grok-cli`, `kimi-cli`, `agy`; dynamic `ui_select` pickers + Refresh buttons in Chat, Settings, SubAgents, Arena; auto-refresh on boot & Vault save. Live verified on host: **`40` models across 4 CLIs** (`codex`: `9` led by `gpt-6.3-astra`; `agy`: `23` led by `gemini-4-neon-high`; `grok-cli`: `4` led by `grok-4.7`; `kimi-cli`: `4` led by `kimi-code/kimi-for-coding`; `ollama`: offline locally).

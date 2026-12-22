@@ -39,16 +39,20 @@ fn lc_view_cog_real(st, cb) =
       lc_ui_tab_btn(st.cog_tab, "calibration", "Frota & Calibração", act("cog-cal"))
     ]),
     if st.cog_tab == "race" then
-      lc_ui_section_card("Worktree Race (2 Candidatos + Adoção por Merge)", "Cria branches/worktrees isolados, preserva o vencedor e permite adotar (--no-ff) ou descartar", [
+      lc_ui_section_card("Worktree Race (Até 4 Candidatos em Paralelo + Score por Diff)", "Executa worktrees isolados simultaneamente, pontua exit + diff e permite merge (--no-ff) ou descarte", [
         ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
           ui_input([ui_id("rc-cmd"), ui_grow(1)], "cand1: lume --version", st.race_cmd_draft, fn(s) => inp("race-cmd", s)),
-          ui_input([ui_id("rc-cmd2"), ui_grow(1)], "cand2: git status --short", st.race_cmd2_draft, fn(s) => inp("race-cmd2", s)),
-          ui_button_main([ui_click(act("race-run-real"))], if st.race_job.active == 1 then "Rodando..." else "Executar Race Real"),
+          ui_input([ui_id("rc-cmd2"), ui_grow(1)], "cand2: git status --short", st.race_cmd2_draft, fn(s) => inp("race-cmd2", s))
+        ]),
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_input([ui_id("rc-cmd3"), ui_grow(1)], "cand3 (opcional)", st.race_cmd3_draft, fn(s) => inp("race-cmd3", s)),
+          ui_input([ui_id("rc-cmd4"), ui_grow(1)], "cand4 (opcional)", st.race_cmd4_draft, fn(s) => inp("race-cmd4", s)),
+          ui_button_main([ui_click(act("race-run-real"))], if st.race_job.active == 1 then "Rodando..." else "Executar Race Paralela"),
           ui_button([ui_click(act("race-adopt")), ui_disabled(count(st.race_last_id) == 0 or count(st.race_last_winner) == 0 or st.race_last_winner == "none")], "Adotar Vencedor (Merge)"),
           ui_button_quiet([ui_click(act("race-discard")), ui_disabled(count(st.race_last_id) == 0)], "Descartar Corrida"),
           ui_button([ui_click(act("git-worktree-list"))], "Listar Worktrees")
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(165)], "text", st.race_status)
+        ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.race_status)
       ])
     else if st.cog_tab == "darwin" then
       lc_ui_section_card("Darwin-Gödel Evolver (Avaliação & Promoção)", "Registra hipótese, avalia via eval_suites e promove/reverte status em SQLite", [
@@ -101,9 +105,15 @@ fn lc_view_cog_real(st, cb) =
         ])
       ])
     else
-      lc_ui_section_card("Night Shift (4 Tarefas Reais)", "todo-scan, repo-audit (confiança + git status), worktree-drafts e memory-consolidate (digest em memory/night-shift-digest.md)", [
+      lc_ui_section_card("Night Shift (4 Tarefas Reais + Agenda do Daemon)", "todo-scan, repo-audit (confiança + git status), worktree-drafts e memory-consolidate (falhas + vault + digest)", [
         ui_text(st.night_briefing),
-        ui_row([ui_gap(8)], [ui_button_main([ui_click(act("night-shift"))], "Rodar Night Shift (4 Tarefas)")])
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_button_main([ui_click(act("night-shift"))], "Rodar Night Shift (4 Tarefas)"),
+          ui_button([ui_click(act("ns-toggle-sched"))], if st.ns_enabled == 1 then "Agenda Daemon: ON" else "Agenda Daemon: OFF"),
+          ui_input([ui_id("ns-iv"), ui_width(88)], "360", st.ns_interval_min, fn(s) => inp("ns-iv", s)),
+          ui_label([ui_size(11), ui_fg(tk_muted())], "min"),
+          ui_button([ui_click(act("ns-save-sched"))], "Salvar Agenda")
+        ])
       ])
   ])
 
@@ -278,9 +288,9 @@ fn lc_view_logs_real(st, cb) =
 fn lc_view_help_real(st, cb) =
   let act = cb.act in
   let nav = cb.nav in
-  let md_manual = "## Manual Operacional LUMECLAW v1.0.0 (Honesto)\n\nApp desktop nativo em Lume (`std/uikit` + `std/uidraw`, SQLite v178 do sistema operacional, OS Keychain via `std/keychain`).\n\n### O que executa ao vivo neste binário\n- **Auth Gate:** Argon2id (`std/password`) com lockout persistido, TOTP RFC 6238 opcional (`pendência 571`: `std/hash` não é constant-time) e senhas mascaradas com olhinho.\n- **Vault:** armazena segredos no OS Keychain (`std/keychain`) com olhinho e audita `.npmrc`.\n- **Chat:** 4 lanes, provedores HTTP/SSE/NDJSON e CLIs (`agy`, `codex`, `grok-cli` JSONL limpo; `kimi-cli` ainda usa `-p`), fila FIFO por lane, anexos lidos/redigidos, Budget Guard e Adversarial Guard.\n- **Terminais:** 8 abas ConPTY (`T1`..`T8`) com `Abrir Shell` interativo ou comando único.\n- **Permissões:** 12 switches + Datalog dinâmico com caminhos reais e Kill Switch.\n- **Operação & Inteligência:** SubAgentes (107 seeds + botão `Executar`), Skills dinâmicas em disco, Kanban/CardModal, Tasks, Agendador (cron + triggers + daemon contínuo `--loop ... 0`), Arena paralela, Codeburn (custo estimado micro-USD), RAG local (ingestão async via `--kb-ingest`), Memória (`SOUL/USER/RULES/MEMORY.md` + `Resumos`/`Dreaming` via IA + Obsidian), Memory Graph async, ArchMap dinâmico, War-Room Kahn (`terminal`/`rag`/`gate`/`agent`/`output`), Flight Recorder Ed25519 + OTLP async, Eval Lab e Race 2 candidatos (`--race-worktree`).\n\n### Limitações conhecidas (ainda parciais)\n- **Pipeline & Workflows:** executam worker IA por fase/receita, sem orquestrador autônomo multi-coder/evaluator completo.\n- **Browser & Apps:** sem Chromium/WebView2; usa fetch sanitizado SSRF + projeção `ui://`.\n- **Ambient DVR:** captura títulos de janelas sob demanda via PowerShell (sem WinRT OCR).\n- **Voz:** HTTP Whisper (OpenAI/Groq) com chave no Keychain; sem microfone ou Whisper local.\n- **Canais (TG/DC/SL/WA):** flags locais + tokens no Vault; sem polling/webhook contínuo.\n- **Certificados:** `2/10` binários `badge: verified` (`archmap`, `installer`); demais aguardam correção `[K0014]` na Lume." in
+  let md_manual = "## Manual Operacional LUMECLAW v1.0.0 (Honesto)\n\nApp desktop nativo em Lume (`std/uikit` + `std/uidraw`, SQLite v178 do sistema operacional, OS Keychain via `std/keychain`).\n\n### O que executa ao vivo neste binário\n- **Auth Gate:** Argon2id (`std/password`) com lockout persistido, TOTP RFC 6238 opcional (`pendência 571`: `std/hash` não é constant-time) e senhas mascaradas com olhinho.\n- **Vault:** armazena segredos no OS Keychain (`std/keychain`) com olhinho e audita `.npmrc`.\n- **Chat:** 4 lanes, provedores HTTP/SSE/NDJSON e CLIs (`agy`, `claude-cli`, `codex`, `grok-cli` JSONL; `kimi-cli` via `kimi acp` JSON-RPC por stdin), descoberta dinâmica de modelos (`--discover-models`), fila FIFO por lane, anexos lidos/redigidos, compactação real (`lc_pdb_compact_session`), Budget Guard e Adversarial Guard.\n- **Terminais:** 8 abas ConPTY (`T1`..`T8`) com `Abrir Shell` interativo ou comando único.\n- **Permissões:** 12 switches + Datalog dinâmico com caminhos reais e Kill Switch.\n- **Operação & Inteligência:** SubAgentes (107 seeds + botão `Executar`), Skills dinâmicas em disco, Kanban/CardModal, Tasks, Agendador (cron + triggers + daemon contínuo `--loop ... 0`), Arena paralela, Codeburn (custo estimado micro-USD), RAG local (ingestão async via `--kb-ingest`), Memória (`SOUL/USER/RULES/MEMORY.md` + `Resumos`/`Dreaming` via IA + Obsidian), Memory Graph async, ArchMap dinâmico, War-Room Kahn (`terminal`/`rag`/`gate`/`agent`/`output`), Flight Recorder Ed25519 + OTLP async, Eval Lab e Race 2 candidatos (`--race-worktree`).\n\n### Limitações conhecidas (ainda parciais)\n- **Pipeline & Workflows:** executam worker IA por fase/receita, sem orquestrador autônomo multi-coder/evaluator completo.\n- **Browser & Apps:** sem Chromium/WebView2; usa fetch sanitizado SSRF + projeção `ui://`.\n- **Ambient DVR:** captura títulos de janelas sob demanda via PowerShell (sem WinRT OCR).\n- **Voz:** HTTP Whisper (OpenAI/Groq) com chave no Keychain; sem microfone ou Whisper local.\n- **Canais (TG/DC/SL/WA):** flags locais + tokens no Vault; sem polling/webhook contínuo.\n- **Certificados:** `2/10` binários `badge: verified` (`archmap`, `installer`); demais aguardam correção `[K0014]` na Lume." in
   let md_keys = "## Atalhos & Slash Commands\n\n### Atalhos Globais\n- **Ctrl+K** -- Command Palette (rotas, workspaces, sessões e skills)\n- **F1** -- Abrir este Manual\n- **Ctrl+L** -- Bloquear sessão (Argon2id)\n- **Alt+M** -- Sondar áudio WASAPI\n\n### Slash Commands no Chat\n- `/help` -- Manual\n- `/diff` -- Visual Diff Git\n- `/arena` -- Arena paralela\n- `/meetings` -- Reuniões\n- `/health` -- Saúde & Kill Switch\n- `/checkpoint` -- Flight Recorder" in
-  let md_fix = "## Solução de Problemas\n\n- **Provedor retorna 401:** abra **Vault** e salve a chave (A-Z, 0-9 e _, 2-64 chars) no OS Keychain.\n- **CLI `agy`, `codex`, `kimi` ou `grok` ausente:** instale no PATH e clique **Re-escanear CLIs** em **Configurações**.\n- **Ação bloqueada por permissão:** confira os switches em **Permissões**.\n- **Selo Ed25519 recusado no Flight Recorder:** execute ao menos um turno de chat ou ação que gere spans em `flight_spans`.\n- **Ciclo detectado no War-Room:** a ordenação topológica Kahn bloqueia DAGs com ciclo." in
+  let md_fix = "## Solução de Problemas\n\n- **Provedor retorna 401:** abra **Vault** e salve a chave (A-Z, 0-9 e _, 2-64 chars) no OS Keychain.\n- **CLI `agy`, `claude`, `codex`, `kimi` ou `grok` ausente:** instale no PATH e clique **Re-escanear CLIs** em **Configurações**.\n- **Ação bloqueada por permissão:** confira os switches em **Permissões**.\n- **Selo Ed25519 recusado no Flight Recorder:** execute ao menos um turno de chat ou ação que gere spans em `flight_spans`.\n- **Ciclo detectado no War-Room:** a ordenação topológica Kahn bloqueia DAGs com ciclo." in
   ui_col([ui_gap(10), ui_grow(1)], [
     lc_ui_page_header("Ajuda & Manual (F1)", "Guia do que o binário executa e limitações conhecidas", "info", "F1", []),
     ui_row([ui_gap(6), ui_wrap()], [

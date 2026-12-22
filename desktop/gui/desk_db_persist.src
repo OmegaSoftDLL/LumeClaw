@@ -186,36 +186,40 @@ fn lc_pdb_load_chat_md(db, sid: str, empty_md: str) -> str =
     else body
 
 fn lc_pdb_rewind_session(db, sid: str, keep_count: int) -> int =
-  let r = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid ASC LIMIT CAST(?2 AS INTEGER));", [sid, str(if keep_count < 0 then 0 else keep_count)]) in
+  let safe_k = if keep_count < 0 then 0 else keep_count in
+  let r = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid DESC LIMIT CAST(?2 AS INTEGER));", [sid, str(safe_k)]) in
   r.ok
 
-priv fn lc_pdb_compact_lines(rows, acc: str, cnt: int) = match rows
-  Nil => {text: acc, cnt: cnt}
+priv fn lc_pdb_compact_lines(rows, acc: str, raw_acc: str, cnt: int) = match rows
+  Nil => {text: acc, raw: raw_acc, cnt: cnt}
   Cons(row, rest) => match row
     Cons(role, Cons(content, m)) =>
       let piece = role + ": " + slice(content, 0, 120) in
       let next_acc = if count(acc) == 0 then piece else acc + " | " + piece in
-      lc_pdb_compact_lines(rest, slice(next_acc, 0, 1200), cnt + 1)
-    _ => lc_pdb_compact_lines(rest, acc, cnt)
+      let rpiece = role + ": " + slice(content, 0, 300) in
+      let next_raw = if count(raw_acc) == 0 then rpiece else raw_acc + "\n" + rpiece in
+      lc_pdb_compact_lines(rest, slice(next_acc, 0, 1200), slice(next_raw, 0, 2400), cnt + 1)
+    _ => lc_pdb_compact_lines(rest, acc, raw_acc, cnt)
 
-## Real chat compaction: summarizes dropped older messages into chat_summary:<sid>
-## and preserves the keep_recent MOST RECENT messages (ORDER BY rowid DESC).
+## Real chat compaction: summarizes dropped older messages into chat_summary:<sid>,
+## returns dropped_text for async model-assisted summarization, and preserves the
+## keep_recent MOST RECENT messages (ORDER BY rowid DESC).
 fn lc_pdb_compact_session(db, sid: str, keep_recent: int) =
   let kr = if keep_recent < 2 then 2 else keep_recent in
   let kr_s = str(kr) in
   let prior = lc_pdb_get_setting(db, "chat_summary:" + sid, "") in
   let q = sqlite_query(db, "SELECT role, content FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid DESC LIMIT CAST(?2 AS INTEGER)) ORDER BY rowid ASC LIMIT 40;", [sid, kr_s]) in
   if q.ok != 1 then
-    {ok: 0, dropped: 0, summary: prior}
+    {ok: 0, dropped: 0, summary: prior, dropped_text: ""}
   else
-    let cl = lc_pdb_compact_lines(q.rows, "", 0) in
+    let cl = lc_pdb_compact_lines(q.rows, "", "", 0) in
     if cl.cnt == 0 then
-      {ok: 1, dropped: 0, summary: prior}
+      {ok: 1, dropped: 0, summary: prior, dropped_text: ""}
     else
       let merged = slice(if count(prior) > 0 then prior + " | " + cl.text else cl.text, 0, 1200) in
       let sv = lc_pdb_set_setting(db, "chat_summary:" + sid, merged) in
       let d = sqlite_query(db, "DELETE FROM messages WHERE session_id = ?1 AND rowid NOT IN (SELECT rowid FROM messages WHERE session_id = ?1 ORDER BY rowid DESC LIMIT CAST(?2 AS INTEGER));", [sid, kr_s]) in
-      {ok: if sv == 1 and d.ok == 1 then 1 else 0, dropped: cl.cnt, summary: merged}
+      {ok: if sv == 1 and d.ok == 1 then 1 else 0, dropped: cl.cnt, summary: merged, dropped_text: cl.raw}
 
 ## --- Kanban (Multi-Board + Full Card Metadata + Events + Attachments) ---
 
@@ -396,10 +400,17 @@ fn test_lc_pdb_compact_keeps_recent_and_summarizes_past() =
     let cnt = lc_pdb_count(db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [sid]) in
     let md = lc_pdb_load_chat_md(db, sid, "EMPTY") in
     let sum = lc_pdb_get_setting(db, "chat_summary:" + sid, "") in
+    let rw = lc_pdb_rewind_session(db, sid, 1) in
+    let cnt_rw = lc_pdb_count(db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [sid]) in
+    let md_rw = lc_pdb_load_chat_md(db, sid, "EMPTY") in
     let cl = sqlite_close(db) in
     a1 == 1 and a2 == 1 and a3 == 1 and a4 == 1 and a5 == 1 and a6 == 1 and cl == 1 and
     cmp.ok == 1 and cmp.dropped == 4 and cnt == 2 and
+    str_find(cmp.dropped_text, "alpha-first-question", 0) >= 0 and
     str_find(sum, "alpha-first-question", 0) >= 0 and
     str_find(md, "epsilon-recent-1", 0) >= 0 and
     str_find(md, "zeta-recent-2", 0) >= 0 and
-    str_find(md, "Resumo compactado:", 0) >= 0
+    str_find(md, "Resumo compactado:", 0) >= 0 and
+    rw == 1 and cnt_rw == 1 and
+    str_find(md_rw, "zeta-recent-2", 0) >= 0 and
+    str_find(md_rw, "epsilon-recent-1", 0) < 0

@@ -15,8 +15,28 @@ priv fn lc_drv_trim_cr(s: str) -> str =
     else
         s
 
+priv fn lc_drv_resolve_cli(prog: str) -> str =
+    if os_platform() == "windows" and prog == "claude" then
+        let ad = os_getenv("APPDATA") in
+        let c1 = if count(ad) > 0 then ad + "\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" else "" in
+        let c2 = if count(ad) > 0 then ad + "\\npm\\node_modules\\@anthropic-ai\\claude-code-win32-x64\\claude.exe" else "" in
+        if count(c1) > 0 and fs_path_exists(c1) == 1 then c1
+        else if count(c2) > 0 and fs_path_exists(c2) == 1 then c2
+        else hio_resolve(prog)
+    else if os_platform() == "windows" and prog == "agy" then
+        let lad = os_getenv("LOCALAPPDATA") in
+        let ad = os_getenv("APPDATA") in
+        let c1 = if count(lad) > 0 then lad + "\\agy\\bin\\agy.exe" else "" in
+        let c2 = if count(ad) > 0 then ad + "\\npm\\agy.cmd" else "" in
+        let r = hio_resolve(prog) in
+        if fs_path_exists(r) == 1 then r
+        else if count(c1) > 0 and fs_path_exists(c1) == 1 then c1
+        else if count(c2) > 0 and fs_path_exists(c2) == 1 then c2
+        else r
+    else hio_resolve(prog)
+
 fn lc_drv_probe_cli(prog: str) =
-    let resolved = hio_resolve(prog) in
+    let resolved = lc_drv_resolve_cli(prog) in
     if fs_path_exists(resolved) != 1 then
         {name: prog, available: 0, version: ""}
     else

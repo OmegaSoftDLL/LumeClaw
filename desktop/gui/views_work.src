@@ -328,7 +328,7 @@ fn lc_view_scheduler_real(st, cb) =
           ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
             ui_input([ui_id("sc-nm"), ui_width(180)], "Nome da agenda...", st.sched_name_draft, fn(s) => inp("sched-name", s)),
             ui_input([ui_id("sched-in"), ui_width(135), ui_submit(act("sched-add"))], "0 9 * * 1-5", st.cron_draft, fn(s) => inp("cron", s)),
-            ui_input([ui_id("sc-pv"), ui_width(110)], "ollama", st.sched_prov_draft, fn(s) => inp("sched-prov", s)),
+            ui_select([ui_width(155)], lc_dth_provider_options(), st.sched_prov_draft, fn(v) => inp("sched-prov", v)),
             ui_input([ui_id("sc-pr"), ui_grow(1)], "Prompt executado quando o cron vencer...", st.sched_prompt_draft, fn(s) => inp("sched-prompt", s)),
             ui_button_main([ui_click(act("sched-add"))], "Salvar Cron")
           ]),

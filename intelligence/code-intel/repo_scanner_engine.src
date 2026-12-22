@@ -89,10 +89,10 @@ priv fn lc_rscan_scan_file(path: str, acc) =
   let layer = lc_rg_layer_of(path) in
   let ls = lc_rscan_add_layer_seen(acc.seen, layer) in
   let b = lc_rscan_bump_layer(acc, layer) in
-  let n_items = if acc.item_cnt < 24 then
+  let n_items = if acc.item_cnt < 80 then
     Cons({path: path, lang: lang, layer: layer, lines: lines, fns: fns, imports: uses, targets: tgts}, acc.items)
   else acc.items in
-  let n_icnt = if acc.item_cnt < 24 then acc.item_cnt + 1 else acc.item_cnt in
+  let n_icnt = if acc.item_cnt < 80 then acc.item_cnt + 1 else acc.item_cnt in
   {
     b with
     files: b.files + 1,
@@ -201,7 +201,7 @@ fn lc_rscan_dir_json(root_dir: str, max_depth: int, max_files: int) -> str =
   let a = r.acc in
   let avg_imp_x100 = if a.files > 0 then (a.imports * 100) / a.files else 0 in
   let ordered = lc_rscan_rev_list(a.items, Nil) in
-  let edges_jv = lc_rscan_build_edges_jv(ordered, ordered, Nil, 32) in
+  let edges_jv = lc_rscan_build_edges_jv(ordered, ordered, Nil, 120) in
   let comm = jv_obj([
     jv_field("core", jv_int(a.c_core)),
     jv_field("runtime", jv_int(a.c_runtime)),

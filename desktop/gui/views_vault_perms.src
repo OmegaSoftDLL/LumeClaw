@@ -182,29 +182,13 @@ fn lc_view_permissions_real(st, cb) =
 fn lc_view_settings_real(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
-  let prov_opts = [
-    ui_option("agy", "AGY (Antigravity CLI)"),
-    ui_option("ollama", "Ollama Local"),
-    ui_option("lmstudio", "LM Studio Local"),
-    ui_option("openai", "OpenAI API"),
-    ui_option("anthropic", "Anthropic API"),
-    ui_option("openrouter", "OpenRouter"),
-    ui_option("gemini", "Google Gemini"),
-    ui_option("deepseek", "DeepSeek"),
-    ui_option("qwen", "Qwen DashScope"),
-    ui_option("kimi", "Kimi Moonshot"),
-    ui_option("kimi-cli", "Kimi CLI"),
-    ui_option("grok", "xAI Grok"),
-    ui_option("grok-cli", "Grok CLI"),
-    ui_option("zai", "Z.ai GLM"),
-    ui_option("minimax", "MiniMax"),
-    ui_option("codex", "Codex CLI")
-  ] in
+  let prov_opts = lc_dth_provider_options() in
   let eff_opts = [
     ui_option("low", "Low"),
     ui_option("medium", "Medium"),
     ui_option("high", "High"),
-    ui_option("xhigh", "XHigh")
+    ui_option("xhigh", "XHigh"),
+    ui_option("max", "Max")
   ] in
   ui_col([ui_gap(12), ui_grow(1)], [
     lc_ui_page_header("Configurações", "Orquestrador, Modelos, Swarm, Budget Guard, Canais Companion & Segurança", "settings", "v1.0.0", [
