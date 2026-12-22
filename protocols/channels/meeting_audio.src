@@ -1,0 +1,60 @@
+## protocols/channels/meeting_audio.src -- Native WASAPI PCM audio probe and
+## 16-bit signed energy/peak metering over std/audio (zero drivers/DLLs).
+use std/audio
+use std/json
+
+fn lc_aud_abs16(s: int) -> int
+  requires s >= 0 - 32768 and s <= 32767
+  ensures result >= 0 and result <= 32768
+= if s < 0 then 0 - s else s
+
+fn lc_aud_level_pct(peak: int) -> int
+  requires peak >= 0 and peak <= 32768
+  ensures result >= 0 and result <= 100
+= (peak * 100) / 32768
+
+law lc_aud_abs_neg_max() = lc_aud_abs16(0 - 32768) == 32768
+law lc_aud_level_zero() = lc_aud_level_pct(0) == 0
+law lc_aud_level_full() = lc_aud_level_pct(32768) == 100
+
+priv fn lc_aud_s16le(pcm, off: int) -> int =
+    let lo = buf_get(pcm, off) in
+    let hi = buf_get(pcm, off + 1) in
+    let u = lo + hi * 256 in
+    if u >= 32768 then
+        u - 65536
+    else
+        u
+
+priv fn lc_aud_peak_go(pcm, off: int, n_bytes: int, best: int) -> int =
+    if off + 1 >= n_bytes then
+        best
+    else
+        let v = lc_aud_s16le(pcm, off) in
+        let clamped = if v < 0 - 32768 then 0 - 32768 else if v > 32767 then 32767 else v in
+        let a = lc_aud_abs16(clamped) in
+        lc_aud_peak_go(pcm, off + 2, n_bytes, if a > best then a else best)
+
+fn lc_aud_pcm16_peak(pcm, n_bytes: int) -> int = if n_bytes < 2 then 0 else lc_aud_peak_go(pcm, 0, n_bytes, 0)
+
+fn lc_aud_probe_json() -> str =
+  let m = audio_get_mute() in
+  json_write(jv_obj([
+    jv_field("platform", jv_str(os_platform())),
+    jv_field("mute_state", jv_int(m)),
+    jv_field("has_output_device", jv_bool(m >= 0)),
+    jv_field("wasapi_ready", jv_bool(os_platform() == "windows" and m >= 0))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_aud_probe_and_pcm_peak() =
+    let j = lc_aud_probe_json() in
+    let p = json_parse(j) in
+    let b0 = buf_new(4) in
+    let b1 = buf_set(b0, 0, 0) in
+    let b2 = buf_set(b1, 1, 64) in
+    let b3 = buf_set(b2, 2, 0) in
+    let b4 = buf_set(b3, 3, 192) in
+    let pk = lc_aud_pcm16_peak(b4, 4) in
+    p.ok and pk == 16384 and lc_aud_level_pct(pk) == 50 and lc_aud_pcm16_peak(b4, 0) == 0

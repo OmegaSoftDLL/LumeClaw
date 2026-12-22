@@ -9,10 +9,10 @@ use protocols/mcp/mcp_stdio
 use protocols/mcp/mcp_2026_spec
 use orchestration/agents_catalog
 
-fn lc_mcpsrv_supported_count() -> int = 6
+fn lc_mcpsrv_supported_count() -> int = 10
 
 fn lc_mcpsrv_is_supported(server_name: str) -> int =
-    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" or server_name == "knowledge-base" or server_name == "lumeclaw-skills" or server_name == "lumeclaw-pipeline-control" then
+    if server_name == "lumeclaw-kanban" or server_name == "lumeclaw-agents" or server_name == "memory-search" or server_name == "knowledge-base" or server_name == "lumeclaw-skills" or server_name == "lumeclaw-pipeline-control" or server_name == "lumeclaw-swarm" or server_name == "lumeclaw-dynamic-workflows" or server_name == "repo-graph" or server_name == "lumeclaw-preview" then
         1
     else
         0
@@ -37,7 +37,11 @@ fn lc_mcpsrv_version_json() -> str =
       jv_str("memory-search"),
       jv_str("knowledge-base"),
       jv_str("lumeclaw-skills"),
-      jv_str("lumeclaw-pipeline-control")
+      jv_str("lumeclaw-pipeline-control"),
+      jv_str("lumeclaw-swarm"),
+      jv_str("lumeclaw-dynamic-workflows"),
+      jv_str("repo-graph"),
+      jv_str("lumeclaw-preview")
     ])),
     jv_field("seed_agents", jv_int(lc_agcat_seed_total())),
     jv_field("platform", jv_str(os_platform()))
@@ -113,7 +117,7 @@ fn lc_mcpsrv_dispatch() -> str =
   if argc <= 1 then lc_mcpsrv_version_json()
   else
     let cmd = os_arg_at(1) in
-    if cmd == "--version" then lc_mcpsrv_version_json()
+    if cmd == "--version" or cmd == "--list-servers" then lc_mcpsrv_version_json()
     else if cmd == "--self-test" then lc_mcpsrv_self_test_json()
     else if cmd == "--oneshot" and argc >= 5 then lc_mcpsrv_oneshot(os_arg_at(2), os_arg_at(3), os_arg_at(4), 0)
     else if cmd == "--oneshot-framed" and argc >= 5 then lc_mcpsrv_oneshot(os_arg_at(2), os_arg_at(3), os_arg_at(4), 1)

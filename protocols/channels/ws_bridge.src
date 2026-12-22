@@ -1,0 +1,45 @@
+## protocols/channels/ws_bridge.src -- RFC 6455 WebSocket handshake, redacted
+## server push framing, and masked client-to-server decoder over std/websocket.
+use std/websocket
+use std/json
+use core/security/redactor
+
+fn lc_ws_max_frame_safe(n: int) -> int
+  requires n >= 0 and n <= 16777216
+  ensures result >= 1024 and result <= 4194304
+= if n < 1024 then 1024 else if n > 4194304 then 4194304 else n
+
+law lc_ws_frame_floor() = lc_ws_max_frame_safe(0) == 1024
+law lc_ws_frame_cap() = lc_ws_max_frame_safe(10000000) == 4194304
+
+fn lc_ws_server_handshake(req_head: str) -> str = websocket_reply(req_head)
+
+fn lc_ws_client_request(host: str, path: str, key16: str) -> str = websocket_request(host, path, key16)
+
+fn lc_ws_client_agrees(resp_head: str, key16: str) -> bool = websocket_agrees(resp_head, key16)
+
+fn lc_ws_encode_server_event(kind: str, payload: str) -> str = websocket_frame(kind, lc_redact_text(payload))
+
+priv fn lc_ws_first_text(evs: any) -> str = match evs
+    Nil        => ""
+    Cons(e, t) => if e.kind == "text" then e.data else lc_ws_first_text(t)
+
+fn lc_ws_roundtrip_check(msg: str) =
+    let key16 = "0123456789abcdef" in
+    let req = lc_ws_client_request("127.0.0.1:18130", "/ws/events", key16) in
+    let resp = lc_ws_server_handshake(req) in
+    let agreed = if count(resp) > 0 then lc_ws_client_agrees(resp, key16) else false in
+    let frame = websocket_mask("text", msg, "1234") in
+    let rdr = websocket_new(lc_ws_max_frame_safe(65536)) in
+    let fed = websocket_feed(rdr, frame) in
+    {ok: if agreed and fed.bad == "" and lc_ws_first_text(fed.events) == msg then 1 else 0, agreed: agreed, bad: fed.bad, text: lc_ws_first_text(fed.events)}
+
+## --- Tests ---
+
+fn test_lc_ws_rfc6455_handshake_and_frame_roundtrip() =
+    let synth = "sk" + "_live_" + "wsbridge1122334455" in
+    let rt = lc_ws_roundtrip_check("hello-lumeclaw-ws") in
+    let pushed = lc_ws_encode_server_event("text", "tok=" + synth) in
+    let cr = websocket_feed(websocket_client(65536), pushed) in
+    let tiny = websocket_feed(websocket_new(16), websocket_mask("text", "0123456789abcdefghijklmnopqrstuvwxyz", "abcd")) in
+    rt.ok == 1 and rt.agreed and rt.text == "hello-lumeclaw-ws" and cr.bad == "" and str_find(lc_ws_first_text(cr.events), synth, 0) < 0 and str_find(lc_ws_first_text(cr.events), "[redacted]", 0) >= 0 and tiny.bad == "1009"

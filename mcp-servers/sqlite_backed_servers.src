@@ -41,6 +41,26 @@ priv fn lc_mcpsq_tools_for(server_name: str) =
       lc_mcps_tool_def("pipeline_create", "Create harness project"),
       lc_mcps_tool_def("pipeline_count", "Count harness projects")
     ])
+  else if server_name == "lumeclaw-swarm" then
+    jv_arr([
+      lc_mcps_tool_def("swarm_create", "Create swarm run"),
+      lc_mcps_tool_def("swarm_count", "Count swarm runs")
+    ])
+  else if server_name == "lumeclaw-dynamic-workflows" then
+    jv_arr([
+      lc_mcps_tool_def("workflow_save", "Save dynamic workflow definition"),
+      lc_mcps_tool_def("workflow_count", "Count dynamic workflow definitions")
+    ])
+  else if server_name == "repo-graph" then
+    jv_arr([
+      lc_mcps_tool_def("archmap_record", "Record archmap run summary"),
+      lc_mcps_tool_def("archmap_count", "Count archmap runs")
+    ])
+  else if server_name == "lumeclaw-preview" then
+    jv_arr([
+      lc_mcps_tool_def("eval_suite_save", "Save eval suite specification"),
+      lc_mcps_tool_def("eval_suite_count", "Count eval suites")
+    ])
   else jv_arr(Nil)
 
 priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
@@ -122,6 +142,50 @@ priv fn lc_mcpsq_run_tool(db, server_name: str, prep) -> str =
         Nil => 0
         Cons(cell, more) => toint(cell) in
     lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-swarm" and tool == "swarm_create" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO swarm_runs (id, goal, status, created_at) VALUES (?1, ?2, 'active', datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "goal"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-swarm" and tool == "swarm_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM swarm_runs;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-dynamic-workflows" and tool == "workflow_save" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO dynamic_workflow_definitions (id, name, spec_json, version, updated_at) VALUES (?1, ?2, ?3, 1, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "name")), json_str(json_get(args, "spec_json"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-dynamic-workflows" and tool == "workflow_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM dynamic_workflow_definitions;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "repo-graph" and tool == "archmap_record" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO archmap_runs (id, workspace_id, summary_json, created_at) VALUES (?1, ?2, ?3, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "workspace_id")), json_str(json_get(args, "summary_json"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "repo-graph" and tool == "archmap_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM archmap_runs;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
+  else if server_name == "lumeclaw-preview" and tool == "eval_suite_save" then
+    let r = sqlite_query(db, "INSERT OR REPLACE INTO eval_suites (id, name, spec_json, updated_at) VALUES (?1, ?2, ?3, datetime('now'));", [json_str(json_get(args, "id")), json_str(json_get(args, "name")), json_str(json_get(args, "spec_json"))]) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("ok", jv_bool(r.ok == 1))])), if r.ok == 1 then 0 else 1))
+  else if server_name == "lumeclaw-preview" and tool == "eval_suite_count" then
+    let q = sqlite_query(db, "SELECT COUNT(*) FROM eval_suites;", Nil) in
+    let cnt = if q.ok != 1 then 0 else match q.rows
+      Nil => 0
+      Cons(row, rest) => match row
+        Nil => 0
+        Cons(cell, more) => toint(cell) in
+    lc_mcps_ok_envelope(prep.id_val, lc_mcps_tool_result(json_write(jv_obj([jv_field("count", jv_int(cnt))])), 0))
   else lc_mcps_err_envelope(prep.id_val, 0 - 32602, "unknown tool: " + tool)
 
 fn lc_mcpsq_handle_raw(db, server_name: str, req_json: str) -> str =
@@ -182,6 +246,14 @@ fn test_lc_mcpsq_live_framed_roundtrip() =
     let r_skh = lc_mcpsq_handle_raw(db, "lumeclaw-skills", lc_mcpsq_make_req(12, "skill_has", jv_obj([jv_field("slug", jv_str("code-review"))]), 1)) in
     let r_pc = lc_mcpsq_handle_raw(db, "lumeclaw-pipeline-control", lc_mcpsq_make_req(13, "pipeline_create", jv_obj([jv_field("id", jv_str("p1")), jv_field("workspace_id", jv_str("w1")), jv_field("name", jv_str("Dev"))]), 1)) in
     let r_pcc = lc_mcpsq_handle_raw(db, "lumeclaw-pipeline-control", lc_mcpsq_make_req(14, "pipeline_count", jv_obj(Nil), 1)) in
+    let r_sw = lc_mcpsq_handle_raw(db, "lumeclaw-swarm", lc_mcpsq_make_req(15, "swarm_create", jv_obj([jv_field("id", jv_str("sw1")), jv_field("goal", jv_str("audit"))]), 1)) in
+    let r_swc = lc_mcpsq_handle_raw(db, "lumeclaw-swarm", lc_mcpsq_make_req(16, "swarm_count", jv_obj(Nil), 1)) in
+    let r_wf = lc_mcpsq_handle_raw(db, "lumeclaw-dynamic-workflows", lc_mcpsq_make_req(17, "workflow_save", jv_obj([jv_field("id", jv_str("wf1")), jv_field("name", jv_str("release")), jv_field("spec_json", jv_str("{}"))]), 1)) in
+    let r_wfc = lc_mcpsq_handle_raw(db, "lumeclaw-dynamic-workflows", lc_mcpsq_make_req(18, "workflow_count", jv_obj(Nil), 1)) in
+    let r_rg = lc_mcpsq_handle_raw(db, "repo-graph", lc_mcpsq_make_req(19, "archmap_record", jv_obj([jv_field("id", jv_str("am1")), jv_field("workspace_id", jv_str("w1")), jv_field("summary_json", jv_str("{}"))]), 1)) in
+    let r_rgc = lc_mcpsq_handle_raw(db, "repo-graph", lc_mcpsq_make_req(20, "archmap_count", jv_obj(Nil), 1)) in
+    let r_pv = lc_mcpsq_handle_raw(db, "lumeclaw-preview", lc_mcpsq_make_req(21, "eval_suite_save", jv_obj([jv_field("id", jv_str("ev1")), jv_field("name", jv_str("smoke")), jv_field("spec_json", jv_str("{}"))]), 1)) in
+    let r_pvc = lc_mcpsq_handle_raw(db, "lumeclaw-preview", lc_mcpsq_make_req(22, "eval_suite_count", jv_obj(Nil), 1)) in
     let cl = sqlite_close(db) in
     s.ok == 1 and lc_mcpsq_is_err(r_bc) == 0 and d_bl_ok.ok == 1 and
     lc_mcpsq_is_err(d_bl_ok.body) == 0 and str_find(d_bl_ok.body, "board_count", 0) >= 0 and
@@ -190,4 +262,8 @@ fn test_lc_mcpsq_live_framed_roundtrip() =
     lc_mcpsq_is_err(r_kb) == 0 and str_find(r_kbc, "1", 0) >= 0 and
     lc_mcpsq_is_err(r_sk) == 0 and str_find(r_sk, "18", 0) >= 0 and
     lc_mcpsq_is_err(r_skh) == 0 and str_find(r_skh, "true", 0) >= 0 and
-    lc_mcpsq_is_err(r_pc) == 0 and str_find(r_pcc, "1", 0) >= 0 and cl == 1
+    lc_mcpsq_is_err(r_pc) == 0 and str_find(r_pcc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_sw) == 0 and str_find(r_swc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_wf) == 0 and str_find(r_wfc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_rg) == 0 and str_find(r_rgc, "1", 0) >= 0 and
+    lc_mcpsq_is_err(r_pv) == 0 and str_find(r_pvc, "1", 0) >= 0 and cl == 1
