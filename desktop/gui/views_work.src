@@ -292,10 +292,26 @@ fn lc_view_scheduler_real(st, cb) =
       lc_view_tasks_real(st, cb)
     else if st.sched_tab == "triggers" then
       ui_col([ui_gap(10)], [
-        lc_ui_section_card("Novo Gatilho de Evento", "Avaliado pelo daemon no --tick / --loop com cooldown (event_triggers.src)", [
+        lc_ui_section_card("Novo Gatilho de Evento", "Avaliado pelo daemon no --tick / --loop com cooldown e glob (event_triggers.src)", [
           ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
-            ui_input([ui_id("tr-nm"), ui_width(180)], "Nome do gatilho", st.trig_name_draft, fn(s) => inp("trig-name", s)),
-            ui_input([ui_id("tr-pt"), ui_grow(1)], "Padrão (ex.: *.log ou git:push)", st.trig_pat_draft, fn(s) => inp("trig-pat", s)),
+            ui_input([ui_id("tr-nm"), ui_width(155)], "Nome do gatilho", st.trig_name_draft, fn(s) => inp("trig-name", s)),
+            ui_select([ui_width(150)], [
+              ui_option("log_pattern", "log_pattern"),
+              ui_option("folder_watch", "folder_watch"),
+              ui_option("git_commit", "git_commit"),
+              ui_option("meeting_finalized", "meeting_finalized"),
+              ui_option("omnichannel_keyword", "omnichannel_keyword")
+            ], st.trig_type_draft, fn(v) => inp("trig-type", v)),
+            ui_input([ui_id("tr-pt"), ui_grow(1)], "Padrão (ex.: *.log ou pasta/arquivo)", st.trig_pat_draft, fn(s) => inp("trig-pat", s))
+          ]),
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_select([ui_width(145)], [
+              ui_option("notify", "notify"),
+              ui_option("kanban_card", "kanban_card"),
+              ui_option("autopilot_goal", "autopilot_goal"),
+              ui_option("recipe", "recipe")
+            ], st.trig_action_draft, fn(v) => inp("trig-act", v)),
+            ui_input([ui_id("tr-at"), ui_grow(1)], "Texto da ação / título do card / meta...", st.trig_action_text_draft, fn(s) => inp("trig-act-txt", s)),
             ui_button_main([ui_click(act("trig-add"))], "+ Salvar Gatilho")
           ])
         ]),

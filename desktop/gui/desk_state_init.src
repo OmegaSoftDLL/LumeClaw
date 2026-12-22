@@ -10,6 +10,7 @@ use desktop/gui/desk_db_persist
 use desktop/gui/desk_db_ext
 use desktop/gui/seed_agents_data
 use desktop/gui/desk_graph_builder
+use desktop/gui/theme_tokens
 use runtime/router/hardware_fit
 use desktop/os-bridge/win32_live_bridge
 use core/auth/secrets_vault
@@ -267,7 +268,7 @@ fn lc_dsi_init_state(db_path: str) =
     a2a_skill_draft: "code-review",
     a2a_prompt_draft: "desktop check",
     mem_summary_text: "",
-    design_wcag_report: "WCAG 2.1 AA (zinc-950/text): OK",
+    design_wcag_report: lc_theme_wcag_audit_report(),
     pipe_active_id: "pipe-active",
     wf_active_id: "",
     wf_run_id: "",
@@ -343,7 +344,10 @@ fn lc_dsi_init_state(db_path: str) =
     sched_target_id: "",
     schedules_list: if db_ok == 1 then lc_dbx_sched_list_full(db) else "",
     trig_name_draft: "",
+    trig_type_draft: "log_pattern",
     trig_pat_draft: "",
+    trig_action_draft: "notify",
+    trig_action_text_draft: "",
     triggers_text: if db_ok == 1 then lc_dbx_triggers_text(db) else "",
     ## Arena
     arena_prompt: "",

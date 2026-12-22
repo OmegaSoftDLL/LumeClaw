@@ -222,10 +222,13 @@ fn lc_view_design_real(st, cb) =
   let dtcg = "[\n  " + lc_dlock_export_dtcg_json("bg", "#09090B") + ",\n  " + lc_dlock_export_dtcg_json("surface", "#18181B") + ",\n  " + lc_dlock_export_dtcg_json("accent", "#7C3AED") + ",\n  " + lc_dlock_export_dtcg_json("ok", "#10B981") + "\n]" in
   ui_col([ui_gap(12), ui_grow(1)], [
     lc_ui_page_header("LumeDesign Studio", "Tokens Zinc/Violet + Design Lock + Auditoria WCAG + Export CSS & W3C DTCG JSON", "edit", if st.design_lock == 1 then "LOCKED" else "EDITABLE", [
+      ui_button([ui_click(act("design-wcag"))], "Auditar WCAG"),
       ui_button_main([ui_click(act("design-export"))], "Exportar CSS/DTCG"),
       ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "DESBLOQUEAR DESIGN" else "TRAVAR DESIGN")
     ]),
-    ui_quiet(st.design_wcag_report),
+    lc_ui_section_card("Auditoria WCAG 2.1 AA (Cálculo Real sRGB)", "Contrastes calculados a partir dos hexadecimais do tema (theme_tokens.src)", [
+      ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.design_wcag_report)
+    ]),
     ui_row([ui_gap(10), ui_wrap()], [
       ui_card([ui_width(135), ui_bg(0xFF09090B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-950"), ui_quiet("#09090B")]),
       ui_card([ui_width(135), ui_bg(0xFF18181B), ui_border(0xFF27272A, 1)], [ui_label([ui_bold(), ui_fg(0xFFF4F4F5)], "zinc-900"), ui_quiet("#18181B")]),
@@ -243,7 +246,7 @@ fn lc_view_logs_real(st, cb) =
   ui_col([ui_gap(10), ui_grow(1)], [
     lc_ui_page_header("Logs & Auditoria", "SQLite audit_log, filtro, métricas Prometheus e exports CSV/JSON", "refresh", str(st.audit_count) + " audit", [
       ui_button([ui_click(act("logs-refresh"))], "Atualizar"),
-      ui_button([ui_click(act("logs-prom"))], "Prometheus"),
+      ui_button([ui_click(act("logs-prom"))], "Snapshot Prometheus (SQLite)"),
       ui_button([ui_click(act("logs-export-csv"))], "Exportar CSV"),
       ui_button([ui_click(act("logs-export-json"))], "Exportar JSON"),
       ui_button_main([ui_click(act("diag-export"))], "diagnostics.json")
@@ -258,7 +261,7 @@ fn lc_view_logs_real(st, cb) =
       lc_ui_kpi_tile("RAM Livre", str(st.avail_mb) + " MB", "de " + str(st.total_mb) + " MB", "ok", str(st.cores) + " cores", act("logs-refresh"))
     ]),
     lc_ui_section_card("Auditoria Recente", "Últimos eventos", [ui_code_numbered([ui_self("stretch"), ui_height(125)], "text", st.audit_list)]),
-    lc_ui_section_card("Prometheus (std/observe)", "Snapshot local 0.0.4 com tokens/custo reais do SQLite; endpoint HTTP em GET /metrics do Companion", [ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.prom_metrics)])
+    lc_ui_section_card("Snapshot Prometheus (SQLite)", "Snapshot local 0.0.4 com tokens/custo reais do SQLite (endpoint HTTP /metrics fica no Companion com Bearer)", [ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.prom_metrics)])
   ])
 
 fn lc_view_help_real(st, cb) =

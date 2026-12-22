@@ -23,6 +23,84 @@ law lc_theme_primary_text_passes_aa() = lc_theme_wcag_aa_ok(1820, 0) == 1
 law lc_theme_low_contrast_rejected() = lc_theme_wcag_aa_ok(250, 0) == 0
 law lc_theme_large_text_threshold() = lc_theme_wcag_aa_ok(320, 1) == 1
 
+priv fn lc_theme_hex_digit(c: int) -> int =
+  if c >= 48 and c <= 57 then c - 48
+  else if c >= 65 and c <= 70 then c - 55
+  else if c >= 97 and c <= 102 then c - 87
+  else 0
+
+priv fn lc_theme_hex_byte(s: str, off: int) -> int =
+  if off + 1 >= count(s) then 0
+  else lc_theme_hex_digit(ord_at(s, off)) * 16 + lc_theme_hex_digit(ord_at(s, off + 1))
+
+priv fn lc_theme_srgb_knot(k: int) -> int =
+  if k <= 0 then 0
+  else if k == 1 then 52
+  else if k == 2 then 144
+  else if k == 3 then 296
+  else if k == 4 then 513
+  else if k == 5 then 802
+  else if k == 6 then 1169
+  else if k == 7 then 1620
+  else if k == 8 then 2159
+  else if k == 9 then 2789
+  else if k == 10 then 3515
+  else if k == 11 then 4342
+  else if k == 12 then 5271
+  else if k == 13 then 6308
+  else if k == 14 then 7454
+  else if k == 15 then 8714
+  else 10000
+
+priv fn lc_theme_srgb_lin_x10000(c: int) -> int =
+  let vc = if c < 0 then 0 else if c > 255 then 255 else c in
+  if vc >= 240 then
+    let y0 = lc_theme_srgb_knot(15) in
+    y0 + ((10000 - y0) * (vc - 240)) / 15
+  else
+    let k = vc / 16 in
+    let rem = vc % 16 in
+    let y0 = lc_theme_srgb_knot(k) in
+    let y1 = lc_theme_srgb_knot(k + 1) in
+    y0 + ((y1 - y0) * rem) / 16
+
+fn lc_theme_lum_x10000(hex: str) -> int =
+  let off = if count(hex) > 0 and ord_at(hex, 0) == 35 then 1 else 0 in
+  let r = lc_theme_srgb_lin_x10000(lc_theme_hex_byte(hex, off)) in
+  let g = lc_theme_srgb_lin_x10000(lc_theme_hex_byte(hex, off + 2)) in
+  let b = lc_theme_srgb_lin_x10000(lc_theme_hex_byte(hex, off + 4)) in
+  (2126 * r + 7152 * g + 722 * b) / 10000
+
+fn lc_theme_contrast_x100(fg_hex: str, bg_hex: str) -> int =
+  let l1 = lc_theme_lum_x10000(fg_hex) in
+  let l2 = lc_theme_lum_x10000(bg_hex) in
+  let hi = if l1 >= l2 then l1 else l2 in
+  let lo = if l1 >= l2 then l2 else l1 in
+  let raw = ((hi + 500) * 100) / (lo + 500) in
+  if raw < 100 then 100 else if raw > 2100 then 2100 else raw
+
+fn lc_theme_fmt_ratio(c100: int) -> str =
+  let whole = c100 / 100 in
+  let tenths = (c100 % 100) / 10 in
+  str(whole) + "." + str(tenths) + ":1"
+
+priv fn lc_theme_audit_pair(label: str, fg_hex: str, bg_hex: str) =
+  let c = lc_theme_contrast_x100(fg_hex, bg_hex) in
+  let ok = lc_theme_wcag_aa_ok(c, 0) in
+  {ok: ok, line: (if ok == 1 then "[PASS] " else "[FAIL] ") + label + " (" + fg_hex + " / " + bg_hex + "): " + lc_theme_fmt_ratio(c) + (if ok == 1 then " AA" else " <4.5:1")}
+
+fn lc_theme_wcag_audit_report() -> str =
+  let p1 = lc_theme_audit_pair("text / zinc-950", "#F4F4F5", "#09090B") in
+  let p2 = lc_theme_audit_pair("muted / zinc-950", "#A1A1AA", "#09090B") in
+  let p3 = lc_theme_audit_pair("text / zinc-900", "#F4F4F5", "#18181B") in
+  let p4 = lc_theme_audit_pair("white / violet-600", "#FFFFFF", "#7C3AED") in
+  let p5 = lc_theme_audit_pair("white / emerald-500", "#FFFFFF", "#10B981") in
+  let p6 = lc_theme_audit_pair("zinc-950 / emerald-500", "#09090B", "#10B981") in
+  let pass_n = p1.ok + p2.ok + p3.ok + p4.ok + p5.ok + p6.ok in
+  let fail_n = 6 - pass_n in
+  "Auditoria WCAG 2.1 AA (texto normal >= 4.5:1): " + str(pass_n) + " PASS, " + str(fail_n) + " FAIL\n" +
+  p1.line + "\n" + p2.line + "\n" + p3.line + "\n" + p4.line + "\n" + p5.line + "\n" + p6.line
+
 fn lc_theme_space_px(step: int) -> int =
     if step == 1 then
         4
@@ -57,4 +135,12 @@ fn lc_theme_dtcg_json() -> str =
 
 fn test_lc_theme_tokens_and_wcag() =
     let j = lc_theme_dtcg_json() in
-    lc_theme_wcag_aa_ok(1820, 0) == 1 and lc_theme_wcag_aa_ok(449, 0) == 0 and lc_theme_wcag_aa_ok(300, 1) == 1 and lc_theme_space_px(4) == 16 and lc_theme_space_px(6) == 32 and json_valid(j) and str_find(j, "#6D28D9", 0) >= 0
+    let c_main = lc_theme_contrast_x100("#F4F4F5", "#09090B") in
+    let c_em_w = lc_theme_contrast_x100("#FFFFFF", "#10B981") in
+    let c_em_d = lc_theme_contrast_x100("#09090B", "#10B981") in
+    let rep = lc_theme_wcag_audit_report() in
+    lc_theme_wcag_aa_ok(1820, 0) == 1 and lc_theme_wcag_aa_ok(449, 0) == 0 and lc_theme_wcag_aa_ok(300, 1) == 1 and
+    c_main >= 1700 and c_em_w < 450 and c_em_d >= 450 and
+    str_find(rep, "[FAIL] white / emerald-500", 0) >= 0 and
+    str_find(rep, "[PASS] text / zinc-950", 0) >= 0 and
+    lc_theme_space_px(4) == 16 and lc_theme_space_px(6) == 32 and json_valid(j) and str_find(j, "#6D28D9", 0) >= 0

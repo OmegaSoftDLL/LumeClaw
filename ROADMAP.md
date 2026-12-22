@@ -1,12 +1,11 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`v1.0.0` EXTERNAL-AUDIT + CLEAN-UI REMEDIATED — `PARTIAL` (2026-12-22): `29/32` Desktop routes (zero raw JSON placeholders/dumps, `--headless-check` `boot_ms: 639`, `836` installed, `--p0-self-test` `{"ok":true}`), `42` CLI commands (`hio_resolve` fix for git/worktree/ambient, 2-cand `--race-worktree`, `--kb-ingest`, `--mem-graph-json`, `--ai-stream agy`), `10` PE64 executables (`2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,430,310` B, SHA-256 `60547de9fda0916ea88d8eb6bd76c9767958335d543ba01441078e28f6abc4d5`, matched in `release/SHA256SUMS`, clean `DIR_STILL_EXISTS=False`).**
+> **Current Phase:** **`v1.0.0` REAL-WCAG + FULL-TRIGGERS + SAFE-TERMINAL — `PARTIAL` (2026-12-22): `29/32` Desktop routes (zero raw JSON placeholders/dumps, real sRGB WCAG 2.1 AA audit, full `event_triggers` UI, safe War-Room `terminal` nodes, `--headless-check` `boot_ms: 723`, `735` installed, `--p0-self-test` `{"ok":true}`), `42` CLI commands, `10` PE64 executables (`lumeclaw-release.exe --manifest-all` `10/10, certs_present: 2`; `2/10` `badge: "verified"`: `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`), `18` built-in skills, `release/LUMECLAW-Setup-1.0.0.exe` (`4,435,073` B, SHA-256 `037ba78b9900b88e5d791d02643c61c15011a988170d1883da771e0067a6faaf`, matched in `release/SHA256SUMS`, clean `DIR_STILL_EXISTS=False`).**
 > **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** (including the full **"Known Limitations & Open Pendencies (NOT Completed)"** table).
 
 ## Open Pendencies & Known Limitations (NOT Done)
 
 - **Never claim `DONE` for items below** — full details and status table live in [MASTER_TRACKING.md](MASTER_TRACKING.md):
-  - `lumeclaw-release.exe --manifest-all` currently returns `unknown command` (displayed cleanly in Portuguese inside the UI; fleet rollout still pending).
   - `kimi-cli` (`2.4.1`) still uses `-p` on argv and local auth grant returned invalid; `ollama` (`127.0.0.1:11434`) was offline during verification.
   - Omnichannel (`Telegram`/`Discord`/`Slack`/`WhatsApp`): flags + Vault slots only (no live polling/webhook daemon).
   - Voice STT: requires OpenAI/Groq API key in Keychain (no local Whisper binary or live mic capture).

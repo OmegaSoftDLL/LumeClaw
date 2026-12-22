@@ -1,9 +1,9 @@
 # LUMECLAW — Master Tracking Document (Planned, Completed & Remaining)
 
 > **Last Updated:** 2026-12-22
-> **Release Marker:** `LUMECLAW_V1_0_0_EXT_AUDIT_CLEAN_UI_2026_12_22`
+> **Release Marker:** `LUMECLAW_V1_0_0_REAL_WCAG_TRIGGERS_TERMINAL_2026_12_22`
 > **Honest Parity Spec (Item-by-Item, Page-by-Page):** **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** — audit of ALL **32 OmegaClaw `v7.1.0` pages**, **73 IPC namespaces / 740 methods**, and the 6-Wave Plan (Waves A–F).
-> **Independent Audit Baseline:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — independent audit of the earlier pre-`b82e669` wave (**`docs/11` did NOT verify Wave 8 or this external-audit wave**). Current build remediates the external audit findings on `aa18ab4` AND removes all raw JSON placeholders/dumps from desktop pages (incl. `{"ready":true,"hint":"Clique Executar Scan Real"}` and all sibling status boxes), adds `hio_resolve` Windows binary resolution in `lumeclaw-cli.exe` (`--git-worktrees`, `--git-diff`, `--git-revert`, `--ambient-snapshot`, 2-candidate `--race-worktree`), and matches `build/SHA256SUMS` + `release/SHA256SUMS` — **while remaining `PARTIAL` vs OmegaClaw `v7.1.0` (see exact open limitations below).**
+> **Independent Audit Baseline:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — independent audit of the earlier pre-`b82e669` wave (**`docs/11` did NOT verify Wave 8 or subsequent waves**). Current build adds real sRGB WCAG 2.1 AA contrast auditing (incl. honest `[FAIL]` on `#FFFFFF/#10B981`), full `event_triggers` evaluation (`action_text`, `*`/`?` glob, all 5 trigger types & 4 action types, zero self-trigger loop via `category != 'trigger'` + `CAST(? AS INTEGER)`), safe War-Room `terminal` defaults/guards, fixed `lumeclaw-release.exe --manifest-all` (`found: 10/10, certs_present: 2, complete: true`), explicit `"Snapshot Prometheus (SQLite)"` label in Logs, zero raw JSON UI text, and matching `build/SHA256SUMS` + `release/SHA256SUMS` — **while remaining `PARTIAL` vs OmegaClaw `v7.1.0` (see exact open limitations below).**
 > **Project Root (Isolated):** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` (`main`, `0` remotes, pure LF `\n`)
 > **Parity Reference (Read-Only):** OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`)
 > **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, `2026.51.26`, delivery `2d58656a` (`lume self verify`: `386` files, `manifest_verified: true`, `zero_c_required: true`)
@@ -18,8 +18,8 @@
 | :--- | :--- | :--- | :--- |
 | Pure Lume source modules (`.src`) | 167+ | **180 `.src` on disk** (added `core/auth/totp_rfc6238.src`; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
 | Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `NONZERO_ERR_COUNT=0`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,430,310` B / ~4.22 MB, SHA-256 `60547de9fda0916ea88d8eb6bd76c9767958335d543ba01441078e28f6abc4d5`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:639` [`836` installed], `--p0-self-test` `{"ok":true}`); zero raw JSON placeholders/status dumps across pages, clean Portuguese formatters, external-audit fixes wired. Lighter than Electron/WebView2 (see full open list below) | PARTIAL |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,435,073` B / ~4.23 MB, SHA-256 `037ba78b9900b88e5d791d02643c61c15011a988170d1883da771e0067a6faaf`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:723` [`735` installed], `--p0-self-test` `{"ok":true}`); real WCAG 2.1 AA audit, real `event_triggers` UI, safe War-Room `terminal` nodes, zero raw JSON status dumps. Lighter than Electron/WebView2 (see full open list below) | PARTIAL |
 | SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `19` ext tables incl. `scheduled_task_meta` & `calibration_proposals`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
 | Seed agents catalog | 107 | **107 / 107** (17 groups, async `--seed-agents` in `boot-hydrate`) | DONE |
@@ -35,11 +35,11 @@
 ### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-22)
 
 - **Single-File Installer:** `release/LUMECLAW-Setup-1.0.0.exe`
-  - Size: **`4,430,310` bytes (~4.22 MB)**
-  - SHA-256: `60547de9fda0916ea88d8eb6bd76c9767958335d543ba01441078e28f6abc4d5` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
+  - Size: **`4,435,073` bytes (~4.23 MB)**
+  - SHA-256: `037ba78b9900b88e5d791d02643c61c15011a988170d1883da771e0067a6faaf` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
   - Languages: **Brazilian Portuguese (`pt-BR`)** + **English**
   - Contents: All **10** icon-embedded PE64 binaries, `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
-  - Silent Install/Uninstall E2E: **PASS** (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ISO_CLI_VERSION command_count:42`, `ISO_P0={"ok":true}`, `ISO_HL ok:true, pages:29, agents_seeded:107, boot_ms:836, window_icon_large:true, window_icon_small:true`, `ISO_UNINSTALL_EXIT=0`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`)
+  - Silent Install/Uninstall E2E: **PASS** (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ISO_CLI_VERSION command_count:42`, `ISO_P0={"ok":true}`, `ISO_HL ok:true, pages:29, agents_seeded:107, boot_ms:735, window_icon_large:true, window_icon_small:true`, `ISO_UNINSTALL_EXIT=0`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`)
 - **Ready-to-Run Launcher:** `C:\Users\ricar\.omega\install-lumeclaw.ps1` (`ParseErrors=0`, `NonAscii=0`)
 - **Official Brand Assets (`assets/`):** `lumeclaw.ico` (`67,864` B, 16–256 px), `lumeclaw-256.png` (`24,779` B), `lumeclaw.manifest.xml` (`PerMonitorV2`), `wizard-sidebar.bmp`, `wizard-small.bmp`
 
@@ -74,7 +74,7 @@
 | 11 | **Lume Toolchain Open Items** | `BLOCKED (Lume)` | `pendência 564` (Windows MSYS `/c/...` paths — fix planned after `2026.51.27`), **`pendência 571`** (constant-time `std/hash` HMAC planned after `2026.51.27`), `7` unrelated stdlib test failures (`test_capture_gdi`, `test_capture_open_and_frames`, `test_calls_and_sessions_run_confined_node`, `test_every_language_runs_confined`, `test_run_flags_reach_the_compiler`, `test_isolated_c_when_installed`, `test_isolated_cpp_when_installed`, plus expected subprocess `test_stack_limit` in `lumeclaw_cli.src`), and post-`2026.51.26` roadmap items `426`–`436` / `442`–`444` (`std/pqc`, hybrid TLS 1.3, linear `qubit`, etc.). |
 | 12 | **Production Ed25519 Signing** | `PENDING` | Release installer (`release/LUMECLAW-Setup-1.0.0.exe`) is NOT signed with production Ed25519 release key (`kid 1494178398f756ce`) yet. |
 | 13 | **Tri-Machine Fleet Rollout** | `PENDING` | Tested locally on `Dell-G3` only; rollout to `NOTACER` (`100.74.196.89`) and `950NBK` (`100.67.85.21`) has NOT been executed yet. |
-| 14 | **Fleet Manifest CLI (`lumeclaw-release.exe`)** | `PARTIAL` | `lumeclaw-release.exe --manifest-all` currently returns `{"ok":false,"err":"unknown command"}` (displayed cleanly in Portuguese inside the UI, without raw JSON). Fleet rollout remains pending. |
+| 14 | **Fleet Manifest CLI (`lumeclaw-release.exe`)** | `REMEDIATED (Rollout Pending)` | `--manifest-all` now defaults to `"."` and returns `complete: true, found: 10, expected: 10, certs_present: 2` (formatted cleanly in Portuguese). Tri-machine fleet rollout remains pending (#13). |
 | 15 | **`uisoft` Password Bullet Glyph** | `MINOR CAVEAT` | Password/secret fields are masked (`ui_input_with(..., password: 1)` + eye toggle), but in software renderer `uisoft`, `std/uitext`'s `•` bullet renders as `□` rectangles. |
 | 16 | **Chat Attachments (`Anexar`)** | `REMEDIATED (Caveat)` | Now reads, redacts, and inlines up to `8,192 B` per attached file (blocking sensitive/missing paths). Binary/image uploads are still not supported. |
 | 17 | **Chat FIFO Queue Lane Tracking** | `REMEDIATED` | `chat_queue` now preserves `{lane, text}` and restores `chat_conv_id:<lane>` on dequeue. |
@@ -176,14 +176,14 @@ All 10 executables are compiled with `--icon assets/lumeclaw.ico` (`67,864` B, 1
 
 | # | Binary | Bytes | SHA-256 (prefix) | Purpose & Verification |
 | :--- | :--- | ---: | :--- | :--- |
-| 1 | `lumeclaw-desktop.exe` | 6,818,816 | `b7d956d5...` | Win32 GUI (`PE_SUBSYSTEM=2`), 29 routes, zero raw JSON UI text, `PerMonitorV2`, `--p0-self-test` OK, password masking + eye toggle |
+| 1 | `lumeclaw-desktop.exe` | 6,846,976 | `3b0f8d58...` | Win32 GUI (`PE_SUBSYSTEM=2`), 29 routes, real WCAG 2.1 AA audit, real `event_triggers` UI, safe War-Room `terminal` nodes, zero raw JSON UI text, `PerMonitorV2`, `--p0-self-test` OK |
 | 2 | `lumeclaw-companion.exe` | 2,696,192 | `548861bc...` | HTTP/SSE/A2A/Sync server (`18` routes, port `18130`, Bearer CT) |
 | 3 | `lumeclaw-cli.exe` | 2,678,272 | `ec760faa...` | Sovereign CLI (**42 commands**, `hio_resolve` Windows fix, 2-cand `--race-worktree`, `--kb-ingest`, `--mem-graph-json`, clean JSONL `--ai-stream`) |
 | 4 | `lumeclaw-mcp.exe` | 1,007,616 | `caed861b...` | Framed/raw JSON-RPC 2.0 MCP host (**18/29 live SQLite/FS servers**) |
-| 5 | `lumeclaw-daemon.exe` | 2,248,704 | `e379e798...` | Due-cron `--tick`, `event_triggers` evaluator, continuous `--loop` (`max_ticks=0`) daemon (60s idempotency, KS halt) |
+| 5 | `lumeclaw-daemon.exe` | 2,265,088 | `b8baf9a3...` | Due-cron `--tick`, full `event_triggers` (`action_text`, glob `*`/`?`, 5 types / 4 actions, `category != 'trigger'` + `CAST(? AS INTEGER)`), continuous `--loop` (`max_ticks=0`) |
 | 6 | `lumeclaw-rag.exe` | 845,824 | `671c68e6...` | Scope-isolated local RAG ingest/search |
 | 7 | `lumeclaw-orchestrator.exe` | 760,832 | `55dd76be...` | 6 pipelines, Kanban, Swarm receipts, Worktree Race |
-| 8 | `lumeclaw-release.exe` | 696,320 | `aaa25f31...` | Manifest/fleet checker (`--manifest-all` currently returns `unknown command` — tracked in Known Limitations #14) |
+| 8 | `lumeclaw-release.exe` | 696,320 | `6beb93e6...` | `--manifest-all [dir]` fixed (`found: 10/10, certs_present: 2, complete: true`) + fleet checker |
 | 9 | `lumeclaw-installer.exe` | 686,080 | `65a6771f...` | Pure-Lume headless installer/uninstaller, **`badge: "verified"` (`kernel_verified: true, source_bound: true`)** |
 | 10 | `lumeclaw-archmap.exe` | 302,080 | `68e928c3...` | `--scan-file` + `--scan-dir`, **`badge: "verified"` (`kernel_verified: true, source_bound: true`)** |
 
@@ -204,7 +204,7 @@ All 10 executables are compiled with `--icon assets/lumeclaw.ico` (`67,864` B, 1
 
 | Criterion | LUMECLAW v1.0.0 | OmegaClaw v7.1.0 |
 | :--- | :--- | :--- |
-| Installer size | **`4,430,310` B (~4.22 MB, SHA-256 `60547de9...`)** | `~744 MB` |
+| Installer size | **`4,435,073` B (~4.23 MB, SHA-256 `037ba78b...`)** | `~744 MB` |
 | Runtime stack | **100% Pure Lume PE64** | Electron + Chromium + Node.js |
 | Rendering engine | **Direct2D/DirectWrite native (`uisoft` + `uidraw`)** | Browser DOM |
 | SQLite engine | **OS `System32\winsqlite3.dll` (zero bundled DLL)** | Bundled native addon |

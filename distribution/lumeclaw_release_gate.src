@@ -137,7 +137,7 @@ fn lc_relg_dispatch() -> str =
     else if cmd == "--fleet-check" then lc_relg_fleet_json()
     else if cmd == "--sha256" and argc >= 3 then lc_relg_sha256_json(os_arg_at(2))
     else if cmd == "--manifest" and argc >= 5 then lc_relg_manifest_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
-    else if cmd == "--manifest-all" and argc >= 3 then lc_relg_manifest_all_json(os_arg_at(2))
+    else if cmd == "--manifest-all" then lc_relg_manifest_all_json(if argc >= 3 then os_arg_at(2) else ".")
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---

@@ -236,25 +236,39 @@ fn lc_dth_fmt_race(j: str) -> str =
     (if count(s1) > 0 then "\n" + s1 else "") +
     (if count(s2) > 0 then "\n" + s2 else "")
 
+priv fn lc_dth_fmt_fleet_files_go(arr, i: int, n: int, acc: str) -> str =
+  if i >= n then acc
+  else
+    let it = json_at(arr, i) in
+    let nm = json_str(json_get(it, "name")) in
+    let ok = json_bool(json_get(it, "ok")) in
+    let cert = json_bool(json_get(it, "lcert")) in
+    let line = (if ok then "[OK] " else "[AUSENTE] ") + nm + (if cert then " (.lcert)" else "") in
+    lc_dth_fmt_fleet_files_go(arr, i + 1, n, if count(acc) == 0 then line else acc + "\n" + line)
+
 fn lc_dth_fmt_fleet(j: str) -> str =
   let p = json_parse(j) in
   if not p.ok then
     if count(j) > 0 then j else "Manifesto da frota indisponível."
   else
-    let ok = json_bool(json_get(p.value, "ok")) in
     let ver = json_str(json_get(p.value, "version")) in
-    let ch = json_str(json_get(p.value, "channel")) in
     let err = json_str(json_get(p.value, "err")) in
-    let nt = json_len(json_get(p.value, "targets")) in
-    let na = json_len(json_get(p.value, "artifacts")) in
-    if not ok then
+    let files = json_get(p.value, "files") in
+    let nf = json_len(files) in
+    if nf > 0 then
+      let comp = json_bool(json_get(p.value, "complete")) in
+      let found = json_int(json_get(p.value, "found")) in
+      let exp = json_int(json_get(p.value, "expected")) in
+      let certs = json_int(json_get(p.value, "certs_present")) in
+      "Manifesto da frota: " + (if comp then "COMPLETO" else "INCOMPLETO") +
+      " (" + str(found) + "/" + str(exp) + " binários, " + str(certs) + " certificados .lcert)" +
+      (if count(ver) > 0 then "\nVersão: " + ver else "") +
+      "\n" + lc_dth_fmt_fleet_files_go(files, 0, nf, "")
+    else if not json_bool(json_get(p.value, "ok")) then
       "Falha ao verificar manifesto da frota" + (if count(err) > 0 then ": " + err else ".")
     else
       "Manifesto da frota: OK" +
-      (if count(ver) > 0 then "\nVersão: " + ver else "") +
-      (if count(ch) > 0 then "\nCanal: " + ch else "") +
-      (if nt > 0 then "\nAlvos: " + str(nt) else "") +
-      (if na > 0 then "\nArtefatos: " + str(na) else "")
+      (if count(ver) > 0 then "\nVersão: " + ver else "")
 
 fn lc_dth_fmt_kb_ingest(j: str) -> str =
   let p = json_parse(j) in
@@ -588,6 +602,18 @@ fn lc_dth_find_wr_node(specs, nid: str) = match specs
   Nil => {ok: 0, id: nid, kind: "agent", label: nid, note: ""}
   Cons(h, t) => if h.id == nid then {ok: 1, id: h.id, kind: h.kind, label: h.label, note: h.note} else lc_dth_find_wr_node(t, nid)
 
+priv fn lc_dth_safe_shell_go(s: str, i: int, n: int) -> int =
+  if i >= n then 1
+  else
+    let c = ord_at(s, i) in
+    if c == 38 or c == 124 or c == 59 or c == 60 or c == 62 or c == 96 or c == 36 or c == 10 or c == 13 or c == 0 then 0
+    else lc_dth_safe_shell_go(s, i + 1, n)
+
+fn lc_dth_safe_shell_cmd(s: str) -> int =
+  if count(s) == 0 or s == "custom" then 0
+  else if lc_pol_is_dangerous_cmd(s) == 1 or lc_pol_is_sensitive_target(s) == 1 then 0
+  else lc_dth_safe_shell_go(s, 0, count(s))
+
 fn lc_dth_wr_advance(st) = match st.wr_queue
   Nil =>
     let snip = slice(st.wr_prev_out, 0, 120) in
@@ -617,17 +643,32 @@ fn lc_dth_wr_advance(st) = match st.wr_queue
     else if nd.kind == "output" then
       let out_snip = "\n[output:" + nd.id + "] " + slice(st.wr_prev_out, 0, 200) in
       lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + out_snip})
-    else if nd.kind == "terminal" and count(nd.note) > 0 and lc_pol_is_dangerous_cmd(nd.note) == 0 then
-      let tj = lc_ajob_start("wr", nd.id, "cmd /c " + nd.note, "", 90, 24) in
-      let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
-      if tj.active == 1 then
-        {st with wr_queue: rest, wr_step_idx: step_n, wr_job: tj, wr_wave_log: log_t, status_note: "War-Room terminal [" + nd.id + "]: " + nd.note}
-      else
+    else if nd.kind == "terminal" then
+      let bash_on = st.perm_bypass == 1 or str_find(st.perm_states_str, "[Bash=1]", 0) >= 0 in
+      let why_blk = if st.ks_engaged == 1 then "kill-switch active"
+        else if not bash_on then "Bash permission disabled"
+        else if lc_dth_safe_shell_cmd(nd.note) != 1 then "unsafe or placeholder command"
+        else "" in
+      if count(why_blk) > 0 then
         let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
-          sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | term_fail=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, nd.id])
+          sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | term_blocked=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, why_blk])
         else {ok: 0, rows: Nil} in
-        let log_f = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
-        {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_f, status_note: "Falha ao abrir terminal War-Room: " + nd.id}
+        let log_b = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+        {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_b, status_note: "War-Room terminal bloqueado [" + nd.id + "]: " + why_blk}
+      else
+        let sh_bin = if os_platform() == "windows" then lc_ajob_win_path(hio_resolve("cmd")) else lc_ajob_win_path(hio_resolve("sh")) in
+        let eff_sh = if count(sh_bin) > 0 then sh_bin else (if os_platform() == "windows" then "cmd" else "sh") in
+        let flag = if os_platform() == "windows" then " /c " else " -c " in
+        let tj = lc_ajob_start("wr", nd.id, lc_ajob_q(eff_sh) + flag + nd.note, "", 90, 24) in
+        let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+        if tj.active == 1 then
+          {st with wr_queue: rest, wr_step_idx: step_n, wr_job: tj, wr_wave_log: log_t, status_note: "War-Room terminal [" + nd.id + "]: " + nd.note}
+        else
+          let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
+            sqlite_query(st.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | term_fail=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, nd.id])
+          else {ok: 0, rows: Nil} in
+          let log_f = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
+          {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_f, status_note: "Falha ao abrir terminal War-Room: " + nd.id}
     else
       let role_hint = if nd.kind == "repo" then "Inspect repository structure and cite files. "
         else if nd.kind == "prompt" then "Decompose goal into concrete steps. "

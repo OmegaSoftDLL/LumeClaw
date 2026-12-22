@@ -1097,8 +1097,11 @@ fn lc_desk_handle_action(st, act: str) =
     if count(st.trig_name_draft) == 0 then st
     else
       let tid = "tr-" + str(st.seq_counter + 1) in
-      let ok = lc_dbx_trigger_save(db, tid, st.trig_name_draft, "event", st.trig_pat_draft, "notify", "check", 1, 60) in
-      {st with seq_counter: st.seq_counter + 1, trig_name_draft: "", trig_pat_draft: "", triggers_text: lc_dbx_triggers_text(db), status_note: "Gatilho salvo"}
+      let tt = if count(st.trig_type_draft) > 0 then st.trig_type_draft else "log_pattern" in
+      let ta = if count(st.trig_action_draft) > 0 then st.trig_action_draft else "notify" in
+      let tat = if count(st.trig_action_text_draft) > 0 then st.trig_action_text_draft else st.trig_name_draft in
+      let ok = lc_dbx_trigger_save(db, tid, st.trig_name_draft, tt, st.trig_pat_draft, ta, tat, 1, 60) in
+      {st with seq_counter: st.seq_counter + 1, trig_name_draft: "", trig_pat_draft: "", trig_action_text_draft: "", triggers_text: lc_dbx_triggers_text(db), status_note: "Gatilho salvo (" + tt + " -> " + ta + ")"}
   ## --- Arena (Parallel Async Streaming + Vote + Continue in Chat, P0.4) ---
   else if act == "arena-run" then
     let pm = lc_desk_perm_allow(st, "Task", "arena-run") in
@@ -1507,7 +1510,11 @@ fn lc_desk_handle_action(st, act: str) =
     let nid = "node-" + str(ns) in
     let nx = 220 + ((ns % 3) * 200) in
     let ny = 285 + ((ns / 3) * 75) in
-    let nspec = {id: nid, kind: st.wr_new_kind, label: st.wr_new_kind + " " + str(ns), note: "custom", x: nx, y: ny} in
+    let nd_note = if st.wr_new_kind == "terminal" then
+      (if count(st.wr_name_draft) > 0 then st.wr_name_draft else "git status --short")
+    else
+      (if count(st.wr_name_draft) > 0 then st.wr_name_draft else st.wr_new_kind) in
+    let nspec = {id: nid, kind: st.wr_new_kind, label: st.wr_new_kind + " " + str(ns), note: nd_note, x: nx, y: ny} in
     let espec = {from: "plan", to: nid, label: "wave"} in
     let nspecs2 = Cons(nspec, st.wr_node_specs) in
     let especs2 = Cons(espec, st.wr_edge_specs) in
@@ -1585,6 +1592,8 @@ fn lc_desk_handle_action(st, act: str) =
     {st with a2ui_result: if pr.ok == 1 then "URI: ui://lumeclaw-preview/status\nComponente: Card\nTítulo: LUMECLAW Live\nStatus: Projeção validada" else "Falha ao projetar cartão A2UI."}
   else if act == "logs-refresh" then
     {st with audit_count: lc_pdb_count(db, "SELECT COUNT(*) FROM audit_log;", Nil), activity_count: lc_pdb_count(db, "SELECT COUNT(*) FROM activity_log;", Nil), audit_list: lc_dbx_audit_search_text(db, st.logs_filter)}
+  else if act == "design-wcag" then
+    {st with design_wcag_report: lc_theme_wcag_audit_report(), status_note: "Auditoria WCAG 2.1 AA concluída"}
   else if act == "design-export" then
     let f_css = st.repo_scan_dir + "\\design-tokens.css" in
     let f_json = st.repo_scan_dir + "\\design-tokens.dtcg.json" in
@@ -1595,8 +1604,8 @@ fn lc_desk_handle_action(st, act: str) =
       let dtcg = "[\n  " + lc_dlock_export_dtcg_json("bg", "#09090B") + ",\n  " + lc_dlock_export_dtcg_json("surface", "#18181B") + ",\n  " + lc_dlock_export_dtcg_json("accent", "#7C3AED") + ",\n  " + lc_dlock_export_dtcg_json("ok", "#10B981") + "\n]\n" in
       let w1 = fs_write_sync(f_css, css) in
       let w2 = fs_write_sync(f_json, dtcg) in
-      let wcag_ok = lc_theme_wcag_aa_ok(1820, 0) in
-      {st with design_wcag_report: "WCAG 2.1 AA: " + (if wcag_ok == 1 then "OK" else "FAIL") + " | exportado: " + f_css, status_note: if w1 == 1 and w2 == 1 then "Tokens exportados (CSS + DTCG JSON)" else "Falha ao exportar tokens"}
+      let wcag_rep = lc_theme_wcag_audit_report() in
+      {st with design_wcag_report: wcag_rep + "\nExportado: " + f_css, status_note: if w1 == 1 and w2 == 1 then "Tokens exportados (CSS + DTCG JSON)" else "Falha ao exportar tokens"}
   else if act == "logs-prom" then
     let tin_sum = if st.db_ok == 1 then lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_in),0) FROM ai_spend_ledger;", Nil) else 0 in
     let tout_sum = if st.db_ok == 1 then lc_pdb_count(db, "SELECT COALESCE(SUM(tokens_out),0) FROM ai_spend_ledger;", Nil) else 0 in
@@ -1688,7 +1697,10 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
     else if k == "sched-target-id" then {st with sched_target_id: v}
     else if k == "cron" then {st with cron_draft: v}
     else if k == "trig-name" then {st with trig_name_draft: v}
+    else if k == "trig-type" then {st with trig_type_draft: v}
     else if k == "trig-pat" then {st with trig_pat_draft: v}
+    else if k == "trig-act" then {st with trig_action_draft: v}
+    else if k == "trig-act-txt" then {st with trig_action_text_draft: v}
     else if k == "arena" then {st with arena_prompt: v}
     else if k == "arena-pa" then {st with arena_prov_a: v}
     else if k == "arena-pb" then {st with arena_prov_b: v}
@@ -2007,8 +2019,16 @@ fn test_lc_desk_p0_security_and_contracts() =
   let dg3 = lc_desk_update(dg2, DeskAction("dg-rollback")) in
   let ah = lc_desk_update(dg3, DeskAction("auto-heal")) in
   let ah_c = lc_ajob_cancel(ah.cli_job) in
+  let wt_term = lc_desk_update(lc_desk_update({ah with wr_name_draft: ""}, DeskInput("wr-kind", "terminal")), DeskAction("wr-add-node")) in
+  let wt_note = match wt_term.wr_node_specs
+    Cons(nh, _) => nh.note
+    Nil => "" in
   let cl = sqlite_close(ah.db) in
-  cl == 1 and s0.auth_show_pw == 0 and s0.auth_show_pw2 == 0 and s0.vault_show_val == 0 and s0.vault_show_pw == 0 and
+  cl == 1 and wt_note == "git status --short" and
+  lc_dth_safe_shell_cmd("custom") == 0 and
+  lc_dth_safe_shell_cmd("echo a && rm -rf /") == 0 and
+  lc_dth_safe_shell_cmd("git status --short") == 1 and
+  str_find(s0.design_wcag_report, "[FAIL] white / emerald-500", 0) >= 0 and s0.auth_show_pw == 0 and s0.auth_show_pw2 == 0 and s0.vault_show_val == 0 and s0.vault_show_pw == 0 and
   pw_vis_on.auth_show_pw == 1 and pw_vis_on.auth_show_pw2 == 1 and pw_vis_rst.auth_show_pw == 0 and pw_vis_rst.auth_show_pw2 == 0 and
   lk.locked == 1 and lk2.locked == 1 and
   l5.lockout_until_unix > 0 and str_find(blk.auth_err, "lockout", 0) >= 0 and
