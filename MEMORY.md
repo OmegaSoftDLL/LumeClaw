@@ -138,12 +138,34 @@
   - Added **ADR-008** (`memory/DECISIONS.md`) and updated `docs/04`, `05`, `07`, `08` capturing 12 capabilities from `55 - OMEGACLAW` (`PLANO.md`, `PLANO-DETALHADO.md`, `openclaw-custom`, `openclaw-workspace`, `openclaw` MIT — read-only, zero secrets copied, `bridge.py` excluded).
   - Implemented & verified 8 engines + gate: `runtime/providers/omega_cli_runtime.src`, `core/auth/odsi_suite_license.src`, `mcp-servers/odsi_personal_mcps.src`, `protocols/mcp/mcp_2026_spec.src`, `core/security/kill_switch.src`, `intelligence/memory/heartbeat_and_import.src`, `orchestration/kanban/ticket_pr_bridge.src`, `core/telemetry/doctor_and_decisions.src`, `verification/phase_odsi_suite_gate.src`.
   - `lume verify --jobs=2`: **`9 passed (0 from the cache), 0 failed`** (`38s`, first try!), `phase_odsi_suite_gate.src` exit `0` (`"total_verified_files":126,"status":"ready"`), `lume audit unsafe`: **`0` unsafe lines in project code** (`5/9` clean even transitively; `4/9` only `lcrypto_tls.src: 4`), **`PROJ_SRC=126`**.
+- **2026-12-21 `128/128` -> `148/148` Consolidation Wave (Lume `2026.51.25` / `36922f4e`):**
+  - Built live `std/observe` bridge, 19-cmd CLI, `lume tv`/`lume stack` crypto-RT hardening (`ct_pin_diff_mask` branch-free `ast_decisions: 0`, `4/4` `@no_alloc` <= `40` B), `state_repo.src` disk SQLite `v178` persistence, 6-server `lumeclaw-mcp.exe`, 14-route Sovereign HTML `lumeclaw-companion.exe` (port `18130` outside Hyper-V `48061..48160`), `lumeclaw-daemon.exe`, `lumeclaw-rag.exe`, `lumeclaw-release.exe`, `lumeclaw-archmap.exe`, `lumeclaw-orchestrator.exe`, and `8/8` desktop GUI model/component modules.
+- **Lume `2026.51.26` (`2d58656a`) Breakthrough & `/goal` Completion Wave (`156/156` `.src`, `9` PE64 `.exe`, 2026-12-22):**
+  - `0fc5e51`: wrapped the only 2 `[E0201]` `chameleon_door()` sites (`schema_v178.src`, `omegaclaw_importer.src`) in `(unsafe chameleon_door())`; synced `memory/LUME_1_2_0_KNOWLEDGE.md` (`10/10` DB/CLI/server `lume verify` PASS).
+  - `4e7eb68`: added `runtime/providers/live_stream_client.src` (`use std/sh` + `use std/http` + `use std/sse`, items `419`+`421`) and 15th Companion route `GET /api/stream/heartbeat` (TCP loopback `127.0.0.1:18132`: `401` unauth, `2` SSE events auth, `LEFTOVER_COMPANION=0`).
+  - `7a6af9f` & `0f4ceb2` & `8069bc4`: built & polished real native Win32 GUI **`desktop/lumeclaw_desktop.src`** -> **`build/lumeclaw-desktop.exe` (`3,853,312` B, `PE_SUBSYSTEM=2`, zero Electron!)**: **12 live views** (`Hoje`, `Chat`, `Terminal` w/ ConPTY, `Kanban`, `Agents`, `ArchMap` `ui_canvas`, `MCP` `10/29`, `Vault`, `Diff` Myers `ui_diff`, `Usage`, `Settings`, `Logs` w/ `audit_count`), Sovereign Dark Violet theme, live SQLite `v178` Kanban/Chat/Tape/Kill Switch, Quick-Ask & `Ctrl+K` Palette modals, `--install-shortcut` `.lnk` installer, and visual PNG verification across all 12 screens.
+  - `6222946`: added `desktop/os-bridge/conpty_runner.src` (live `std/pty` ConPTY) and `desktop/os-bridge/win32_live_bridge.src` (live `std/winsys` elevation, WTS console session, clipboard seq, `.lnk`).
+  - `bcc5647`: added `runtime/providers/live_chat_runner.src` and expanded `core/lumeclaw_cli.src` to **23 commands** (`build/lumeclaw-cli.exe` **`2,181,120` B**).
+  - `1436a04`: added `protocols/channels/meeting_audio.src` (`std/audio` WASAPI) and `protocols/channels/ws_bridge.src` (`std/websocket` RFC 6455); expanded `mcp-servers/{sqlite_backed_servers,lumeclaw_mcp_server}.src` to **10 live SQLite MCP servers** (`build/lumeclaw-mcp.exe` **`889,856` B**).
+  - `b568d60`: upgraded `lumeclaw_daemon.src` (`--loop`, `--help`, `certify` `proven`), `lumeclaw_release_gate.src` (`--manifest-all`, `--help`), `phase_wave26_gate.src` (**`8/8` ok**), `lumeclaw_master_gate.src` (**`10/10` ok**), regenerated pure-LF `build/SHA256SUMS`, verified **`0` unsafe lines in all 6 new wave-26 modules**, and passed **9/9 full-stack cross-binary live E2E** on real disk SQLite `v178`.
 
 ---
 
-## 5. Resume Protocol (126/126 Complete — Uncommitted ODSI Suite Wave)
+## 5. Resume Protocol (`156/156` Complete — `LUME_2026_51_26_GOAL_COMPLETE_156_OF_156_9BIN_E2E`)
 
-1. Commit this ODSI Suite 2-in-1 wave locally when Ricardo authorizes (`build/` is already gitignored).
-2. Wait for Lume **`2026.51.26`** (items `424`/`425` tracked; `std/observe` already confirmed working on Windows!).
-3. Once **`2026.51.26`** lands, run `lume verify --jobs=2` across all `126` project `.src` files, then implement **`desktop/os-bridge/` + `desktop/gui/`**, `lumeclaw daemon` 24/7, live LSP/MCP/Signal/mDNS/n8n/Omega CLI/SSE/WebSocket/WASM loops, installers, and tri-machine verification.
-4. **Post-`2026.51.26` Quantum/PQC Track (`ADR-009`):** Once the Lume dev assigns ledger IDs and ships `std/pqc`, upgrade LUMECLAW TLS 1.3, E2EE Sync, release signing, `omg1` licensing, and patch certificates to hybrid PQC (`X25519MLKEM768` / `Ed25519 + ML-DSA-65`).
+1. **Authoritative State:** **`59 - LUMECLAW`** (`main`, `0` remotes, pure LF `CRLF_COUNT=0`, strictly isolated from `53 - LUME`, `55 - OMEGACLAW`, and `60 - LUMEOS`). Toolchain: `C:\Lume\bin\lume.exe` — **`lume 1.2.0 (edition 2026)`**, **`2026.51.26`**, delivery **`2d58656a`** (`lume self verify`: `386` files, `manifest_verified: true`).
+2. **9 Native PE64 Executables (`build/SHA256SUMS`, `9/9` E2E PASS, `8` `.lcert`):**
+   - `lumeclaw-desktop.exe` (`3,853,312` B, `PE_SUBSYSTEM=2`, `5747318d...`, 12 views, `274` `proven` / `97` `budget_checked`)
+   - `lumeclaw-companion.exe` (`2,610,176` B, `a4bb3293...`, 15 routes + SSE, `.lcert`)
+   - `lumeclaw-cli.exe` (`2,181,120` B, `e596fc3c...`, 23 cmds, `.lcert`)
+   - `lumeclaw-daemon.exe` (`917,504` B, `9d433b5e...`, `--tick`/`--loop`, `.lcert`)
+   - `lumeclaw-mcp.exe` (`889,856` B, `a9863132...`, 10 live SQLite servers, `.lcert`)
+   - `lumeclaw-rag.exe` (`777,216` B, `d0a023d9...`, `.lcert`)
+   - `lumeclaw-orchestrator.exe` (`692,224` B, `3adab7a2...`, `.lcert`)
+   - `lumeclaw-release.exe` (`626,688` B, `5b97bffb...`, `--manifest-all`, `.lcert`)
+   - `lumeclaw-archmap.exe` (`214,528` B, `ff76c391...`, **`CERT_VERIFIED` `kernel_verified: true, source_bound: true`**)
+3. **Only Remaining Work (100% Blocked on Future Lume Releases):**
+   - **PQC & Quantum (`ADR-009`, Ledger `426`–`436`):** `std/pqc` (`ML-KEM`/`ML-DSA`), hybrid TLS 1.3 (`X25519MLKEM768`), hybrid signatures (`Ed25519 + ML-DSA-65`), and linear `qubit`.
+   - **Kernel/OS & Targets:** Ring 3/`syscall`, VirtIO, full ARM64/RISC-V, items `442`–`444`, macOS AppKit runtime.
+   - **Full `source_bound` `--cert` on 9/9 binaries:** waits on Lume stdlib fixes in `lcrypto_tls.src` (`[K0014]`: `lct_tls13_seq_next`, `lct_k_eqbit`) and `uibase.src` (`ui_min`, `ui_max`, `ui_abs` `checked: false`).
+4. **6 Lume `2026.51.26` Findings Tracked for Dev:** (1) `lcaas` incremental `_tyann_` leak (`lumec.src:256` — `lume check --full` passes), (2) `verify-binary` `[K0014]` in `lcrypto_tls.src`, (3) `uibase.src` `ui_min`/`ui_max`/`ui_abs` blocking `--cert` on desktop, (4) `[L0002]` `\u` escape misattributed to `json.src:5:54`, (5) `lume run file.src -- <args>` not forwarding args to `os_arg_at(1)`, (6) `std/process` test leaving `std_process_stdin_probe` in cwd.
