@@ -40,7 +40,7 @@ use intelligence/code-intel/repo_scanner_engine
 use desktop/gui/seed_agents_data
 use core/security/redactor
 
-fn lc_cli_command_count() -> int = 42
+fn lc_cli_command_count() -> int = 43
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -109,7 +109,8 @@ fn lc_cli_help_json() -> str =
       jv_str("--race-worktree <repo_dir> <tag1> <cmd1> [tag2] [cmd2]"),
       jv_str("--seed-agents <db_path>"),
       jv_str("--kb-ingest <db_path> <scope> <file_path>"),
-      jv_str("--mem-graph-json <db_path>")
+      jv_str("--mem-graph-json <db_path>"),
+      jv_str("--discover-models [provider] [base_url]")
     ]))
   ]))
 
@@ -632,6 +633,10 @@ fn lc_cli_dispatch() -> str =
       lc_cli_kb_ingest_json(os_arg_at(2), os_arg_at(3), os_arg_at(4))
     else if cmd == "--mem-graph-json" and argc >= 3 then
       lc_cli_mem_graph_json(os_arg_at(2))
+    else if cmd == "--discover-models" then
+      let prov = if argc >= 3 then os_arg_at(2) else "all" in
+      let bu = if argc >= 4 then (let x = os_arg_at(3) in if x == "-" then "" else x) else "" in
+      lc_aie_discover_models_json(prov, bu, "")
     else if cmd == "--seed-agents" and argc >= 3 then
       let o = lc_db_open(os_arg_at(2)) in
       if o.ok != 1 then
@@ -678,7 +683,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 42 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 43 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

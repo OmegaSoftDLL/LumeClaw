@@ -5,6 +5,7 @@
 use std/sqlite
 use std/json
 use std/uiterm
+use std/uiparts
 use desktop/gui/async_jobs
 use desktop/gui/desk_db_persist
 use desktop/gui/desk_db_ext
@@ -14,6 +15,7 @@ use core/security/redactor
 use core/security/taint_guard
 use core/security/policy_engine
 use runtime/router/budget_guard
+use runtime/providers/model_discovery
 
 priv fn lc_dth_find_last(s: str, needle: str, pos: int, last: int) -> int =
     let idx = str_find(s, needle, pos) in
@@ -587,27 +589,43 @@ fn lc_dth_poll_all(st) =
       else
         let mg = lc_dgb_build_mem_graph_from_json(r.job.buf) in
         {s26 with graph_job: r.job, mem_graph_nodes: mg.nodes, mem_graph_edges: mg.edges, status_note: "Memory Graph atualizado (async)"} in
-  if s27.wr_job.active != 1 then s27
+  let s28 =
+    if s27.models_job.active != 1 then s27
+    else
+      let r = lc_ajob_poll(s27.models_job) in
+      if r.done != 1 then {s27 with models_job: r.job}
+      else
+        let mg = lc_dth_merge_models_map(s27.models_cache_json, r.job.buf) in
+        let wm = if s27.db_ok == 1 then lc_pdb_set_setting(s27.db, "discovered_models_map", mg.map_json) else 0 in
+        let wn = if s27.db_ok == 1 then lc_pdb_set_setting(s27.db, "discovered_models_note", mg.summary) else 0 in
+        let cur_auto = count(s27.ollama_model) == 0 or s27.ollama_model == "default" in
+        let next_mdl = if cur_auto then
+          let lm = lc_dth_default_model_for_live(mg.map_json, s27.chat_provider) in
+          if count(lm) > 0 then lm else s27.ollama_model
+        else s27.ollama_model in
+        let wo = if s27.db_ok == 1 and next_mdl != s27.ollama_model then lc_pdb_set_setting(s27.db, "ollama_model", next_mdl) else 0 in
+        {s27 with models_job: r.job, models_cache_json: mg.map_json, models_sync_note: mg.summary, ollama_model: next_mdl, status_note: mg.summary} in
+  if s28.wr_job.active != 1 then s28
   else
-    let r = lc_ajob_poll(s27.wr_job) in
+    let r = lc_ajob_poll(s28.wr_job) in
     if r.done != 1 then
       let preview = lc_redact_text(lc_dth_strip_marker_preview(r.job.buf)) in
-      {s27 with wr_job: r.job, status_note: "War-Room [" + str(s27.wr_step_idx) + "/" + str(s27.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
+      {s28 with wr_job: r.job, status_note: "War-Room [" + str(s28.wr_step_idx) + "/" + str(s28.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
     else
       let sp = lc_dth_split_usage(r.job.buf) in
       let body = lc_redact_text(sp.text) in
       let ok_w = sp.ok == 1 and count(body) > 0 in
       if ok_w then
-        let nxt_prev = slice(s27.wr_prev_out + "\n" + body, 0, 1200) in
-        let s_next = {s27 with wr_job: r.job, wr_prev_out: nxt_prev} in
+        let nxt_prev = slice(s28.wr_prev_out + "\n" + body, 0, 1200) in
+        let s_next = {s28 with wr_job: r.job, wr_prev_out: nxt_prev} in
         lc_dth_wr_advance(s_next)
       else
         let snip = slice(if count(body) > 0 then body else sp.err, 0, 120) in
-        let u = if s27.db_ok == 1 and count(s27.wr_run_id) > 0 then
-          sqlite_query(s27.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [s27.wr_run_id, snip])
+        let u = if s28.db_ok == 1 and count(s28.wr_run_id) > 0 then
+          sqlite_query(s28.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [s28.wr_run_id, snip])
         else {ok: 0, rows: Nil} in
-        let log_t = if s27.db_ok == 1 then lc_pdb_list_text(s27.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s27.wr_wave_log in
-        {s27 with wr_job: r.job, wr_queue: Nil, wr_wave_log: log_t, status_note: "War-Room run " + s27.wr_run_id + ": failed"}
+        let log_t = if s28.db_ok == 1 then lc_pdb_list_text(s28.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s28.wr_wave_log in
+        {s28 with wr_job: r.job, wr_queue: Nil, wr_wave_log: log_t, status_note: "War-Room run " + s28.wr_run_id + ": failed"}
 
 fn lc_dth_find_wr_node(specs, nid: str) = match specs
   Nil => {ok: 0, id: nid, kind: "agent", label: nid, note: ""}
@@ -738,39 +756,123 @@ fn lc_dth_export_diagnostics(st) -> str =
   let ok = fs_write_sync(out_p, body) in
   if ok == 1 then out_p else ""
 
+fn lc_dth_all_providers() = [
+  "codex", "agy", "grok-cli", "kimi-cli",
+  "anthropic", "openai", "gemini", "ollama", "lmstudio",
+  "openrouter", "deepseek", "qwen", "kimi", "grok", "zai", "minimax"
+]
+
+priv fn lc_dth_ms_len(xs, acc: int) -> int = match xs
+  Nil => acc
+  Cons(_, t) => lc_dth_ms_len(t, acc + 1)
+
+priv fn lc_dth_ms_has(xs, target: str) -> int = match xs
+  Nil => 0
+  Cons(h, t) => if h.id == target then 1 else lc_dth_ms_has(t, target)
+
+priv fn lc_dth_first_id_of(xs) -> str = match xs
+  Nil => ""
+  Cons(h, _) => h.id
+
+priv fn lc_dth_ms_to_opts(xs, cap: int) =
+  if cap <= 0 then Nil
+  else match xs
+    Nil => Nil
+    Cons(h, t) => Cons(ui_option(h.id, h.label), lc_dth_ms_to_opts(t, cap - 1))
+
 fn lc_dth_default_model_for(prov: str) -> str =
-    if prov == "agy" or prov == "codex" or prov == "kimi-cli" or prov == "grok-cli" then
-        "default"
-    else if prov == "ollama" then
-        "qwen2.5:7b"
-    else if prov == "lmstudio" then
-        "local-model"
-    else if prov == "openai" then
-        "gpt-4o-mini"
-    else if prov == "anthropic" then
-        "claude-sonnet-4-20250514"
-    else if prov == "openrouter" then
-        "anthropic/claude-sonnet-4"
-    else if prov == "gemini" then
-        "gemini-2.5-flash"
-    else if prov == "deepseek" then
-        "deepseek-chat"
-    else if prov == "qwen" then
-        "qwen-plus"
-    else if prov == "kimi" then
-        "kimi-k2-0711-preview"
-    else if prov == "kimi-cli" then
-        "kimi-k2"
-    else if prov == "grok" then
-        "grok-3-mini"
-    else if prov == "grok-cli" then
-        "grok-3"
-    else if prov == "zai" then
-        "glm-4.5"
-    else if prov == "minimax" then
-        "MiniMax-M1"
+  if prov == "agy" or prov == "codex" or prov == "kimi-cli" or prov == "grok-cli" then "default" else ""
+
+fn lc_dth_models_list_for(cache_json: str, prov: str) =
+  let p = json_parse(cache_json) in
+  if not p.ok then Nil
+  else lc_disc_parse_models_jv(json_get(p.value, prov))
+
+fn lc_dth_default_model_for_live(cache_json: str, prov: str) -> str =
+  let ms = lc_dth_models_list_for(cache_json, prov) in
+  let fid = lc_dth_first_id_of(ms) in
+  if count(fid) > 0 then fid else lc_dth_default_model_for(prov)
+
+fn lc_dth_model_options_for(cache_json: str, prov: str, cur_model: str) =
+  let ms = lc_dth_models_list_for(cache_json, prov) in
+  let live_opts = lc_dth_ms_to_opts(ms, 40) in
+  let head = Cons(ui_option("default", "Padrão do provedor"), live_opts) in
+  if count(cur_model) > 0 and cur_model != "default" and lc_dth_ms_has(ms, cur_model) == 0 then
+    Cons(ui_option(cur_model, cur_model + " (atual)"), head)
+  else
+    head
+
+priv fn lc_dth_rev_opts(xs, acc) = match xs
+  Nil => acc
+  Cons(h, t) => lc_dth_rev_opts(t, Cons(h, acc))
+
+priv fn lc_dth_append_prov_opts(prov: str, ms, acc, cnt: int, seen_cur: int, cur_m: str) =
+  if cnt >= 50 then {acc: acc, cnt: cnt, seen_cur: seen_cur}
+  else match ms
+    Nil => {acc: acc, cnt: cnt, seen_cur: seen_cur}
+    Cons(h, t) =>
+      let sc = if h.id == cur_m then 1 else seen_cur in
+      let opt = ui_option(h.id, "[" + prov + "] " + h.label) in
+      lc_dth_append_prov_opts(prov, t, Cons(opt, acc), cnt + 1, sc, cur_m)
+
+priv fn lc_dth_all_opts_go(p_root, provs, acc, cnt: int, seen_cur: int, cur_m: str) = match provs
+  Nil =>
+    let base = lc_dth_rev_opts(acc, Nil) in
+    let with_cur = if count(cur_m) > 0 and cur_m != "default" and seen_cur == 0 then
+      Cons(ui_option(cur_m, cur_m + " (atual)"), base)
+    else base in
+    Cons(ui_option("default", "Herdar do orquestrador"), with_cur)
+  Cons(pv, rest) =>
+    if cnt >= 50 then lc_dth_all_opts_go(p_root, Nil, acc, cnt, seen_cur, cur_m)
     else
-        "gpt-4o-mini"
+      let ms = lc_disc_parse_models_jv(json_get(p_root, pv)) in
+      let st = lc_dth_append_prov_opts(pv, ms, acc, cnt, seen_cur, cur_m) in
+      lc_dth_all_opts_go(p_root, rest, st.acc, st.cnt, st.seen_cur, cur_m)
+
+fn lc_dth_all_discovered_options(cache_json: str, cur_model: str) =
+  let p = json_parse(cache_json) in
+  if not p.ok then
+    if count(cur_model) > 0 and cur_model != "default" then
+      [ui_option("default", "Herdar do orquestrador"), ui_option(cur_model, cur_model + " (atual)")]
+    else
+      [ui_option("default", "Herdar do orquestrador")]
+  else
+    lc_dth_all_opts_go(p.value, lc_dth_all_providers(), Nil, 0, 0, cur_model)
+
+priv fn lc_dth_merge_provs_go(provs, old_v, new_provs, is_single: int, single_prov: str, single_ms, fields_acc, tot: int, ok_provs: int) = match provs
+  Nil => {map_json: json_write(jv_obj(fields_acc)), total: tot, ok_provs: ok_provs}
+  Cons(pv, rest) =>
+    let old_ms = lc_disc_parse_models_jv(json_get(old_v, pv)) in
+    let cand_ms = if is_single == 1 then
+      (if pv == single_prov then single_ms else Nil)
+    else
+      lc_disc_parse_models_jv(json_get(json_get(new_provs, pv), "models")) in
+    let eff_ms = if lc_dth_ms_len(cand_ms, 0) > 0 then cand_ms else old_ms in
+    let n_eff = lc_dth_ms_len(eff_ms, 0) in
+    let nf = Cons(jv_field(pv, jv_arr(lc_disc_models_to_jv(eff_ms))), fields_acc) in
+    lc_dth_merge_provs_go(rest, old_v, new_provs, is_single, single_prov, single_ms, nf, tot + n_eff, ok_provs + (if n_eff > 0 then 1 else 0))
+
+fn lc_dth_merge_models_map(old_map_json: str, resp_json: str) =
+  let po = json_parse(old_map_json) in
+  let old_v = if po.ok then po.value else jv_obj(Nil) in
+  let pr = json_parse(resp_json) in
+  if not pr.ok then
+    {map_json: old_map_json, summary: "Falha ao atualizar modelos (resposta inválida)", updated_prov: "", first_id: "", total: 0}
+  else
+    let new_provs = json_get(pr.value, "providers") in
+    if json_kind(new_provs) == "obj" then
+      let m = lc_dth_merge_provs_go(lc_dth_all_providers(), old_v, new_provs, 0, "", Nil, Nil, 0, 0) in
+      {map_json: m.map_json, summary: "Modelos sincronizados: " + str(m.total) + " modelos em " + str(m.ok_provs) + " provedores", updated_prov: "all", first_id: "", total: m.total}
+    else
+      let spv = json_str(json_get(pr.value, "provider")) in
+      let sms = lc_disc_parse_models_jv(json_get(pr.value, "models")) in
+      let sc = lc_dth_ms_len(sms, 0) in
+      if count(spv) == 0 then
+        {map_json: old_map_json, summary: "Nenhum modelo retornado", updated_prov: "", first_id: "", total: 0}
+      else
+        let m = lc_dth_merge_provs_go(lc_dth_all_providers(), old_v, jv_obj(Nil), 1, spv, sms, Nil, 0, 0) in
+        let note = if sc > 0 then "Modelos de " + spv + ": " + str(sc) + " ao vivo (total " + str(m.total) + ")" else "Sem modelos novos de " + spv + ": " + json_str(json_get(pr.value, "err")) in
+        {map_json: m.map_json, summary: note, updated_prov: spv, first_id: lc_dth_first_id_of(sms), total: m.total}
 
 ## Private-only prompt file (P0.11) + live streaming via --ai-stream (P0.1 + P0.8).
 fn lc_dth_spawn_ai(provider: str, model: str, base_url: str, prompt: str, tag: str, workdir: str, effort: str, mode: str, conv_id: str) =

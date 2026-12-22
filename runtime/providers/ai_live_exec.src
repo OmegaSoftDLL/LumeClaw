@@ -14,6 +14,7 @@ use core/security/redactor
 use runtime/providers/live_stream_client
 use runtime/providers/live_chat_runner
 use runtime/providers/usage_limits
+use runtime/providers/model_discovery
 
 fn lc_aie_default_base(provider: str) -> str =
     if provider == "ollama" then
@@ -91,13 +92,150 @@ fn lc_aie_chat_url(provider: str, base_url: str, model: str) -> str =
         b + "/v1/chat/completions"
 
 fn lc_aie_probe_url(provider: str, base_url: str) -> str =
-    let b = if count(base_url) > 0 then base_url else lc_aie_default_base(provider) in
-    if provider == "ollama" then
-        b + "/api/tags"
-    else if provider == "gemini" then
-        b + "/v1beta/models"
+    if provider == "zai" and count(base_url) == 0 then
+        "https://api.z.ai/api/paas/v4/models"
+    else if provider == "minimax" and count(base_url) == 0 then
+        "https://api.minimax.io/v1/models"
     else
-        b + "/v1/models"
+        let b = if count(base_url) > 0 then base_url else lc_aie_default_base(provider) in
+        if provider == "ollama" then
+            b + "/api/tags"
+        else if provider == "gemini" then
+            b + "/v1beta/models"
+        else
+            b + "/v1/models"
+
+priv fn lc_aie_safe_model_go(s: str, i: int, n: int) -> int =
+    if i >= n then 1
+    else
+        let c = ord_at(s, i) in
+        let ok = (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 46 or c == 95 or c == 58 or c == 47 or c == 45 in
+        if not ok then 0 else lc_aie_safe_model_go(s, i + 1, n)
+
+fn lc_aie_safe_model_id(m: str) -> int =
+    let n = count(m) in
+    if n == 0 or n > 128 then 0 else lc_aie_safe_model_go(m, 0, n)
+
+priv fn lc_aie_is_explicit_model(m: str) -> int =
+    if count(m) > 0 and m != "auto" and m != "default" and lc_aie_safe_model_id(m) == 1 then 1 else 0
+
+priv fn lc_aie_ends_with(s: str, suf: str) -> int =
+    let ns = count(s) in
+    let nf = count(suf) in
+    if ns < nf then 0 else if slice(s, ns - nf, ns) == suf then 1 else 0
+
+priv fn lc_aie_model_has_effort_suffix(m: str) -> int =
+    if lc_aie_ends_with(m, "-low") == 1 or lc_aie_ends_with(m, "-medium") == 1 or lc_aie_ends_with(m, "-high") == 1 or lc_aie_ends_with(m, "-xhigh") == 1 then 1 else 0
+
+priv fn lc_aie_user_home() -> str =
+    let u = os_getenv("USERPROFILE") in
+    if count(u) > 0 then u else os_getenv("HOME")
+
+priv fn lc_aie_first_model_id(xs) -> str = match xs
+    Nil => ""
+    Cons(h, _) => h.id
+
+priv fn lc_aie_list_len(xs, acc: int) -> int = match xs
+    Nil => acc
+    Cons(_, t) => lc_aie_list_len(t, acc + 1)
+
+## Discover live models for one provider (never invokes claude.exe or reads auth/token files).
+fn lc_aie_discover_one_rec(provider: str, base_url: str, vault_key: str) =
+    if provider == "codex" then
+        let home = lc_aie_user_home() in
+        let cache_p = home + "\\.codex\\models_cache.json" in
+        let cfg_p = home + "\\.codex\\config.toml" in
+        if fs_path_exists(cache_p) == 1 then
+            let pr = lc_disc_parse_codex_cache(fs_read_file(cache_p)) in
+            if pr.ok == 1 and pr.count > 0 then
+                {ok: 1, provider: "codex", source: "codex-models-cache", models: pr.models, err: ""}
+            else if fs_path_exists(cfg_p) == 1 then
+                let cp = lc_disc_parse_codex_config_model(fs_read_file(cfg_p)) in
+                {ok: cp.ok, provider: "codex", source: "codex-config-toml", models: cp.models, err: cp.err}
+            else
+                {ok: 0, provider: "codex", source: "codex-models-cache", models: Nil, err: pr.err}
+        else if fs_path_exists(cfg_p) == 1 then
+            let cp = lc_disc_parse_codex_config_model(fs_read_file(cfg_p)) in
+            {ok: cp.ok, provider: "codex", source: "codex-config-toml", models: cp.models, err: cp.err}
+        else
+            {ok: 0, provider: "codex", source: "missing", models: Nil, err: "models_cache.json não encontrado"}
+    else if provider == "agy" then
+        let resolved = lc_aie_win_path(hio_resolve("agy")) in
+        if fs_path_exists(resolved) != 1 then
+            {ok: 0, provider: "agy", source: "missing", models: Nil, err: "CLI agy não encontrado no PATH"}
+        else
+            let r = os_run_capture_limit(resolved, ["models"], 65536, 10000) in
+            let pr = lc_disc_parse_agy_models_out(r.out + "\n" + r.err) in
+            {ok: pr.ok, provider: "agy", source: "agy-cli", models: pr.models, err: pr.err}
+    else if provider == "grok-cli" then
+        let resolved = lc_aie_win_path(hio_resolve("grok")) in
+        if fs_path_exists(resolved) != 1 then
+            {ok: 0, provider: "grok-cli", source: "missing", models: Nil, err: "CLI grok não encontrado no PATH"}
+        else
+            let r = os_run_capture_limit(resolved, ["models"], 32768, 8000) in
+            let pr = lc_disc_parse_grok_models_out(r.out) in
+            {ok: pr.ok, provider: "grok-cli", source: "grok-cli", models: pr.models, err: pr.err}
+    else if provider == "kimi-cli" then
+        let cfg_p = lc_aie_user_home() + "\\.kimi\\config.toml" in
+        if fs_path_exists(cfg_p) != 1 then
+            {ok: 0, provider: "kimi-cli", source: "missing", models: Nil, err: "config.toml do kimi não encontrado"}
+        else
+            let pr = lc_disc_parse_kimi_toml(fs_read_file(cfg_p)) in
+            {ok: pr.ok, provider: "kimi-cli", source: "kimi-config-toml", models: pr.models, err: pr.err}
+    else
+        let vk = if count(vault_key) > 0 then vault_key else lc_aie_default_vault_key(provider) in
+        let g = if count(vk) > 0 then lc_vault_get(vk) else {ok: 0, value: "", err: ""} in
+        let key = if g.ok == 1 then g.value else "" in
+        if lc_aie_needs_key(provider) == 1 and count(key) == 0 then
+            {ok: 0, provider: provider, source: "no-key", models: Nil, err: "Chave ausente no Vault: " + vk}
+        else
+            let url = lc_aie_probe_url(provider, base_url) in
+            let allow_lan = if provider == "ollama" or provider == "lmstudio" then 1 else 0 in
+            let sr = lc_ssrf_check_url(url, if allow_lan == 1 then AllowLanNoMetadata else PublicOnly) in
+            if sr.ok != 1 then
+                {ok: 0, provider: provider, source: "ssrf", models: Nil, err: "SSRF: " + sr.reason}
+            else
+                let tr = if allow_lan == 1 then "https+loopback" else "https" in
+                let r = http_request_policy("GET", url, lc_aie_headers(provider, key), "", http_policy(5000, 1048576, tr)) in
+                if r.ok != 1 then
+                    {ok: 0, provider: provider, source: "http", models: Nil, err: lc_redact_text(r.err)}
+                else if r.status < 200 or r.status >= 300 then
+                    {ok: 0, provider: provider, source: "http", models: Nil, err: "HTTP " + str(r.status)}
+                else
+                    let pr = if provider == "ollama" then lc_disc_parse_ollama_list(r.body)
+                        else if provider == "gemini" then lc_disc_parse_gemini_list(r.body)
+                        else lc_disc_parse_openai_list(r.body) in
+                    {ok: pr.ok, provider: provider, source: "http-live", models: pr.models, err: pr.err}
+
+priv fn lc_aie_discover_all_go(xs, now_u: int, fields_acc, total: int, synced: int) = match xs
+    Nil =>
+        json_write(jv_obj([
+            jv_field("ok", jv_bool(true)),
+            jv_field("synced_at", jv_int(now_u)),
+            jv_field("total_models", jv_int(total)),
+            jv_field("providers_synced", jv_int(synced)),
+            jv_field("providers", jv_obj(fields_acc))
+        ]))
+    Cons(pv, rest) =>
+        let r = lc_aie_discover_one_rec(pv, "", "") in
+        let cnt = lc_aie_list_len(r.models, 0) in
+        let obj = jv_obj([
+            jv_field("ok", jv_bool(r.ok == 1)),
+            jv_field("source", jv_str(r.source)),
+            jv_field("count", jv_int(cnt)),
+            jv_field("models", jv_arr(lc_disc_models_to_jv(r.models))),
+            jv_field("err", jv_str(r.err))
+        ]) in
+        lc_aie_discover_all_go(rest, now_u, Cons(jv_field(pv, obj), fields_acc), total + cnt, synced + (if r.ok == 1 and cnt > 0 then 1 else 0))
+
+fn lc_aie_discover_models_json(provider: str, base_url: str, vault_key: str) -> str =
+    let now_u = os_unix_time() in
+    if count(provider) == 0 or provider == "all" then
+        let all_p = ["minimax", "zai", "grok", "kimi", "qwen", "deepseek", "gemini", "openrouter", "anthropic", "openai", "lmstudio", "ollama", "kimi-cli", "grok-cli", "codex", "agy"] in
+        lc_aie_discover_all_go(all_p, now_u, Nil, 0, 0)
+    else
+        let r = lc_aie_discover_one_rec(provider, base_url, vault_key) in
+        lc_disc_result_json(provider, r.source, now_u, r.models, r.err)
 
 fn lc_aie_headers(provider: str, api_key: str) =
   let ct = {k: "Content-Type", v: "application/json"} in
@@ -481,24 +619,31 @@ fn lc_aie_parse_grok_json_line(line: str) =
 
 ## Build Codex command line reading prompt from private file via stdin redirect
 ## with structured JSONL output and stderr warnings suppressed (zero prompt on argv).
-fn lc_aie_build_codex_cmdline(resolved: str, prompt_file: str) -> str =
+fn lc_aie_build_codex_cmdline(resolved: str, prompt_file: str, model: str, effort: str) -> str =
+    let m_arg = if lc_aie_is_explicit_model(model) == 1 then " -m " + model else "" in
+    let e_arg = if effort == "low" or effort == "medium" or effort == "high" or effort == "xhigh" then " -c model_reasoning_effort=" + effort else "" in
     if os_platform() == "windows" then
-        "cmd /c \"\"" + resolved + "\" exec --skip-git-repo-check --json - < \"" + prompt_file + "\" 2>nul\""
+        "cmd /c \"\"" + resolved + "\" exec --skip-git-repo-check" + m_arg + e_arg + " --json - < \"" + prompt_file + "\" 2>nul\""
     else
-        "sh -c '\"" + resolved + "\" exec --skip-git-repo-check --json - < \"" + prompt_file + "\" 2>/dev/null'"
+        "sh -c '\"" + resolved + "\" exec --skip-git-repo-check" + m_arg + e_arg + " --json - < \"" + prompt_file + "\" 2>/dev/null'"
 
 ## Build Grok command line using native --prompt-file + stream-json (zero prompt on argv).
-fn lc_aie_build_grok_cmdline(resolved: str, prompt_file: str) -> str =
-    lc_aie_q(resolved) + " --prompt-file " + lc_aie_q(prompt_file) + " --output-format stream-json"
+fn lc_aie_build_grok_cmdline(resolved: str, prompt_file: str, model: str, effort: str) -> str =
+    let m_arg = if lc_aie_is_explicit_model(model) == 1 then " -m " + model else "" in
+    let e_arg = if effort == "low" or effort == "medium" or effort == "high" then " --reasoning-effort " + effort else "" in
+    lc_aie_q(resolved) + " --prompt-file " + lc_aie_q(prompt_file) + m_arg + e_arg + " --output-format stream-json"
 
-## Build AGY CLI command line; omits --model/--effort for default/auto because
-## agy 1.6.2 rejects --model "auto" and --effort on unknown/default models.
+## Build AGY CLI command line; omits --model/--effort for default/auto and omits
+## --effort when the discovered model ID already carries its effort suffix.
 fn lc_aie_build_agy_cmdline(resolved: str, model: str, workdir: str, effort: str, mode: str, conv_id: str) -> str =
     let res_w = lc_aie_win_path(resolved) in
     let wd = lc_aie_win_path(if count(workdir) > 0 then workdir else ".") in
     let explicit_mdl = count(model) > 0 and model != "auto" and model != "default" in
     let base = lc_aie_q(res_w) + " --input-format stream-json --output-format stream-json --add-dir " + lc_aie_q(wd) + " --sandbox --mode " + lc_aie_q(lc_aie_safe_mode(mode)) in
-    let with_mdl = if explicit_mdl then base + " --model " + lc_aie_q(model) + " --effort " + lc_aie_q(lc_aie_safe_effort(effort)) else base in
+    let with_mdl = if explicit_mdl then
+        if lc_aie_model_has_effort_suffix(model) == 1 then base + " --model " + lc_aie_q(model)
+        else base + " --model " + lc_aie_q(model) + " --effort " + lc_aie_q(lc_aie_safe_effort(effort))
+    else base in
     if count(conv_id) > 0 then with_mdl + " --conversation " + lc_aie_q(conv_id) else with_mdl
 
 ## Parse one JSONL event line from Kimi CLI (kimi -p ... --output-format stream-json).
@@ -621,7 +766,7 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
       else if lc_aie_safe_path(resolved) != 1 or lc_aie_safe_path(pf_w) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "Caminho inválido para codex CLI")
       else
-        let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w), 4096, 30) in
+        let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w, model, effort), 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar codex CLI via PTY: " + resolved)
@@ -634,7 +779,7 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: grok")
       else
-        let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w), 4096, 30) in
+        let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w, model, effort), 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: grok")
@@ -646,7 +791,8 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: kimi")
       else
-        let p = pty_run(lc_aie_q(resolved) + " -p " + lc_aie_q(prompt) + " --output-format stream-json", 4096, 30) in
+        let km_m = if lc_aie_is_explicit_model(model) == 1 then " -m " + model else "" in
+        let p = pty_run(lc_aie_q(resolved) + km_m + " -p " + lc_aie_q(prompt) + " --output-format stream-json", 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: kimi")
@@ -660,8 +806,12 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
       if lc_aie_needs_key(provider) == 1 and count(key) == 0 then
         lc_aie_emit_footer(0, 0, 0, 0, "Configure a chave '" + vk + "' no Vault antes de enviar.")
       else
-        let mdl = if count(model) > 0 then model else if provider == "ollama" then "qwen2.5:7b" else "gpt-4o-mini" in
-        let url = lc_aie_chat_url(provider, base_url, mdl) in
+        let mdl = if count(model) > 0 and model != "default" and model != "auto" then model
+          else lc_aie_first_model_id((lc_aie_discover_one_rec(provider, base_url, vk)).models) in
+        if count(mdl) == 0 then
+          lc_aie_emit_footer(0, 0, 0, 0, "Nenhum modelo disponível para '" + provider + "'. Clique 'Atualizar Modelos' ou informe um ID de modelo.")
+        else
+          let url = lc_aie_chat_url(provider, base_url, mdl) in
         let allow_lan = if provider == "ollama" or provider == "lmstudio" then 1 else 0 in
         let hdrs = lc_aie_headers(provider, key) in
         if provider == "gemini" then
@@ -763,7 +913,7 @@ fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, pr
     else if lc_aie_safe_path(resolved) != 1 or lc_aie_safe_path(pf_w) != 1 then
       json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("codex")), jv_field("err", jv_str("Caminho inválido para codex CLI"))]))
     else
-      let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w), 4096, 30) in
+      let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w, model, ""), 4096, 30) in
       if p.ok != 1 then
         let cl = pty_close(p) in
         json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("codex")), jv_field("err", jv_str("Falha ao iniciar codex CLI via PTY: " + resolved))]))
@@ -775,7 +925,7 @@ fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, pr
     if fs_path_exists(resolved) != 1 then
       json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("grok-cli")), jv_field("err", jv_str("CLI não encontrado no PATH: grok"))]))
     else
-      let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w), 4096, 30) in
+      let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w, model, ""), 4096, 30) in
       if p.ok != 1 then
         let cl = pty_close(p) in
         json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("grok-cli")), jv_field("err", jv_str("Falha ao iniciar CLI via PTY: grok"))]))
@@ -789,7 +939,8 @@ fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, pr
     else if fs_path_exists(resolved) != 1 then
       json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("kimi-cli")), jv_field("err", jv_str("CLI não encontrado no PATH: kimi"))]))
     else
-      let p = pty_run(lc_aie_q(resolved) + " -p " + lc_aie_q(prompt) + " --output-format stream-json", 4096, 30) in
+      let km_m = if lc_aie_is_explicit_model(model) == 1 then " -m " + model else "" in
+      let p = pty_run(lc_aie_q(resolved) + km_m + " -p " + lc_aie_q(prompt) + " --output-format stream-json", 4096, 30) in
       if p.ok != 1 then
         let cl = pty_close(p) in
         json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("kimi-cli")), jv_field("err", jv_str("Falha ao iniciar CLI via PTY: kimi"))]))
@@ -802,17 +953,20 @@ fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, pr
     let key = if g.ok == 1 then g.value else "" in
     if lc_aie_needs_key(provider) == 1 and count(key) == 0 then
       json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str(provider)), jv_field("err", jv_str("Configure a chave '" + vk + "' no Vault antes de enviar."))]))
-    else if provider == "ollama" then
-      let mdl = if count(model) > 0 then model else "qwen2.5:7b" in
-      let url = lc_aie_chat_url("ollama", base_url, mdl) in
-      let nr = lc_stream_ndjson_collect("POST", url, lc_aie_headers("ollama", key), lc_chat_build_body("ollama", mdl, prompt), 1, 60000, 500) in
-      json_write(jv_obj([jv_field("ok", jv_bool(nr.ok == 1 and count(nr.text) > 0)), jv_field("provider", jv_str("ollama")), jv_field("text", jv_str(lc_redact_text(nr.text))), jv_field("err", jv_str(lc_redact_text(nr.err)))]))
     else
-      let mdl = if count(model) > 0 then model else "gpt-4o-mini" in
-      let url = lc_aie_chat_url(provider, base_url, mdl) in
-      let sp = lc_aie_parse_provider_for_sse(provider) in
-      let sr = lc_stream_sse_collect("POST", url, lc_aie_headers(provider, key), lc_chat_build_body(sp, mdl, prompt), sp, 0, 60000, 500) in
-      json_write(jv_obj([jv_field("ok", jv_bool(sr.ok == 1 and count(sr.text) > 0)), jv_field("provider", jv_str(provider)), jv_field("text", jv_str(lc_redact_text(sr.text))), jv_field("err", jv_str(lc_redact_text(sr.err)))]))
+      let mdl = if count(model) > 0 and model != "default" and model != "auto" then model
+        else lc_aie_first_model_id((lc_aie_discover_one_rec(provider, base_url, vk)).models) in
+      if count(mdl) == 0 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str(provider)), jv_field("err", jv_str("Nenhum modelo disponível para '" + provider + "'. Clique 'Atualizar Modelos' ou informe um ID de modelo."))]))
+      else if provider == "ollama" then
+        let url = lc_aie_chat_url("ollama", base_url, mdl) in
+        let nr = lc_stream_ndjson_collect("POST", url, lc_aie_headers("ollama", key), lc_chat_build_body("ollama", mdl, prompt), 1, 60000, 500) in
+        json_write(jv_obj([jv_field("ok", jv_bool(nr.ok == 1 and count(nr.text) > 0)), jv_field("provider", jv_str("ollama")), jv_field("text", jv_str(lc_redact_text(nr.text))), jv_field("err", jv_str(lc_redact_text(nr.err)))]))
+      else
+        let url = lc_aie_chat_url(provider, base_url, mdl) in
+        let sp = lc_aie_parse_provider_for_sse(provider) in
+        let sr = lc_stream_sse_collect("POST", url, lc_aie_headers(provider, key), lc_chat_build_body(sp, mdl, prompt), sp, 0, 60000, 500) in
+        json_write(jv_obj([jv_field("ok", jv_bool(sr.ok == 1 and count(sr.text) > 0)), jv_field("provider", jv_str(provider)), jv_field("text", jv_str(lc_redact_text(sr.text))), jv_field("err", jv_str(lc_redact_text(sr.err)))]))
 
 ## --- Tests ---
 
@@ -856,8 +1010,10 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
     let km_meta = lc_aie_parse_kimi_json_line("{\"role\":\"meta\",\"type\":\"system.version\",\"version\":\"2.4.1\"}") in
     let km_asst = lc_aie_parse_kimi_json_line("{\"role\":\"assistant\",\"content\":\"Oi Kimi\"}") in
     let cx_tid = lc_aie_parse_codex_json_line("{\"type\":\"thread.started\",\"thread_id\":\"tid-99\"}") in
-    let codex_cmd = lc_aie_build_codex_cmdline("C:\\bin\\codex.exe", "C:\\tmp\\lc_p.txt") in
-    let grok_cmd = lc_aie_build_grok_cmdline("C:\\bin\\grok.exe", "C:\\tmp\\lc_p.txt") in
+    let codex_cmd = lc_aie_build_codex_cmdline("C:\\bin\\codex.exe", "C:\\tmp\\lc_p.txt", "gpt-6.3-astra", "high") in
+    let grok_cmd = lc_aie_build_grok_cmdline("C:\\bin\\grok.exe", "C:\\tmp\\lc_p.txt", "grok-4.7", "medium") in
+    let cmd_suf = lc_aie_build_agy_cmdline("C:\\bin\\agy.exe", "claude-opus-5-5-high", "C:\\ws", "low", "auto", "") in
+    let sm_ok = lc_aie_safe_model_id("gpt-6.3-astra") == 1 and lc_aie_safe_model_id("kimi-code/k3") == 1 and lc_aie_safe_model_id("foo && bar") == 0 and lc_aie_safe_model_id("a%PATH%") == 0 in
     let sp_bad1 = lc_aie_safe_path("C:\\tmp\\a&b.txt") == 0 in
     let sp_bad2 = lc_aie_safe_path("C:\\tmp\\a|b.txt") == 0 in
     let sp_ok = lc_aie_safe_path("C:\\tmp\\lc_p.txt") == 1 in
@@ -887,10 +1043,15 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
     str_find(cmd_c, "--model", 0) < 0 and
     str_find(cmd_c, "--effort", 0) < 0 and
     str_find(cmd_m, "--model \"Gemini Helium (High)\"", 0) >= 0 and
+    str_find(cmd_suf, "--model claude-opus-5-5-high", 0) >= 0 and
+    str_find(cmd_suf, "--effort", 0) < 0 and
     str_find(cmd_p, "--mode plan", 0) >= 0 and
     str_find(cmd_a, "--mode accept-edits", 0) >= 0 and
+    str_find(codex_cmd, "-m gpt-6.3-astra", 0) >= 0 and
+    str_find(codex_cmd, "model_reasoning_effort=high", 0) >= 0 and
     str_find(codex_cmd, "--json -", 0) >= 0 and str_find(codex_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and
-    str_find(grok_cmd, "--prompt-file", 0) >= 0 and str_find(grok_cmd, "stream-json", 0) >= 0 and
+    str_find(grok_cmd, "--prompt-file", 0) >= 0 and str_find(grok_cmd, "-m grok-4.7", 0) >= 0 and str_find(grok_cmd, "--reasoning-effort medium", 0) >= 0 and str_find(grok_cmd, "stream-json", 0) >= 0 and
+    sm_ok and
     sp_bad1 and sp_bad2 and sp_ok and
     col_agy.acc == "Oi mundo" and col_agy.tin == 10 and col_agy.tout == 2 and col_agy.rep == 1 and col_agy.got_res == 1 and
     col_cx.acc == "Pronto" and col_cx.tin == 55 and col_cx.tout == 7 and col_cx.cid == "tid-cx-2" and col_cx.got_res == 1 and

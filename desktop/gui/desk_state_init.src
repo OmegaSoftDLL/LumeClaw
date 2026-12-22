@@ -108,10 +108,12 @@ fn lc_dsi_init_state(db_path: str) =
   let mg0 = if db_ok == 1 and is_mem then lc_dgb_build_mem_graph(db) else {nodes: Nil, edges: Nil} in
   let wr_ns0 = lc_dgb_default_wr_nspecs() in
   let wr_es0 = lc_dgb_default_wr_especs() in
-  let chat_prov = if db_ok == 1 then lc_pdb_get_setting(db, "chat_provider", "ollama") else "ollama" in
-  let chat_mdl = if db_ok == 1 then lc_pdb_get_setting(db, "ollama_model", "qwen2.5:7b") else "qwen2.5:7b" in
+  let chat_prov = if db_ok == 1 then lc_pdb_get_setting(db, "chat_provider", "agy") else "agy" in
+  let chat_mdl = if db_ok == 1 then lc_pdb_get_setting(db, "ollama_model", "default") else "default" in
   let chat_eff = if db_ok == 1 then lc_pdb_get_setting(db, "chat_effort", "medium") else "medium" in
   let oll_url = if db_ok == 1 then lc_pdb_get_setting(db, "ollama_url", "http://127.0.0.1:11434") else "http://127.0.0.1:11434" in
+  let models_map0 = if db_ok == 1 then lc_pdb_get_setting(db, "discovered_models_map", "{}") else "{}" in
+  let models_note0 = if db_ok == 1 then lc_pdb_get_setting(db, "discovered_models_note", "Modelos ainda não sincronizados — clique Atualizar Modelos") else "" in
   let af0 = if db_ok == 1 then toint(lc_pdb_get_setting(db, "auth_failures", "0")) else 0 in
   let lo0 = if db_ok == 1 then toint(lc_pdb_get_setting(db, "lockout_until_unix", "0")) else 0 in
   let idle_j = lc_ajob_idle() in
@@ -158,6 +160,9 @@ fn lc_dsi_init_state(db_path: str) =
     ambient_enabled: if db_ok == 1 then toint(lc_pdb_get_setting(db, "ambient_recall", "0")) else 0,
     ## Async jobs (non-blocking std/pty!)
     cli_job: idle_j,
+    models_job: idle_j,
+    models_cache_json: models_map0,
+    models_sync_note: models_note0,
     chat_job: idle_j,
     chat_job_lane: 1,
     chat_job_started_ms: 0,
@@ -354,6 +359,9 @@ fn lc_dsi_init_state(db_path: str) =
     arena_prov_a: "ollama",
     arena_prov_b: "openai",
     arena_prov_c: "anthropic",
+    arena_model_a: "",
+    arena_model_b: "",
+    arena_model_c: "",
     arena_out_a: "Pronto. Clique 'Iniciar Batalha Real'.",
     arena_out_b: "Pronto. Clique 'Iniciar Batalha Real'.",
     arena_out_c: "Pronto. Clique 'Iniciar Batalha Real'.",

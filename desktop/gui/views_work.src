@@ -11,6 +11,7 @@ use std/uiboard
 use std/uimd
 use std/uicode
 use desktop/gui/desk_theme_and_db
+use desktop/gui/desk_tick_and_helpers
 use orchestration/agents_catalog
 
 ## --- 1. SubAgentsPage (ALL 107 real SQLite agents) ---
@@ -57,6 +58,7 @@ fn lc_view_agents_real(st, cb) =
       "user",
       str(st.agent_count) + " SQLite",
       [
+        ui_button([ui_click(act("discover-models-async"))], if st.models_job.active == 1 then "Buscando..." else "Atualizar Modelos"),
         ui_button([ui_click(act("ag-sync-seeds"))], "Sincronizar 107 Seeds"),
         ui_button_quiet([ui_click(nav("skills"))], "Skills (" + str(lc_agcat_builtin_skills_total()) + ")")
       ]
@@ -66,8 +68,9 @@ fn lc_view_agents_real(st, cb) =
         ui_input([ui_id("ag-id"), ui_width(210)], "id (ex.: ag-sec-br)", st.ag_edit_id, fn(s) => inp("ag-edit-id", s)),
         ui_input([ui_id("ag-nm"), ui_grow(1)], "Nome do agente...", st.agent_draft, fn(s) => inp("agent", s))
       ]),
-      ui_row([ui_gap(8), ui_align("center")], [
-        ui_input([ui_id("ag-sq"), ui_width(210)], "squad", st.ag_edit_role, fn(s) => inp("ag-edit-role", s)),
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+        ui_input([ui_id("ag-sq"), ui_width(180)], "squad", st.ag_edit_role, fn(s) => inp("ag-edit-role", s)),
+        ui_select([ui_width(230)], lc_dth_all_discovered_options(st.models_cache_json, st.ag_edit_model), if count(st.ag_edit_model) > 0 then st.ag_edit_model else "default", fn(v) => inp("ag-model-select", v)),
         ui_input([ui_id("ag-md"), ui_grow(1)], "modelo (opcional)", st.ag_edit_model, fn(s) => inp("ag-edit-model", s))
       ]),
       ui_row([ui_gap(8), ui_align("center")], [

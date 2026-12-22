@@ -12,19 +12,20 @@ use std/uitext
 use std/uicode
 use std/json
 use desktop/gui/desk_theme_and_db
+use desktop/gui/desk_tick_and_helpers
 use core/auth/secrets_vault
 
 priv fn lc_vvp_builtin_defs() = [
-  {k: "OPENAI_API_KEY", lbl: "OpenAI API", prov: "openai", desc: "GPT-4o / o3 / Whisper STT"},
-  {k: "ANTHROPIC_API_KEY", lbl: "Anthropic API", prov: "anthropic", desc: "Claude Sonnet / Opus"},
+  {k: "OPENAI_API_KEY", lbl: "OpenAI API", prov: "openai", desc: "OpenAI API / Whisper STT"},
+  {k: "ANTHROPIC_API_KEY", lbl: "Anthropic API", prov: "anthropic", desc: "Claude API (dinâmico)"},
   {k: "OPENROUTER_API_KEY", lbl: "OpenRouter API", prov: "openrouter", desc: "Roteador multi-modelo"},
-  {k: "GEMINI_API_KEY", lbl: "Google Gemini", prov: "gemini", desc: "Gemini 2.5 Pro/Flash"},
-  {k: "DEEPSEEK_API_KEY", lbl: "DeepSeek API", prov: "deepseek", desc: "DeepSeek V3 / R1"},
-  {k: "QWEN_API_KEY", lbl: "Qwen DashScope", prov: "qwen", desc: "Qwen 2.5 / Qwen 3"},
-  {k: "KIMI_API_KEY", lbl: "Kimi Moonshot", prov: "kimi", desc: "Kimi K2"},
-  {k: "GROK_API_KEY", lbl: "xAI Grok", prov: "grok", desc: "Grok 3 / 4"},
-  {k: "ZAI_API_KEY", lbl: "Z.ai GLM", prov: "zai", desc: "GLM-4.5 Anthropic-compat"},
-  {k: "MINIMAX_API_KEY", lbl: "MiniMax API", prov: "minimax", desc: "MiniMax M2"},
+  {k: "GEMINI_API_KEY", lbl: "Google Gemini", prov: "gemini", desc: "Google Gemini API"},
+  {k: "DEEPSEEK_API_KEY", lbl: "DeepSeek API", prov: "deepseek", desc: "DeepSeek API"},
+  {k: "QWEN_API_KEY", lbl: "Qwen DashScope", prov: "qwen", desc: "Qwen DashScope API"},
+  {k: "KIMI_API_KEY", lbl: "Kimi Moonshot", prov: "kimi", desc: "Kimi Moonshot API"},
+  {k: "GROK_API_KEY", lbl: "xAI Grok", prov: "grok", desc: "xAI Grok API"},
+  {k: "ZAI_API_KEY", lbl: "Z.ai GLM", prov: "zai", desc: "Z.ai GLM Anthropic-compat"},
+  {k: "MINIMAX_API_KEY", lbl: "MiniMax API", prov: "minimax", desc: "MiniMax API"},
   {k: "TELEGRAM_BOT_TOKEN", lbl: "Telegram Bot", prov: "", desc: "Bot remoto & alertas"},
   {k: "GITHUB_TOKEN", lbl: "GitHub PAT", prov: "", desc: "Repos, PRs & issues"},
   {k: "A2A_SERVER_TOKEN", lbl: "A2A Bearer Token", prov: "", desc: "Autenticação federação"},
@@ -299,17 +300,20 @@ fn lc_view_settings_real(st, cb) =
       ])
     else
       ui_col([ui_gap(10)], [
-        lc_ui_section_card("Provedor & Modelo Padrão (16 opções)", "Persistidos em SQLite; chaves lidas exclusivamente do OS Keychain", [
+        lc_ui_section_card("Provedor & Modelo Padrão (16 opções)", "Descoberta dinâmica ao vivo; chaves lidas exclusivamente do OS Keychain", [
           ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
             ui_select([ui_width(185)], prov_opts, st.chat_provider, fn(v) => inp("chat-provider", v)),
-            ui_input([ui_id("oll-mod"), ui_width(180)], "qwen2.5:7b", st.ollama_model, fn(s) => inp("ollama-model", s)),
+            ui_select([ui_width(220)], lc_dth_model_options_for(st.models_cache_json, st.chat_provider, st.ollama_model), st.ollama_model, fn(v) => inp("chat-model-select", v)),
+            ui_input([ui_id("oll-mod"), ui_width(160)], "ID custom (opcional)", st.ollama_model, fn(s) => inp("ollama-model", s)),
             ui_select([ui_width(115)], eff_opts, st.chat_effort, fn(v) => inp("chat-effort", v)),
             ui_input([ui_id("oll-url"), ui_grow(1)], "URL base (opcional p/ local)", st.ollama_url, fn(s) => inp("ollama-url", s))
           ]),
-          ui_row([ui_gap(8), ui_wrap()], [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
             ui_button_main([ui_click(act("save-ollama"))], "Salvar Configuração"),
+            ui_button([ui_click(act("discover-models-async"))], if st.models_job.active == 1 then "Atualizando Modelos..." else "Atualizar Modelos Agora"),
             ui_button([ui_click(act("prov-test:" + st.chat_provider))], "Testar Conexão Agora")
-          ])
+          ]),
+          ui_quiet(st.models_sync_note)
         ]),
         lc_ui_section_card("Compaction, Swarm, Dreaming & Voz", "Parâmetros persistidos em SQLite settings", [
           ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [

@@ -47,6 +47,316 @@ priv fn lc_disc_strs_to_jv(xs) = match xs
     Nil        => Nil
     Cons(h, t) => Cons(jv_str(h), lc_disc_strs_to_jv(t))
 
+priv fn lc_disc_trim_l(s: str, i: int, n: int) -> int =
+  if i >= n then n
+  else
+    let c = ord_at(s, i) in
+    if c == 32 or c == 9 or c == 13 or c == 10 then lc_disc_trim_l(s, i + 1, n) else i
+
+priv fn lc_disc_trim_r(s: str, i: int) -> int =
+  if i <= 0 then 0
+  else
+    let c = ord_at(s, i - 1) in
+    if c == 32 or c == 9 or c == 13 or c == 10 then lc_disc_trim_r(s, i - 1) else i
+
+priv fn lc_disc_trim(s: str) -> str =
+  let n = count(s) in
+  let l = lc_disc_trim_l(s, 0, n) in
+  let r = lc_disc_trim_r(s, n) in
+  if r <= l then "" else slice(s, l, r)
+
+priv fn lc_disc_rev_go(xs, acc) = match xs
+  Nil => acc
+  Cons(h, t) => lc_disc_rev_go(t, Cons(h, acc))
+
+priv fn lc_disc_has_id(xs, needle: str) -> int = match xs
+  Nil => 0
+  Cons(h, t) => if h.id == needle then 1 else lc_disc_has_id(t, needle)
+
+priv fn lc_disc_count_list(xs, acc: int) -> int = match xs
+  Nil => acc
+  Cons(h, t) => lc_disc_count_list(t, acc + 1)
+
+priv fn lc_disc_split_lines(s: str, i: int, n: int, start: int, acc) =
+  if i >= n then
+    let tail = if n > start then Cons(slice(s, start, n), acc) else acc in
+    lc_disc_rev_go(tail, Nil)
+  else if ord_at(s, i) == 10 then
+    let ln = slice(s, start, i) in
+    lc_disc_split_lines(s, i + 1, n, i + 1, Cons(ln, acc))
+  else
+    lc_disc_split_lines(s, i + 1, n, start, acc)
+
+priv fn lc_disc_valid_id_go(s: str, i: int, n: int, has_sep: int) -> int =
+  if i >= n then has_sep
+  else
+    let c = ord_at(s, i) in
+    let ok_ch = (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 45 or c == 46 or c == 95 in
+    if not ok_ch then 0
+    else
+      let sep = if c == 45 or c == 46 then 1 else has_sep in
+      lc_disc_valid_id_go(s, i + 1, n, sep)
+
+priv fn lc_disc_is_valid_cli_id(s: str) -> int =
+  let n = count(s) in
+  if n < 3 or n > 128 then 0
+  else
+    let c0 = ord_at(s, 0) in
+    let alnum = (c0 >= 65 and c0 <= 90) or (c0 >= 97 and c0 <= 122) or (c0 >= 48 and c0 <= 57) in
+    if not alnum then 0 else lc_disc_valid_id_go(s, 0, n, 0)
+
+priv fn lc_disc_first_ws(s: str, i: int, n: int) -> int =
+  if i >= n then n
+  else
+    let c = ord_at(s, i) in
+    if c == 9 or c == 32 then i else lc_disc_first_ws(s, i + 1, n)
+
+priv fn lc_disc_strip_default_suffix(s: str) -> str =
+  let idx = str_find(s, " (default)", 0) in
+  if idx >= 0 then lc_disc_trim(slice(s, 0, idx)) else s
+
+priv fn lc_disc_extract_quoted(s: str) -> str =
+  let q1 = str_find(s, "\"", 0) in
+  if q1 < 0 then ""
+  else
+    let q2 = str_find(s, "\"", q1 + 1) in
+    if q2 <= q1 + 1 then "" else slice(s, q1 + 1, q2)
+
+priv fn lc_disc_arr_has_str(arr, i: int, n: int, target: str) -> int =
+  if i >= n then 0
+  else if json_str(json_at(arr, i)) == target then 1
+  else lc_disc_arr_has_str(arr, i + 1, n, target)
+
+priv fn lc_disc_openai_go(arr, i: int, n: int, acc, cnt: int) =
+  if i >= n or cnt >= 60 then lc_disc_rev_go(acc, Nil)
+  else
+    let it = json_at(arr, i) in
+    let id = lc_disc_trim(json_str(json_get(it, "id"))) in
+    if count(id) == 0 or lc_disc_has_id(acc, id) == 1 then
+      lc_disc_openai_go(arr, i + 1, n, acc, cnt)
+    else
+      let dn = lc_disc_trim(json_str(json_get(it, "display_name"))) in
+      let lbl = if count(dn) > 0 then dn else id in
+      lc_disc_openai_go(arr, i + 1, n, Cons({id: id, label: lbl}, acc), cnt + 1)
+
+fn lc_disc_parse_openai_list(body_json: str) =
+  let p = json_parse(body_json) in
+  if not p.ok then {ok: 0, count: 0, models: Nil, err: "invalid models json"}
+  else
+    let arr = json_get(p.value, "data") in
+    if json_kind(arr) != "arr" then {ok: 0, count: 0, models: Nil, err: "missing data array"}
+    else
+      let ms = lc_disc_openai_go(arr, 0, json_len(arr), Nil, 0) in
+      {ok: 1, count: lc_disc_count_list(ms, 0), models: ms, err: ""}
+
+priv fn lc_disc_ollama_go(arr, i: int, n: int, acc, cnt: int) =
+  if i >= n or cnt >= 60 then lc_disc_rev_go(acc, Nil)
+  else
+    let it = json_at(arr, i) in
+    let id = lc_disc_trim(json_str(json_get(it, "name"))) in
+    if count(id) == 0 or lc_disc_has_id(acc, id) == 1 then
+      lc_disc_ollama_go(arr, i + 1, n, acc, cnt)
+    else
+      lc_disc_ollama_go(arr, i + 1, n, Cons({id: id, label: id}, acc), cnt + 1)
+
+fn lc_disc_parse_ollama_list(body_json: str) =
+  let p = json_parse(body_json) in
+  if not p.ok then {ok: 0, count: 0, models: Nil, err: "invalid ollama tags json"}
+  else
+    let arr = json_get(p.value, "models") in
+    if json_kind(arr) != "arr" then {ok: 0, count: 0, models: Nil, err: "missing models array"}
+    else
+      let ms = lc_disc_ollama_go(arr, 0, json_len(arr), Nil, 0) in
+      {ok: 1, count: lc_disc_count_list(ms, 0), models: ms, err: ""}
+
+priv fn lc_disc_gemini_go(arr, i: int, n: int, acc, cnt: int) =
+  if i >= n or cnt >= 60 then lc_disc_rev_go(acc, Nil)
+  else
+    let it = json_at(arr, i) in
+    let raw = lc_disc_trim(json_str(json_get(it, "name"))) in
+    let id = if count(raw) > 7 and slice(raw, 0, 7) == "models/" then slice(raw, 7, count(raw)) else raw in
+    let is_gem = count(id) >= 7 and slice(id, 0, 7) == "gemini-" in
+    let methods = json_get(it, "supportedGenerationMethods") in
+    let m_ok = if json_kind(methods) != "arr" or json_len(methods) == 0 then 1 else lc_disc_arr_has_str(methods, 0, json_len(methods), "generateContent") in
+    if (not is_gem) or m_ok != 1 or lc_disc_has_id(acc, id) == 1 then
+      lc_disc_gemini_go(arr, i + 1, n, acc, cnt)
+    else
+      let dn = lc_disc_trim(json_str(json_get(it, "displayName"))) in
+      let lbl = if count(dn) > 0 then dn else id in
+      lc_disc_gemini_go(arr, i + 1, n, Cons({id: id, label: lbl}, acc), cnt + 1)
+
+fn lc_disc_parse_gemini_list(body_json: str) =
+  let p = json_parse(body_json) in
+  if not p.ok then {ok: 0, count: 0, models: Nil, err: "invalid gemini models json"}
+  else
+    let arr = json_get(p.value, "models") in
+    if json_kind(arr) != "arr" then {ok: 0, count: 0, models: Nil, err: "missing models array"}
+    else
+      let ms = lc_disc_gemini_go(arr, 0, json_len(arr), Nil, 0) in
+      {ok: 1, count: lc_disc_count_list(ms, 0), models: ms, err: ""}
+
+priv fn lc_disc_codex_go(arr, i: int, n: int, acc, cnt: int) =
+  if i >= n or cnt >= 60 then lc_disc_rev_go(acc, Nil)
+  else
+    let it = json_at(arr, i) in
+    let vis = json_str(json_get(it, "visibility")) in
+    let id = lc_disc_trim(json_str(json_get(it, "slug"))) in
+    if vis == "hide" or count(id) == 0 or lc_disc_has_id(acc, id) == 1 then
+      lc_disc_codex_go(arr, i + 1, n, acc, cnt)
+    else
+      let dn = lc_disc_trim(json_str(json_get(it, "display_name"))) in
+      let lbl = if count(dn) > 0 then dn else id in
+      lc_disc_codex_go(arr, i + 1, n, Cons({id: id, label: lbl}, acc), cnt + 1)
+
+fn lc_disc_parse_codex_cache(body_json: str) =
+  let p = json_parse(body_json) in
+  if not p.ok then {ok: 0, count: 0, models: Nil, err: "invalid codex cache json"}
+  else
+    let arr = json_get(p.value, "models") in
+    if json_kind(arr) != "arr" then {ok: 0, count: 0, models: Nil, err: "missing models array"}
+    else
+      let ms = lc_disc_codex_go(arr, 0, json_len(arr), Nil, 0) in
+      {ok: 1, count: lc_disc_count_list(ms, 0), models: ms, err: ""}
+
+priv fn lc_disc_codex_cfg_go(lines) = match lines
+  Nil => ""
+  Cons(raw, rest) =>
+    let ln = lc_disc_trim(raw) in
+    if count(ln) > 0 and ord_at(ln, 0) == 91 then ""
+    else if count(ln) > 6 and slice(ln, 0, 5) == "model" and str_find(ln, "=", 0) > 0 then
+      let eq = str_find(ln, "=", 0) in
+      let key = lc_disc_trim(slice(ln, 0, eq)) in
+      if key == "model" then lc_disc_extract_quoted(slice(ln, eq + 1, count(ln))) else lc_disc_codex_cfg_go(rest)
+    else
+      lc_disc_codex_cfg_go(rest)
+
+fn lc_disc_parse_codex_config_model(toml_text: str) =
+  let m = lc_disc_trim(lc_disc_codex_cfg_go(lc_disc_split_lines(toml_text, 0, count(toml_text), 0, Nil))) in
+  if count(m) == 0 then {ok: 0, count: 0, models: Nil, err: "no model in codex config"}
+  else {ok: 1, count: 1, models: [{id: m, label: m}], err: ""}
+
+priv fn lc_disc_agy_go(lines, acc, cnt: int) = match lines
+  Nil => lc_disc_rev_go(acc, Nil)
+  Cons(raw, rest) =>
+    if cnt >= 60 then lc_disc_rev_go(acc, Nil)
+    else
+      let ln = lc_disc_trim(raw) in
+      if count(ln) == 0 then lc_disc_agy_go(rest, acc, cnt)
+      else
+        let ws = lc_disc_first_ws(ln, 0, count(ln)) in
+        let id = lc_disc_trim(slice(ln, 0, ws)) in
+        if lc_disc_is_valid_cli_id(id) != 1 or lc_disc_has_id(acc, id) == 1 then
+          lc_disc_agy_go(rest, acc, cnt)
+        else
+          let rest_lbl = if ws < count(ln) then lc_disc_trim(slice(ln, ws + 1, count(ln))) else "" in
+          let lbl = if count(rest_lbl) > 0 then rest_lbl else id in
+          lc_disc_agy_go(rest, Cons({id: id, label: lbl}, acc), cnt + 1)
+
+fn lc_disc_parse_agy_models_out(stdout: str) =
+  let ms = lc_disc_agy_go(lc_disc_split_lines(stdout, 0, count(stdout), 0, Nil), Nil, 0) in
+  let c = lc_disc_count_list(ms, 0) in
+  if c == 0 then {ok: 0, count: 0, models: Nil, err: "no agy models parsed"}
+  else {ok: 1, count: c, models: ms, err: ""}
+
+priv fn lc_disc_grok_go(lines, acc, cnt: int) = match lines
+  Nil => lc_disc_rev_go(acc, Nil)
+  Cons(raw, rest) =>
+    if cnt >= 60 then lc_disc_rev_go(acc, Nil)
+    else
+      let ln = lc_disc_trim(raw) in
+      if count(ln) < 3 then lc_disc_grok_go(rest, acc, cnt)
+      else
+        let c0 = ord_at(ln, 0) in
+        let c1 = ord_at(ln, 1) in
+        if (c0 == 42 or c0 == 45) and (c1 == 32 or c1 == 9) then
+          let body = lc_disc_strip_default_suffix(lc_disc_trim(slice(ln, 2, count(ln)))) in
+          let ws = lc_disc_first_ws(body, 0, count(body)) in
+          let id = lc_disc_trim(slice(body, 0, ws)) in
+          if lc_disc_is_valid_cli_id(id) == 1 and lc_disc_has_id(acc, id) == 0 then
+            lc_disc_grok_go(rest, Cons({id: id, label: id}, acc), cnt + 1)
+          else
+            lc_disc_grok_go(rest, acc, cnt)
+        else
+          lc_disc_grok_go(rest, acc, cnt)
+
+fn lc_disc_parse_grok_models_out(stdout: str) =
+  let ms = lc_disc_grok_go(lc_disc_split_lines(stdout, 0, count(stdout), 0, Nil), Nil, 0) in
+  let c = lc_disc_count_list(ms, 0) in
+  if c == 0 then {ok: 0, count: 0, models: Nil, err: "no grok models parsed"}
+  else {ok: 1, count: c, models: ms, err: ""}
+
+priv fn lc_disc_kimi_go(lines, def_m: str, acc, cnt: int, in_prov: int) = match lines
+  Nil =>
+    let ordered = lc_disc_rev_go(acc, Nil) in
+    if count(def_m) > 0 and lc_disc_has_id(ordered, def_m) == 0 then Cons({id: def_m, label: def_m}, ordered)
+    else if count(def_m) > 0 then
+      Cons({id: def_m, label: def_m}, lc_disc_filter_out(ordered, def_m))
+    else ordered
+  Cons(raw, rest) =>
+    if cnt >= 60 then lc_disc_kimi_go(Nil, def_m, acc, cnt, in_prov)
+    else
+      let ln = lc_disc_trim(raw) in
+      if count(ln) == 0 or ord_at(ln, 0) == 35 then lc_disc_kimi_go(rest, def_m, acc, cnt, in_prov)
+      else if in_prov == 1 then
+        lc_disc_kimi_go(rest, def_m, acc, cnt, 1)
+      else if count(ln) >= 10 and slice(ln, 0, 10) == "[providers" then
+        lc_disc_kimi_go(rest, def_m, acc, cnt, 1)
+      else if count(ln) >= 10 and slice(ln, 0, 9) == "[models.\"" then
+        let slug = lc_disc_trim(lc_disc_extract_quoted(slice(ln, 8, count(ln)))) in
+        if count(slug) > 0 and lc_disc_has_id(acc, slug) == 0 then
+          lc_disc_kimi_go(rest, def_m, Cons({id: slug, label: slug}, acc), cnt + 1, 0)
+        else
+          lc_disc_kimi_go(rest, def_m, acc, cnt, 0)
+      else if ord_at(ln, 0) == 91 then
+        lc_disc_kimi_go(rest, def_m, acc, cnt, 0)
+      else if count(def_m) == 0 and count(ln) > 14 and slice(ln, 0, 13) == "default_model" then
+        let eq = str_find(ln, "=", 0) in
+        let m = if eq > 0 then lc_disc_trim(lc_disc_extract_quoted(slice(ln, eq + 1, count(ln)))) else "" in
+        lc_disc_kimi_go(rest, m, acc, cnt, 0)
+      else
+        lc_disc_kimi_go(rest, def_m, acc, cnt, in_prov)
+
+priv fn lc_disc_filter_out(xs, skip_id: str) = match xs
+  Nil => Nil
+  Cons(h, t) => if h.id == skip_id then lc_disc_filter_out(t, skip_id) else Cons(h, lc_disc_filter_out(t, skip_id))
+
+fn lc_disc_parse_kimi_toml(toml_text: str) =
+  let ms = lc_disc_kimi_go(lc_disc_split_lines(toml_text, 0, count(toml_text), 0, Nil), "", Nil, 0, 0) in
+  let c = lc_disc_count_list(ms, 0) in
+  if c == 0 then {ok: 0, count: 0, models: Nil, err: "no kimi models in config.toml"}
+  else {ok: 1, count: c, models: ms, err: ""}
+
+fn lc_disc_models_to_jv(xs) = match xs
+  Nil => Nil
+  Cons(h, t) => Cons(jv_obj([jv_field("id", jv_str(h.id)), jv_field("label", jv_str(h.label))]), lc_disc_models_to_jv(t))
+
+priv fn lc_disc_parse_models_jv_go(arr, i: int, n: int, acc, cnt: int) =
+  if i >= n or cnt >= 60 then lc_disc_rev_go(acc, Nil)
+  else
+    let it = json_at(arr, i) in
+    let id = lc_disc_trim(json_str(json_get(it, "id"))) in
+    if count(id) == 0 or lc_disc_has_id(acc, id) == 1 then
+      lc_disc_parse_models_jv_go(arr, i + 1, n, acc, cnt)
+    else
+      let lbl = lc_disc_trim(json_str(json_get(it, "label"))) in
+      lc_disc_parse_models_jv_go(arr, i + 1, n, Cons({id: id, label: if count(lbl) > 0 then lbl else id}, acc), cnt + 1)
+
+fn lc_disc_parse_models_jv(arr) =
+  if json_kind(arr) != "arr" then Nil
+  else lc_disc_parse_models_jv_go(arr, 0, json_len(arr), Nil, 0)
+
+fn lc_disc_result_json(provider: str, source: str, synced_at: int, models, err: str) -> str =
+  let c = lc_disc_count_list(models, 0) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(c > 0 and count(err) == 0)),
+    jv_field("provider", jv_str(provider)),
+    jv_field("source", jv_str(source)),
+    jv_field("synced_at", jv_int(synced_at)),
+    jv_field("count", jv_int(c)),
+    jv_field("models", jv_arr(lc_disc_models_to_jv(models))),
+    jv_field("err", jv_str(err))
+  ]))
+
 fn lc_disc_save_cache(path: str, synced_at_unix: int, provider: str, model_ids) =
   let obj = jv_obj([
     jv_field("synced_at", jv_int(synced_at_unix)),
@@ -71,6 +381,34 @@ fn test_lc_disc_parse_and_staleness() =
     let l = lc_disc_parse_ollama_tags("{\"models\":[{\"name\":\"qwen2.5-coder:7b\"}]}") in
     let b = lc_disc_parse_openai_models("{bad") in
     o.ok == 1 and o.count == 2 and o.first_id == "gpt-5" and l.ok == 1 and l.count == 1 and l.first_name == "qwen2.5-coder:7b" and b.ok == 0 and lc_disc_is_stale(0, 1000, lc_disc_default_ttl_sec()) == 1 and lc_disc_is_stale(1000, 2800, lc_disc_default_ttl_sec()) == 1 and lc_disc_is_stale(1000, 2000, lc_disc_default_ttl_sec()) == 0
+
+fn test_lc_disc_all_provider_parsers() =
+  let cx = lc_disc_parse_codex_cache("{\"models\":[{\"slug\":\"gpt-6.3-astra\",\"display_name\":\"GPT-6.3-Astra\",\"visibility\":\"list\"},{\"slug\":\"hidden-x\",\"display_name\":\"Hidden\",\"visibility\":\"hide\"},{\"slug\":\"gpt-6.2-sol\",\"display_name\":\"GPT-6.2-Sol\",\"visibility\":\"list\"}]}") in
+  let cxc = lc_disc_parse_codex_config_model("model = \"gpt-6.3-astra\"\n[profiles.fast]\nmodel = \"other\"\n") in
+  let agy = lc_disc_parse_agy_models_out("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n") in
+  let gk = lc_disc_parse_grok_models_out("You are logged in.\nDefault model: grok-4.7\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.6\n") in
+  let km = lc_disc_parse_kimi_toml("default_model = \"kimi-code/k3\"\n[models.\"kimi-code/kimi-for-coding\"]\nmodel = \"kimi-for-coding\"\n[models.\"kimi-code/k3\"]\nmodel = \"k3\"\n[providers.\"managed:kimi-code\".oauth]\n[models.\"should-ignore-nope\"]\n") in
+  let oa = lc_disc_parse_openai_list("{\"data\":[{\"id\":\"claude-opus-5-6\",\"display_name\":\"Claude Opus 5.6\"},{\"id\":\"claude-opus-5-6\"}]}") in
+  let gm = lc_disc_parse_gemini_list("{\"models\":[{\"name\":\"models/gemini-3-pro\",\"displayName\":\"Gemini 3 Pro\",\"supportedGenerationMethods\":[\"generateContent\"]},{\"name\":\"models/embedding-001\",\"supportedGenerationMethods\":[\"embedContent\"]}]}") in
+  let ol = lc_disc_parse_ollama_list("{\"models\":[{\"name\":\"qwen3:32b\"}]}") in
+  let first_cx = match cx.models
+    Cons(h, _) => h.id
+    Nil => "" in
+  let first_km = match km.models
+    Cons(h, _) => h.id
+    Nil => "" in
+  let j = lc_disc_result_json("codex", "codex-cache", 1700000000, cx.models, "") in
+  let pj = json_parse(j) in
+  let rt = if pj.ok then lc_disc_parse_models_jv(json_get(pj.value, "models")) else Nil in
+  cx.ok == 1 and cx.count == 2 and first_cx == "gpt-6.3-astra" and
+  cxc.ok == 1 and cxc.count == 1 and
+  agy.ok == 1 and agy.count == 2 and
+  gk.ok == 1 and gk.count == 2 and
+  km.ok == 1 and km.count == 2 and first_km == "kimi-code/k3" and
+  oa.ok == 1 and oa.count == 1 and
+  gm.ok == 1 and gm.count == 1 and
+  ol.ok == 1 and ol.count == 1 and
+  pj.ok and json_bool(json_get(pj.value, "ok")) and lc_disc_count_list(rt, 0) == 2
 
 fn test_lc_disc_atomic_cache_roundtrip() =
   let p = lc_disc_tmp_dir() + "/lumeclaw_models_cache_" + str(os_getpid()) + ".json" in

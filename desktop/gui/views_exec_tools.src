@@ -12,6 +12,7 @@ use std/uitext
 use std/uichart
 use std/uicode
 use desktop/gui/desk_theme_and_db
+use desktop/gui/desk_tick_and_helpers
 use orchestration/pipelines/pipeline_engine
 use orchestration/pipelines/dev_v2_lock
 use orchestration/workflows/recipes
@@ -40,26 +41,29 @@ fn lc_view_arena_real(st, cb) =
     lc_ui_section_card("Prompt & Provedores", "Cada slot lê sua chave direto do Windows Credential Manager via lumeclaw-cli.exe", [
       ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
         ui_input([ui_id("arena-in"), ui_grow(1), ui_submit(act("arena-run"))], "Prompt para comparar modelos reais...", st.arena_prompt, fn(s) => inp("arena", s)),
-        ui_input([ui_id("ar-pa"), ui_width(95)], "ollama", st.arena_prov_a, fn(s) => inp("arena-pa", s)),
-        ui_input([ui_id("ar-pb"), ui_width(95)], "openai", st.arena_prov_b, fn(s) => inp("arena-pb", s)),
-        ui_input([ui_id("ar-pc"), ui_width(95)], "anthropic", st.arena_prov_c, fn(s) => inp("arena-pc", s))
+        ui_input([ui_id("ar-pa"), ui_width(88)], "ollama", st.arena_prov_a, fn(s) => inp("arena-pa", s)),
+        ui_input([ui_id("ar-ma"), ui_width(120)], "auto (ao vivo)", st.arena_model_a, fn(s) => inp("arena-ma", s)),
+        ui_input([ui_id("ar-pb"), ui_width(88)], "openai", st.arena_prov_b, fn(s) => inp("arena-pb", s)),
+        ui_input([ui_id("ar-mb"), ui_width(120)], "auto (ao vivo)", st.arena_model_b, fn(s) => inp("arena-mb", s)),
+        ui_input([ui_id("ar-pc"), ui_width(88)], "anthropic", st.arena_prov_c, fn(s) => inp("arena-pc", s)),
+        ui_input([ui_id("ar-mc"), ui_width(120)], "auto (ao vivo)", st.arena_model_c, fn(s) => inp("arena-mc", s))
       ])
     ]),
     ui_row([ui_gap(8), ui_wrap()], [
       ui_col([ui_grow(1), ui_min_width(220)], [
-        lc_ui_section_card("Slot A (" + st.arena_prov_a + ")", if st.arena_job_a.active == 1 then "streaming..." else "pronto", [
+        lc_ui_section_card("Slot A (" + st.arena_prov_a + " / " + (if count(st.arena_model_a) > 0 then st.arena_model_a else lc_dth_default_model_for_live(st.models_cache_json, st.arena_prov_a)) + ")", if st.arena_job_a.active == 1 then "streaming..." else "pronto", [
           ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.arena_out_a),
           ui_row([ui_justify("end")], [ui_button_quiet([ui_click(act("arena-to-chat:a"))], "Continuar no Chat")])
         ])
       ]),
       ui_col([ui_grow(1), ui_min_width(220)], [
-        lc_ui_section_card("Slot B (" + st.arena_prov_b + ")", if st.arena_job_b.active == 1 then "streaming..." else "pronto", [
+        lc_ui_section_card("Slot B (" + st.arena_prov_b + " / " + (if count(st.arena_model_b) > 0 then st.arena_model_b else lc_dth_default_model_for_live(st.models_cache_json, st.arena_prov_b)) + ")", if st.arena_job_b.active == 1 then "streaming..." else "pronto", [
           ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.arena_out_b),
           ui_row([ui_justify("end")], [ui_button_quiet([ui_click(act("arena-to-chat:b"))], "Continuar no Chat")])
         ])
       ]),
       ui_col([ui_grow(1), ui_min_width(220)], [
-        lc_ui_section_card("Slot C (" + st.arena_prov_c + ")", if st.arena_job_c.active == 1 then "streaming..." else "pronto", [
+        lc_ui_section_card("Slot C (" + st.arena_prov_c + " / " + (if count(st.arena_model_c) > 0 then st.arena_model_c else lc_dth_default_model_for_live(st.models_cache_json, st.arena_prov_c)) + ")", if st.arena_job_c.active == 1 then "streaming..." else "pronto", [
           ui_code_numbered([ui_self("stretch"), ui_height(155)], "text", st.arena_out_c),
           ui_row([ui_justify("end")], [ui_button_quiet([ui_click(act("arena-to-chat:c"))], "Continuar no Chat")])
         ])

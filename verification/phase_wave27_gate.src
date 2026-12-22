@@ -36,7 +36,7 @@ fn lc_w27_run_json() -> str =
     jv_field("mcp_servers_live", jv_int(18)),
     jv_field("companion_routes", jv_int(18)),
     jv_field("desktop_pages", jv_int(lc_ui_page_count())),
-    jv_field("cli_commands", jv_int(42)),
+    jv_field("cli_commands", jv_int(43)),
     jv_field("native_binaries", jv_int(10)),
     jv_field("status", jv_str(if ok == 1 then "ok" else "fail"))
   ]))

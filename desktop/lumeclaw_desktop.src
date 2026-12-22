@@ -432,6 +432,9 @@ priv fn lc_desk_obs_import_chunks(db, txt: str, pos: int, n: int, seq: int, done
     lc_desk_obs_import_chunks(db, txt, end_p, n, seq, done_n + (if ok == 1 then 1 else 0))
 
 priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
+  lc_desk_send_chat_ex(st, text, close_qa, st.ollama_model)
+
+priv fn lc_desk_send_chat_ex(st, text: str, close_qa: int, model_override: str) =
   if count(text) == 0 then st
   else if text == "/help" then {st with view: "help", chat_draft: "", autopilot_draft: ""}
   else if text == "/diff" then {st with view: "repositories", repo_tab: "diff", chat_draft: "", autopilot_draft: ""}
@@ -472,7 +475,8 @@ priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
       let msg_cnt = if st.db_ok == 1 then lc_pdb_count(st.db, "SELECT COUNT(*) FROM messages WHERE session_id = ?1;", [sid]) else 0 in
       let did_cmp = if st.db_ok == 1 and cmax >= 10 and msg_cnt > cmax then lc_pdb_rewind_session(st.db, sid, cmax) else 0 in
       let compact_note = if did_cmp >= 1 then " (compactado p/ " + str(cmax) + " msgs)" else "" in
-      let job = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, full_prompt, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
+      let eff_mdl = if count(model_override) > 0 then model_override else st.ollama_model in
+      let job = lc_dth_spawn_ai(st.chat_provider, eff_mdl, st.ollama_url, full_prompt, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
       let err_blk = if job.active == 1 then "" else "\n\n**LUMECLAW (ERRO):** " + lc_redact_text(job.buf) in
       let blk = "\n\n---\n\n**Você:** " + clean_u + (if st.chat_attachments != Nil then "\n\n_Anexos lidos: " + lc_desk_join_nl(st.chat_attachments, "") + "_" else "") + err_blk in
       {
@@ -527,10 +531,14 @@ fn lc_desk_handle_action(st, act: str) =
     let sj = if st.db_ok == 1 and st.db_path != ":memory:" and st.seed_job.active != 1 and st.agent_count < 107 then
       lc_ajob_start("seed", "agents", lc_ajob_q(lc_ajob_cli_exe()) + " --seed-agents " + lc_ajob_q(st.db_path), "", 120, 30)
     else st.seed_job in
+    let mj = if st.db_path != ":memory:" and st.models_job.active != 1 then
+      lc_ajob_start("models", "all", lc_ajob_q(lc_ajob_cli_exe()) + " --discover-models all", "", 120, 30)
+    else st.models_job in
     {
       st with
       boot_job: bj,
       seed_job: sj,
+      models_job: mj,
       agent_count: if st.db_ok == 1 then lc_pdb_count(db, "SELECT COUNT(*) FROM agents;", Nil) else st.agent_count,
       agent_rows: if st.db_ok == 1 then lc_dbx_agents_rows(db, st.ag_search, st.ag_squad_filter) else st.agent_rows
     }
@@ -635,6 +643,18 @@ fn lc_desk_handle_action(st, act: str) =
     else
       let j = lc_ajob_start("clis", "clis", lc_ajob_q(lc_ajob_cli_exe()) + " --discover-clis", "", 120, 30) in
       {st with cli_job: j, status_note: "Escaneando CLIs em background..."}
+  else if act == "discover-models-async" then
+    if st.models_job.active == 1 then st
+    else
+      let j = lc_ajob_start("models", "all", lc_ajob_q(lc_ajob_cli_exe()) + " --discover-models all", "", 120, 30) in
+      {st with models_job: j, models_sync_note: "Buscando modelos ao vivo em todos os provedores...", status_note: "Buscando modelos ao vivo..."}
+  else if count(act) > 21 and slice(act, 0, 21) == "discover-models-prov:" then
+    if st.models_job.active == 1 then st
+    else
+      let pv = slice(act, 21, count(act)) in
+      let bu = if (pv == "ollama" or pv == "lmstudio") and count(st.ollama_url) > 0 then st.ollama_url else "-" in
+      let j = lc_ajob_start("models", pv, lc_ajob_q(lc_ajob_cli_exe()) + " --discover-models " + lc_ajob_q(pv) + " " + lc_ajob_q(bu), "", 120, 30) in
+      {st with models_job: j, models_sync_note: "Buscando modelos ao vivo de " + pv + "...", status_note: "Buscando modelos de " + pv + "..."}
   ## --- Chat, Lanes, Rewind, Diff, TerminalDock ---
   else if act == "chat-send" then lc_desk_send_chat(st, st.chat_draft, 0)
   else if act == "auto-send" then lc_desk_send_chat(st, st.autopilot_draft, 0)
@@ -745,7 +765,10 @@ fn lc_desk_handle_action(st, act: str) =
       let r = lc_vault_set(st.vault_key_draft, st.vault_val_draft) in
       let lbl = if count(st.vault_label_draft) > 0 then st.vault_label_draft else st.vault_key_draft in
       let m = if r.ok == 1 then lc_dbx_vault_custom_upsert(db, st.vault_key_draft, lbl, "OS Keychain", "custom") else 0 in
-      {st with vault_key_draft: "", vault_label_draft: "", vault_val_draft: "", vault_show_val: 0, vault_custom_rows: lc_dbx_vault_custom_rows(db), status_note: if r.ok == 1 then "Salvo no OS Keychain" else "Erro Keychain: " + r.err}
+      let mj = if r.ok == 1 and st.db_path != ":memory:" and st.models_job.active != 1 then
+        lc_ajob_start("models", "all", lc_ajob_q(lc_ajob_cli_exe()) + " --discover-models all", "", 120, 30)
+      else st.models_job in
+      {st with models_job: mj, vault_key_draft: "", vault_label_draft: "", vault_val_draft: "", vault_show_val: 0, vault_custom_rows: lc_dbx_vault_custom_rows(db), status_note: if r.ok == 1 then "Salvo no OS Keychain (atualizando modelos...)" else "Erro Keychain: " + r.err}
   else if count(act) > 14 and slice(act, 0, 14) == "vault-del-key:" then
     let k = slice(act, 14, count(act)) in
     let refs = lc_dbx_vault_agent_refs(db, k) in
@@ -924,7 +947,8 @@ fn lc_desk_handle_action(st, act: str) =
     let aid = slice(act, 7, count(act)) in
     let ag = lc_dbx_agent_get(db, aid) in
     let pr = "[SubAgente: " + ag.name + " / " + ag.role + "]\n" + (if count(ag.prompt) > 0 then ag.prompt else "Atue como especialista " + ag.name + ".") in
-    lc_desk_send_chat(st, pr, 0)
+    let ag_mdl = if count(ag.model) > 0 and ag.model != "default" then ag.model else st.ollama_model in
+    lc_desk_send_chat_ex(st, pr, 0, ag_mdl)
   else if act == "ag-filter" then
     {st with agent_rows: lc_dbx_agents_rows(db, st.ag_search, st.ag_squad_filter)}
   else if act == "agent-save" then
@@ -1070,7 +1094,7 @@ fn lc_desk_handle_action(st, act: str) =
       let nm = if count(st.sched_name_draft) > 0 then st.sched_name_draft else "Cron #" + str(st.seq_counter + 1) in
       let pv = if count(st.sched_prov_draft) > 0 then st.sched_prov_draft else "ollama" in
       let ok = lc_dbx_schedule_upsert(db, sid, nm, st.cron_draft) in
-      let mk = lc_dbx_sched_meta_upsert(db, sid, st.sched_prompt_draft, pv, lc_dth_default_model_for(pv), "", "pending") in
+      let mk = lc_dbx_sched_meta_upsert(db, sid, st.sched_prompt_draft, pv, lc_dth_default_model_for_live(st.models_cache_json, pv), "", "pending") in
       {st with seq_counter: st.seq_counter + 1, sched_name_draft: "", sched_prompt_draft: "", sched_target_id: sid, cron_status: cst, schedule_count: lc_pdb_count(db, "SELECT COUNT(*) FROM scheduled_tasks;", Nil), schedules_list: lc_dbx_sched_list_full(db), status_note: if ok == 1 and mk == 1 then "Cron salvo: " + nm else "Erro ao salvar cron"}
   else if act == "sched-toggle" then
     if count(st.sched_target_id) == 0 then st
@@ -1114,9 +1138,12 @@ fn lc_desk_handle_action(st, act: str) =
     else
       let pr = if count(st.arena_prompt) > 0 then st.arena_prompt else "Compare sua abordagem para arquitetura local-first." in
       let seq = st.seq_counter + 1 in
-      let ja = lc_dth_spawn_ai(st.arena_prov_a, lc_dth_default_model_for(st.arena_prov_a), st.ollama_url, pr, "arena-a-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
-      let jb = lc_dth_spawn_ai(st.arena_prov_b, lc_dth_default_model_for(st.arena_prov_b), "", pr, "arena-b-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
-      let jc = lc_dth_spawn_ai(st.arena_prov_c, lc_dth_default_model_for(st.arena_prov_c), "", pr, "arena-c-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+      let ma = if count(st.arena_model_a) > 0 then st.arena_model_a else lc_dth_default_model_for_live(st.models_cache_json, st.arena_prov_a) in
+      let mb = if count(st.arena_model_b) > 0 then st.arena_model_b else lc_dth_default_model_for_live(st.models_cache_json, st.arena_prov_b) in
+      let mc = if count(st.arena_model_c) > 0 then st.arena_model_c else lc_dth_default_model_for_live(st.models_cache_json, st.arena_prov_c) in
+      let ja = lc_dth_spawn_ai(st.arena_prov_a, ma, st.ollama_url, pr, "arena-a-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+      let jb = lc_dth_spawn_ai(st.arena_prov_b, mb, "", pr, "arena-b-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
+      let jc = lc_dth_spawn_ai(st.arena_prov_c, mc, "", pr, "arena-c-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
       {st with seq_counter: seq, arena_job_a: ja, arena_job_b: jb, arena_job_c: jc, arena_out_a: "disparado...", arena_out_b: "disparado...", arena_out_c: "disparado...", status_note: "Arena 3x rodando em paralelo"}
   else if act == "arena-abort" then
     {st with arena_job_a: lc_ajob_cancel(st.arena_job_a), arena_job_b: lc_ajob_cancel(st.arena_job_b), arena_job_c: lc_ajob_cancel(st.arena_job_c), status_note: "Arena abortada"}
@@ -1671,8 +1698,18 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
     else if k == "cal-id" then {st with cal_target_id: v}
     else if k == "ws-add" then {st with ws_add_draft: v}
     else if k == "chat-provider" then
-      let dm = lc_dth_default_model_for(v) in
-      {st with chat_provider: v, ollama_model: dm}
+      let dm = lc_dth_default_model_for_live(st.models_cache_json, v) in
+      let need_disc = st.db_path != ":memory:" and st.models_job.active != 1 and (count(dm) == 0 or dm == "default") in
+      let bu = if (v == "ollama" or v == "lmstudio") and count(st.ollama_url) > 0 then st.ollama_url else "-" in
+      let mj = if need_disc then lc_ajob_start("models", v, lc_ajob_q(lc_ajob_cli_exe()) + " --discover-models " + lc_ajob_q(v) + " " + lc_ajob_q(bu), "", 120, 30) else st.models_job in
+      {st with chat_provider: v, ollama_model: dm, models_job: mj}
+    else if k == "chat-model-select" then
+      let wo = if st.db_ok == 1 then lc_pdb_set_setting(st.db, "ollama_model", v) else 0 in
+      {st with ollama_model: v, status_note: "Modelo selecionado: " + v}
+    else if k == "ag-model-select" then {st with ag_edit_model: v}
+    else if k == "arena-ma" then {st with arena_model_a: v}
+    else if k == "arena-mb" then {st with arena_model_b: v}
+    else if k == "arena-mc" then {st with arena_model_c: v}
     else if k == "chat-effort" then {st with chat_effort: v}
     else if k == "rewind-keep" then {st with rewind_keep_draft: v}
     else if k == "ollama-url" then {st with ollama_url: v}
@@ -2042,8 +2079,13 @@ fn test_lc_desk_p0_security_and_contracts() =
     Nil => "" in
   let dl_lk = lc_desk_update(lc_desk_update(wt_term, DeskAction("toggle-design-lock")), DeskAction("design-export")) in
   let sw_blk = lc_desk_update({wt_term with wr_job: wr_cancel, set_swarm_max: "1"}, DeskAction("wr-run-waves")) in
+  let dm1 = lc_dth_merge_models_map("{}", "{\"ok\":true,\"synced_at\":1,\"total_models\":2,\"providers_synced\":2,\"providers\":{\"codex\":{\"ok\":true,\"count\":1,\"models\":[{\"id\":\"gpt-6.3-astra\",\"label\":\"GPT-6.3-Astra\"}]},\"anthropic\":{\"ok\":true,\"count\":1,\"models\":[{\"id\":\"claude-opus-5-6\",\"label\":\"Claude Opus 5.6\"}]}}}") in
+  let dm_cx = lc_dth_default_model_for_live(dm1.map_json, "codex") in
+  let dm_an = lc_dth_default_model_for_live(dm1.map_json, "anthropic") in
+  let dm_opts = lc_dth_model_options_for(dm1.map_json, "codex", "gpt-6.3-astra") in
   let cl = sqlite_close(ah.db) in
   cl == 1 and wt_note == "git status --short" and
+  dm_cx == "gpt-6.3-astra" and dm_an == "claude-opus-5-6" and count_list_go(dm_opts, 0) == 2 and
   lc_dth_safe_shell_cmd("custom") == 0 and
   lc_dth_safe_shell_cmd("echo a && rm -rf /") == 0 and
   lc_dth_safe_shell_cmd("echo %PATH%") == 0 and
