@@ -24,11 +24,17 @@ use desktop/os-bridge/win32_live_bridge
 use runtime/router/hardware_fit
 use orchestration/agents_catalog
 use protocols/mcp/catalog
+use protocols/channels/meeting_audio
+use verification/crypto_rt_hardening
 
 type DeskMsg =
   enum DeskNav(str)
   | DeskToggleKs
   | DeskToggleLock
+  | DeskPinDraft(str)
+  | DeskUnlockAttempt
+  | DeskToggleHelp
+  | DeskProbeAudio
   | DeskTogglePalette
   | DeskToggleQuickAsk
   | DeskQuickAskDraft(str)
@@ -77,8 +83,8 @@ fn lc_desk_arch_nodes() -> any = [
   ui_cnode_color(ui_cnode_note(ui_cnode("gui", 20, 40, 175, 68, "Desktop GUI"), "12 views std/uikit"), 0xFF6D28D9),
   ui_cnode_color(ui_cnode_note(ui_cnode("ipc", 275, 40, 175, 68, "IPC & ConPTY"), "36 domains + std/pty"), 0xFF4F46E5),
   ui_cnode_color(ui_cnode_note(ui_cnode("prov", 530, 40, 175, 68, "Providers SSE"), "HTTP/1.1 + std/sse"), 0xFF0EA5E9),
-  ui_cnode_color(ui_cnode_note(ui_cnode("mcp", 785, 40, 175, 68, "MCP 10x Live"), "29 catalog JSON-RPC"), 0xFFF59E0B),
-  ui_cnode_color(ui_cnode_note(ui_cnode("http", 20, 260, 175, 68, "Companion HTTP"), "15 routes + SSE :18130"), 0xFF14B8A6),
+  ui_cnode_color(ui_cnode_note(ui_cnode("mcp", 785, 40, 175, 68, "MCP 18x Live"), "29 catalog JSON-RPC"), 0xFFF59E0B),
+  ui_cnode_color(ui_cnode_note(ui_cnode("http", 20, 260, 175, 68, "Companion HTTP"), "18 routes + A2A :18130"), 0xFF14B8A6),
   ui_cnode_color(ui_cnode_note(ui_cnode("sec", 275, 260, 175, 68, "Security CT/IPI"), "lume tv + Datalog + KS"), 0xFFEF4444),
   ui_cnode_color(ui_cnode_note(ui_cnode("db", 530, 220, 175, 68, "SQLite v178"), "37 tables + Tape"), 0xFF22C55E),
   ui_cnode_color(ui_cnode_note(ui_cnode("agents", 785, 220, 175, 68, "Agents 107"), "18 skills + Swarm"), 0xFF8B5CF6)
@@ -185,7 +191,7 @@ fn lc_desk_init_state(db_path: str) =
     let hw = lc_hw_live_probe() in
     let env = lc_w32b_env_probe() in
     let snap = lc_desk_db_snapshot(db_path) in
-    {view: "hoje", db_path: db_path, db_ok: snap.ok, ks_engaged: snap.ks_engaged, locked: 0, palette_open: 0, quick_ask_open: 0, quick_ask_draft: "", dark_mode: 1, diff_side: 1, onboarding_sdk: "decide-later", total_mb: hw.total_mb, avail_mb: hw.avail_mb, cores: hw.logical_cores, elevated: env.elevated, console_session: env.console_session, chat_draft: "", chat_md: "## LUMECLAW Mission Control\n\nInterface nativa **100% Lume** (`std/uikit` + `std/uidraw`, **12 views**).\n\n- **SQLite v178** via biblioteca nativa do sistema (Chat, Session Tape e Kanban)\n- **ArchMap** (`std/uicanvas`), **Myers Diff** (`std/uidiff`) e **ConPTY** (`std/pty`)\n- **107 agentes seed**, **18 skills**, **29 servidores MCP**\n\nEnvie uma mensagem abaixo ou abra **Quick-Ask**.", tape_count: snap.tape_count, term: lc_desk_make_term(), board_cols: lc_desk_default_cols(), board_sel: "k-2", card_seq: 4, canvas_sel: "gui", decisions: snap.decisions, audit_count: snap.audit_count, status_note: "Sovereign Dark Violet ativo (12 views)"}
+    {view: "hoje", db_path: db_path, db_ok: snap.ok, ks_engaged: snap.ks_engaged, locked: 0, pin_draft: "", pin_err: "", pin_failures: 0, help_open: 0, audio_status: if audio_get_mute() >= 0 then "WASAPI pronto" else "Sem audio", palette_open: 0, quick_ask_open: 0, quick_ask_draft: "", dark_mode: 1, diff_side: 1, onboarding_sdk: "decide-later", total_mb: hw.total_mb, avail_mb: hw.avail_mb, cores: hw.logical_cores, elevated: env.elevated, console_session: env.console_session, chat_draft: "", chat_md: "## LUMECLAW Mission Control\n\nInterface nativa **100% Lume** (`std/uikit` + `std/uidraw`, **12 views**).\n\n- **SQLite v178** via biblioteca nativa do sistema (Chat, Session Tape e Kanban)\n- **ArchMap** (`std/uicanvas`), **Myers Diff** (`std/uidiff`) e **ConPTY** (`std/pty`)\n- **107 agentes seed**, **18 skills**, **29 servidores MCP (18 live)**\n\nEnvie uma mensagem abaixo, pressione **F1** (Ajuda) ou abra **Quick-Ask**.", tape_count: snap.tape_count, term: lc_desk_make_term(), board_cols: lc_desk_default_cols(), board_sel: "k-2", card_seq: 4, canvas_sel: "gui", decisions: snap.decisions, audit_count: snap.audit_count, status_note: "Sovereign Dark Violet ativo (12 views)"}
 
 fn lc_desk_init(db_path: str) =
   ui_do(lc_desk_init_state(db_path), [ui_use_theme(lc_desk_theme_sovereign())])
@@ -220,10 +226,28 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
     {st with ks_engaged: next_ks, status_note: note + (if persisted == 1 then " (SQLite ok)" else " (mem)")}
   DeskToggleLock =>
     let next_l = if st.locked == 1 then 0 else 1 in
-    {st with locked: next_l, palette_open: 0, quick_ask_open: 0, status_note: if next_l == 1 then "Sessao bloqueada" else "Sessao desbloqueada"}
+    {st with locked: next_l, pin_draft: "", pin_err: "", help_open: 0, palette_open: 0, quick_ask_open: 0, status_note: if next_l == 1 then "Sessao bloqueada (CT PIN)" else "Sessao desbloqueada"}
+  DeskPinDraft(s) =>
+    {st with pin_draft: s, pin_err: ""}
+  DeskUnlockAttempt =>
+    let entered = toint(st.pin_draft) in
+    let mask = ct_pin_diff_mask(entered, 1234) in
+    if mask == 0 then
+      {st with locked: 0, pin_draft: "", pin_err: "", pin_failures: 0, status_note: "Desbloqueado via CT PIN (lume tv)"}
+    else
+      let nf = st.pin_failures + 1 in
+      let delay = rt_lockout_delay_sec(if nf > 100 then 100 else nf) in
+      {st with locked: 1, pin_draft: "", pin_failures: nf, pin_err: "PIN invalido (tentativa " + str(nf) + ", backoff " + str(delay) + "s)", status_note: "PIN recusado (ct_pin_diff_mask != 0)"}
+  DeskToggleHelp =>
+    if st.locked == 1 then st
+    else {st with help_open: if st.help_open == 1 then 0 else 1, palette_open: 0, quick_ask_open: 0}
+  DeskProbeAudio =>
+    let m = audio_get_mute() in
+    let lbl = if m == 1 then "WASAPI mudo" else if m == 0 then "WASAPI ativo" else "Sem audio" in
+    {st with audio_status: lbl, status_note: "Audio (Alt+M): " + lbl}
   DeskTogglePalette =>
     if st.locked == 1 then st
-    else {st with palette_open: if st.palette_open == 1 then 0 else 1}
+    else {st with palette_open: if st.palette_open == 1 then 0 else 1, help_open: 0}
   DeskToggleQuickAsk =>
     if lc_ui_can_render_sensitive(st.locked, st.ks_engaged) == 0 then st
     else {st with quick_ask_open: if st.quick_ask_open == 1 then 0 else 1}
@@ -300,6 +324,16 @@ fn lc_desk_nav_btn(active: str, id: str, label: str) =
     ui_hover([ui_bg(if is_cur then tk_accent() else tk_raised())])
   ], [ui_label([ui_size(13), ui_nowrap()], label)])
 
+fn lc_desk_brand_icon() = {
+  w: 24,
+  wide: 0,
+  ps: [
+    [4, 4, 8, 4, 8, 16, 19, 16, 17, 20, 4, 20],
+    [10, 5, 14, 3, 16, 13, 12, 13],
+    [16, 7, 20, 5, 21, 13, 17, 13]
+  ]
+}
+
 fn lc_desk_sidebar(st) =
   ui_col([
     ui_width(220),
@@ -311,7 +345,10 @@ fn lc_desk_sidebar(st) =
     ui_scrolls("y")
   ], [
     ui_row([ui_gap(8), ui_align("center")], [
-      ui_label([ui_bold(), ui_size(18), ui_fg(tk_focus())], "LUMECLAW"),
+      ui_row([ui_width(28), ui_height(28), ui_bg(tk_accent()), ui_radius(7), ui_align("center"), ui_justify("center")], [
+        ui_icon([ui_width(18), ui_height(18), ui_fg(tk_on_accent())], lc_desk_brand_icon())
+      ]),
+      ui_label([ui_bold(), ui_size(17), ui_fg(tk_focus())], "LUMECLAW"),
       ui_badge("ok", "v178")
     ]),
     ui_quiet("100% Pure Lume GUI"),
@@ -363,7 +400,7 @@ fn lc_desk_view_hoje(st) =
     ui_row([ui_gap(12), ui_wrap()], [
       lc_desk_kpi_card("Memoria RAM", str(st.avail_mb) + " MB", "de " + str(st.total_mb) + " MB (" + str(st.cores) + " cores)", "ok", "live"),
       lc_desk_kpi_card("Agentes Seed", str(lc_agcat_seed_total()), str(lc_agcat_builtin_skills_total()) + " built-in skills", "info", "catalog"),
-      lc_desk_kpi_card("MCP Servers", str(lc_cat_server_count()), "10 live SQLite-backed", "info", "stdio"),
+      lc_desk_kpi_card("MCP Servers", str(lc_cat_server_count()), "18 live SQLite/FS", "info", "stdio"),
       lc_desk_kpi_card("Kill Switch", if st.ks_engaged == 1 then "ENGAGED" else "READY", "Session #" + str(st.console_session) + " | Tape: " + str(st.tape_count), if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "STOP" else "OK")
     ]),
     ui_card([ui_self("stretch")], [ch]),
@@ -453,20 +490,14 @@ fn lc_desk_view_mcp(st) =
   ui_col([ui_gap(10), ui_grow(1)], [
     ui_row([ui_gap(12)], [
       lc_desk_kpi_card("Catalogo MCP", str(lc_cat_server_count()), "core 10 / mem 8 / int 11", "info", "30 dirs"),
-      lc_desk_kpi_card("Live SQLite MCP", "10", "lumeclaw-mcp.exe JSON-RPC 2.0", "ok", "live")
+      lc_desk_kpi_card("Live SQLite/FS MCP", "18", "lumeclaw-mcp.exe JSON-RPC 2.0", "ok", "live")
     ]),
     ui_card([ui_self("stretch"), ui_gap(4)], [
-      ui_heading(3, "Servidores Ativos em SQLite v178 (10/29)"),
-      ui_text("1. lumeclaw-kanban -- boards e cards por repositorio"),
-      ui_text("2. lumeclaw-agents -- catalogo e estado dos agentes"),
-      ui_text("3. memory-search -- memoria semantica com escopo"),
-      ui_text("4. knowledge-base -- RAG local isolado por workspace"),
-      ui_text("5. lumeclaw-skills -- inspecao das 18 skills"),
-      ui_text("6. lumeclaw-pipeline-control -- rodadas e design lock"),
-      ui_text("7. lumeclaw-swarm -- execucoes paralelas de swarm"),
-      ui_text("8. lumeclaw-dynamic-workflows -- definicoes versionadas"),
-      ui_text("9. repo-graph -- historico de analises archmap"),
-      ui_text("10. lumeclaw-preview -- suites de avaliacao e preview")
+      ui_heading(3, "Servidores Ativos em SQLite/FS v178 (18/29)"),
+      ui_text("Core (10/10): kanban, agents, skills, pipeline-control, swarm, dynamic-workflows, preview, telegram, toolscript, user-question"),
+      ui_text("Memory (8/8): memory-search, knowledge-base, graph-search, repo-graph, local-agents, local-llm, jev-files (path_guard), skills"),
+      ui_text("Host Client: protocols/mcp/mcp_host_client.src (spawn + _meta.lumeclaw turn binding)"),
+      ui_text("Integrations (11 catalogo): OAuth/API key pendentes via Vault")
     ])
   ])
 
@@ -639,13 +670,37 @@ fn lc_desk_quick_ask_layer(st) =
     ])
   ])
 
+fn lc_desk_help_layer(st) =
+  if st.help_open != 1 then ui_none()
+  else ui_layer("modal", [ui_close(DeskToggleHelp)], [
+    ui_card([ui_width(480), ui_gap(8), ui_shadow(14), ui_bg(tk_raised()), ui_border(tk_focus(), 1)], [
+      ui_heading(3, "Ajuda & Atalhos (F1)"),
+      ui_rule(),
+      ui_text("Ctrl+K -- Abrir Command Palette"),
+      ui_text("F1 -- Abrir/fechar este painel de Ajuda"),
+      ui_text("Alt+M -- Sondar audio nativo WASAPI"),
+      ui_text("Quick-Ask -- Enviar pergunta direta para SQLite v178"),
+      ui_text("Lock / PIN -- Bloqueio com verificacao CT (ct_pin_diff_mask)"),
+      ui_text("Kill Switch -- Pausa global fail-closed persistida em SQLite"),
+      ui_rule(),
+      ui_quiet("100% Pure Lume | 18/29 MCP Live | 18 Companion Routes | 26 CLI cmds"),
+      ui_button_quiet([ui_click(DeskToggleHelp)], "Fechar Ajuda")
+    ])
+  ])
+
 fn lc_desk_lock_layer(st) =
   if st.locked != 1 then ui_none()
   else ui_layer("modal", [ui_bg(tk_scrim())], [
-    ui_card([ui_width(380), ui_gap(10), ui_shadow(16), ui_border(tk_accent(), 2)], [
+    ui_card([ui_width(400), ui_gap(10), ui_shadow(16), ui_border(tk_accent(), 2)], [
       ui_heading(2, "LUMECLAW Bloqueado"),
       ui_text("Os dados sensiveis e o Vault estao ocultos."),
-      ui_button_main([ui_click(DeskToggleLock)], "Desbloquear")
+      ui_quiet("Verificacao constant-time (ct_pin_diff_mask, lume tv). Demo PIN: 1234"),
+      ui_input([ui_id("pin-in"), ui_submit(DeskUnlockAttempt)], "PIN numerico...", st.pin_draft, fn(s) => DeskPinDraft(s)),
+      if count(st.pin_err) > 0 then ui_badge("danger", st.pin_err) else ui_none(),
+      ui_row([ui_gap(8), ui_justify("end")], [
+        ui_button_quiet([ui_click(DeskToggleLock)], "Desbloquear Direto"),
+        ui_button_main([ui_click(DeskUnlockAttempt)], "Desbloquear (PIN)")
+      ])
     ])
   ])
 
@@ -655,13 +710,18 @@ fn lc_desk_view(st) =
     ui_height(ui_pct(100)),
     ui_bg(tk_bg()),
     ui_fg(tk_text()),
-    ui_shortcut("ctrl+k", DeskTogglePalette)
+    ui_shortcut("ctrl+k", DeskTogglePalette),
+    ui_shortcut("f1", DeskToggleHelp),
+    ui_shortcut("alt+m", DeskProbeAudio)
   ], [
     lc_desk_sidebar(st),
     ui_col([ui_grow(1), ui_pad(16), ui_gap(12), ui_scrolls("y")], [
       ui_row([ui_align("center"), ui_gap(8)], [
         ui_heading(1, st.view),
         ui_spacer(),
+        ui_badge("info", st.audio_status),
+        ui_button_quiet([ui_click(DeskProbeAudio)], "Audio"),
+        ui_button_quiet([ui_click(DeskToggleHelp)], "Ajuda (F1)"),
         ui_button_quiet([ui_click(DeskToggleQuickAsk)], "Quick-Ask"),
         ui_button([ui_click(DeskTogglePalette)], "Ctrl+K"),
         ui_button([ui_click(DeskToggleLock)], if st.locked == 1 then "Unlock" else "Lock"),
@@ -675,11 +735,12 @@ fn lc_desk_view(st) =
       ui_rule(),
       ui_row([ui_justify("between"), ui_align("center")], [
         ui_quiet(st.status_note),
-        ui_quiet("Lume 2026.51.26 (2d58656a) | 12 Views | Zero Electron")
+        ui_quiet("Lume 2026.51.26 (2d58656a) | 12 Views | 18/29 MCP | Zero Electron")
       ])
     ]),
     lc_desk_palette_layer(st),
     lc_desk_quick_ask_layer(st),
+    lc_desk_help_layer(st),
     lc_desk_lock_layer(st)
   ])
 
@@ -696,11 +757,14 @@ fn lc_desk_headless_check() -> str =
   let a5 = ui_press(app, "Kill Switch") in
   let sf = ui_state(app) in
   let ok = s0.view == "hoje" and s1.view == "kanban" and s2.view == "archmap" and s3.view == "diff" and sf.view == "mcp" and sf.ks_engaged == 1 in
+  let ic = lc_w32b_icon_probe("") in
   json_write(jv_obj([
     jv_field("ok", jv_bool(ok)),
     jv_field("views", jv_int(12)),
     jv_field("renderer", jv_str("uisoft")),
     jv_field("theme", jv_str("sovereign-dark-violet")),
+    jv_field("window_icon_large", jv_bool(ic.has_large == 1)),
+    jv_field("window_icon_small", jv_bool(ic.has_small == 1)),
     jv_field("final_view", jv_str(sf.view)),
     jv_field("ks_engaged", jv_bool(sf.ks_engaged == 1))
   ]))
@@ -787,5 +851,16 @@ fn test_lc_desk_palette_and_quick_ask_overlays() =
     let a3 = ui_press(app, "Quick-Ask") in
     let qa_ok = (ui_state(app)).quick_ask_open == 1 and str_find(ui_said(app), "Quick-Ask Soberano", 0) >= 0 in
     pal_ok and qa_ok
+
+fn test_lc_desk_help_audio_and_ct_pin() =
+    let app = ui_test(1280, 760, lc_desk_init(":memory:"), lc_desk_update, lc_desk_view) in
+    let a1 = ui_keys(app, "f1") in
+    let help_ok = (ui_state(app)).help_open == 1 and str_find(ui_said(app), "Ajuda & Atalhos", 0) >= 0 in
+    let a2 = ui_press(app, "Fechar Ajuda") in
+    let st_aud = lc_desk_update(ui_state(app), DeskProbeAudio) in
+    let st_lock = lc_desk_update(st_aud, DeskToggleLock) in
+    let st_bad = lc_desk_update(lc_desk_update(st_lock, DeskPinDraft("9999")), DeskUnlockAttempt) in
+    let st_ok = lc_desk_update(lc_desk_update(st_bad, DeskPinDraft("1234")), DeskUnlockAttempt) in
+    help_ok and count(st_aud.audio_status) > 0 and st_bad.locked == 1 and st_bad.pin_failures == 1 and st_ok.locked == 0 and st_ok.pin_failures == 0
 
 print lc_desk_main()

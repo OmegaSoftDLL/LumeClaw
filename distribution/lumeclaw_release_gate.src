@@ -84,18 +84,19 @@ fn lc_relg_manifest_all_json(dir: str) -> str =
   let e3 = lc_relg_entry_with_cert(dir, "lumeclaw-companion.exe") in
   let e4 = lc_relg_entry_with_cert(dir, "lumeclaw-daemon.exe") in
   let e5 = lc_relg_entry_with_cert(dir, "lumeclaw-desktop.exe") in
-  let e6 = lc_relg_entry_with_cert(dir, "lumeclaw-mcp.exe") in
-  let e7 = lc_relg_entry_with_cert(dir, "lumeclaw-orchestrator.exe") in
-  let e8 = lc_relg_entry_with_cert(dir, "lumeclaw-rag.exe") in
-  let e9 = lc_relg_entry_with_cert(dir, "lumeclaw-release.exe") in
-  let found = e1.ok + e2.ok + e3.ok + e4.ok + e5.ok + e6.ok + e7.ok + e8.ok + e9.ok in
-  let certs = e1.has_cert + e2.has_cert + e3.has_cert + e4.has_cert + e5.has_cert + e6.has_cert + e7.has_cert + e8.has_cert + e9.has_cert in
-  let complete = lc_relg_all_present(found, 9) in
+  let e6 = lc_relg_entry_with_cert(dir, "lumeclaw-installer.exe") in
+  let e7 = lc_relg_entry_with_cert(dir, "lumeclaw-mcp.exe") in
+  let e8 = lc_relg_entry_with_cert(dir, "lumeclaw-orchestrator.exe") in
+  let e9 = lc_relg_entry_with_cert(dir, "lumeclaw-rag.exe") in
+  let e10 = lc_relg_entry_with_cert(dir, "lumeclaw-release.exe") in
+  let found = e1.ok + e2.ok + e3.ok + e4.ok + e5.ok + e6.ok + e7.ok + e8.ok + e9.ok + e10.ok in
+  let certs = e1.has_cert + e2.has_cert + e3.has_cert + e4.has_cert + e5.has_cert + e6.has_cert + e7.has_cert + e8.has_cert + e9.has_cert + e10.has_cert in
+  let complete = lc_relg_all_present(found, 10) in
   json_write(jv_obj([
     jv_field("app", jv_str("LUMECLAW")),
     jv_field("version", jv_str("0.1.0")),
     jv_field("found", jv_int(found)),
-    jv_field("expected", jv_int(9)),
+    jv_field("expected", jv_int(10)),
     jv_field("certs_present", jv_int(certs)),
     jv_field("complete", jv_bool(complete == 1)),
     jv_field("files", jv_arr([
@@ -107,7 +108,8 @@ fn lc_relg_manifest_all_json(dir: str) -> str =
       lc_relg_cert_jv(e6),
       lc_relg_cert_jv(e7),
       lc_relg_cert_jv(e8),
-      lc_relg_cert_jv(e9)
+      lc_relg_cert_jv(e9),
+      lc_relg_cert_jv(e10)
     ])),
     jv_field("platform", jv_str(os_platform()))
   ]))

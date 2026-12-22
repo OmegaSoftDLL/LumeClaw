@@ -1,0 +1,243 @@
+## distribution/lumeclaw_installer.src -- Pure-Lume Windows staging installer
+## and uninstaller (10th native PE64 executable): verifies SHA-256 integrity of
+## every copied binary and creates/removes native .lnk shortcuts via std/winsys.
+use std/json
+use std/fs_sha256_file
+use desktop/os-bridge/win32_live_bridge
+use core/security/path_guard
+use distribution/deploy_check
+
+fn lc_inst_all_copied(copied: int, expected: int) -> int
+  requires copied >= 0 and expected >= 1 and copied <= expected
+  ensures result == 0 or copied == expected
+= if copied == expected then 1 else 0
+
+law lc_inst_full_ok() = lc_inst_all_copied(10, 10) == 1
+law lc_inst_partial_fails() = lc_inst_all_copied(9, 10) == 0
+
+fn lc_inst_binaries() = [
+  "lumeclaw-archmap.exe",
+  "lumeclaw-cli.exe",
+  "lumeclaw-companion.exe",
+  "lumeclaw-daemon.exe",
+  "lumeclaw-desktop.exe",
+  "lumeclaw-installer.exe",
+  "lumeclaw-mcp.exe",
+  "lumeclaw-orchestrator.exe",
+  "lumeclaw-rag.exe",
+  "lumeclaw-release.exe"
+]
+
+priv fn lc_inst_dir_safe(dir: str) -> int =
+    if count(dir) < 4 then
+        0
+    else if lc_path_has_bad_byte(dir, 0) == 1 then
+        0
+    else if lc_path_is_unc_device(dir) == 1 then
+        0
+    else
+        1
+
+priv fn lc_inst_count_present(src_dir: str, xs, acc: int) -> int = match xs
+    Nil              => acc
+    Cons(name, rest) => let hit = if fs_path_exists(src_dir + "/" + name) == 1 then 1 else 0 in
+        lc_inst_count_present(src_dir, rest, acc + hit)
+
+priv fn lc_inst_copy_and_verify(src_dir: str, dst_dir: str, xs, copied: int, verified: int) = match xs
+    Nil              => {copied: copied, verified: verified}
+    Cons(name, rest) => let sp = src_dir + "/" + name in
+        let dp = dst_dir + "/" + name in
+        if fs_path_exists(sp) != 1 then
+            lc_inst_copy_and_verify(src_dir, dst_dir, rest, copied, verified)
+        else
+            let cp = fs_copy(sp, dp) in
+            if cp != 1 then
+                lc_inst_copy_and_verify(src_dir, dst_dir, rest, copied, verified)
+            else
+                let h1 = fs_sha256_file(sp) in
+                let h2 = fs_sha256_file(dp) in
+                let vok = if count(h1) == 64 and h1 == h2 then 1 else 0 in
+                lc_inst_copy_and_verify(src_dir, dst_dir, rest, copied + 1, verified + vok)
+
+priv fn lc_inst_remove_list(dst_dir: str, xs, removed: int) -> int = match xs
+    Nil              => removed
+    Cons(name, rest) => let p = dst_dir + "/" + name in
+        let ok = if fs_path_exists(p) == 1 then (if fs_remove(p) == 1 then 1 else 0) else 0 in
+        lc_inst_remove_list(dst_dir, rest, removed + ok)
+
+fn lc_inst_version_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-installer")),
+    jv_field("version", jv_str("0.1.0")),
+    jv_field("binary_count", jv_int(10)),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_inst_help_json() -> str =
+  json_write(jv_obj([
+    jv_field("app", jv_str("lumeclaw-installer")),
+    jv_field("commands", jv_arr([
+      jv_str("--version"),
+      jv_str("--help"),
+      jv_str("--plan <target_dir>"),
+      jv_str("--install-stage <src_build_dir> <staging_dir>"),
+      jv_str("--uninstall-stage <staging_dir>"),
+      jv_str("--install-user <src_build_dir>"),
+      jv_str("--uninstall-user")
+    ]))
+  ]))
+
+fn lc_inst_plan_json(target_dir: str) -> str =
+  let safe = lc_inst_dir_safe(target_dir) in
+  let env = lc_w32b_env_probe() in
+  let found = lc_inst_count_present("build", lc_inst_binaries(), 0) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(safe == 1)),
+    jv_field("target_dir", jv_str(target_dir)),
+    jv_field("elevated", jv_bool(env.elevated == 1)),
+    jv_field("source_binaries_found", jv_int(found)),
+    jv_field("source_binaries_expected", jv_int(10)),
+    jv_field("fleet_machines", jv_int(lc_dep_machine_count())),
+    jv_field("platform", jv_str(os_platform()))
+  ]))
+
+fn lc_inst_install_stage_json(src_dir: str, dst_dir: str) -> str =
+  if lc_inst_dir_safe(src_dir) != 1 or lc_inst_dir_safe(dst_dir) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unsafe directory path"))]))
+  else
+    let mk = if fs_path_exists(dst_dir) == 1 then 1 else fs_mkdir(dst_dir) in
+    let res = lc_inst_copy_and_verify(src_dir, dst_dir, lc_inst_binaries(), 0, 0) in
+    let sum_ok = if fs_path_exists(src_dir + "/SHA256SUMS") == 1 then fs_copy(src_dir + "/SHA256SUMS", dst_dir + "/SHA256SUMS") else 0 in
+    let ico_src = if fs_path_exists(src_dir + "/lumeclaw.ico") == 1 then src_dir + "/lumeclaw.ico" else if fs_path_exists("assets/lumeclaw.ico") == 1 then "assets/lumeclaw.ico" else "" in
+    let ico_ok = if count(ico_src) > 0 then fs_copy(ico_src, dst_dir + "/lumeclaw.ico") else 0 in
+    let target_exe = if fs_path_exists(dst_dir + "/lumeclaw-desktop.exe") == 1 then dst_dir + "/lumeclaw-desktop.exe" else dst_dir + "/lumeclaw-cli.exe" in
+    let icon_ref = if ico_ok == 1 then dst_dir + "/lumeclaw.ico" else target_exe in
+    let lnk = dst_dir + "/LUMECLAW.lnk" in
+    let lnk_ok = if os_platform() == "windows" then lc_w32b_shortcut_create_icon(lnk, target_exe, dst_dir, icon_ref, "LUMECLAW Mission Control") else 1 in
+    let receipt = json_write(jv_obj([
+      jv_field("app", jv_str("LUMECLAW")),
+      jv_field("copied", jv_int(res.copied)),
+      jv_field("verified", jv_int(res.verified)),
+      jv_field("sha256sums_copied", jv_bool(sum_ok == 1)),
+      jv_field("icon_copied", jv_bool(ico_ok == 1)),
+      jv_field("shortcut_ok", jv_bool(lnk_ok == 1)),
+      jv_field("staging_dir", jv_str(dst_dir))
+    ])) in
+    let rw = fs_write_sync(dst_dir + "/install-receipt.json", receipt) in
+    let ok = mk == 1 and res.copied > 0 and res.verified == res.copied and rw == 1 in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(ok)),
+      jv_field("copied", jv_int(res.copied)),
+      jv_field("verified", jv_int(res.verified)),
+      jv_field("sha256sums_copied", jv_bool(sum_ok == 1)),
+      jv_field("icon_copied", jv_bool(ico_ok == 1)),
+      jv_field("shortcut_ok", jv_bool(lnk_ok == 1)),
+      jv_field("staging_dir", jv_str(dst_dir))
+    ]))
+
+fn lc_inst_uninstall_stage_json(dst_dir: str) -> str =
+  if lc_inst_dir_safe(dst_dir) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unsafe directory path"))]))
+  else if fs_path_exists(dst_dir) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(true)), jv_field("removed", jv_int(0)), jv_field("dir_removed", jv_bool(true))]))
+  else
+    let rem_bins = lc_inst_remove_list(dst_dir, lc_inst_binaries(), 0) in
+    let r1 = if fs_path_exists(dst_dir + "/SHA256SUMS") == 1 then fs_remove(dst_dir + "/SHA256SUMS") else 0 in
+    let r2 = if fs_path_exists(dst_dir + "/install-receipt.json") == 1 then fs_remove(dst_dir + "/install-receipt.json") else 0 in
+    let r3 = if fs_path_exists(dst_dir + "/lumeclaw.ico") == 1 then fs_remove(dst_dir + "/lumeclaw.ico") else 0 in
+    let r4 = if fs_path_exists(dst_dir + "/LUMECLAW.lnk") == 1 then lc_w32b_shortcut_delete(dst_dir + "/LUMECLAW.lnk") else 0 in
+    let rdir = fs_rmdir(dst_dir) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(rdir == 1 or fs_path_exists(dst_dir) == 0)),
+      jv_field("removed_binaries", jv_int(rem_bins)),
+      jv_field("removed_meta", jv_int(r1 + r2 + r3 + r4)),
+      jv_field("dir_removed", jv_bool(rdir == 1 or fs_path_exists(dst_dir) == 0))
+    ]))
+
+fn lc_inst_user_dir() -> str = let la = os_getenv("LOCALAPPDATA") in if count(la) > 0 then la + "\\LUMECLAW" else ""
+
+fn lc_inst_start_lnk() -> str =
+    let ad = os_getenv("APPDATA") in
+    if count(ad) > 0 then
+        ad + "\\Microsoft\\Windows\\Start Menu\\Programs\\LUMECLAW.lnk"
+    else
+        ""
+
+fn lc_inst_desktop_lnk() -> str =
+    let up = os_getenv("USERPROFILE") in
+    if count(up) > 0 then
+        up + "\\Desktop\\LUMECLAW.lnk"
+    else
+        ""
+
+fn lc_inst_install_user_json(src_dir: str) -> str =
+  let dst = lc_inst_user_dir() in
+  if count(dst) == 0 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("LOCALAPPDATA not set"))]))
+  else
+    let st_raw = lc_inst_install_stage_json(src_dir, dst) in
+    let p = json_parse(st_raw) in
+    let st_ok = p.ok and json_bool(json_get(p.value, "ok")) in
+    let target_exe = if fs_path_exists(dst + "\\lumeclaw-desktop.exe") == 1 then dst + "\\lumeclaw-desktop.exe" else dst + "\\lumeclaw-cli.exe" in
+    let icon_ref = if fs_path_exists(dst + "\\lumeclaw.ico") == 1 then dst + "\\lumeclaw.ico" else target_exe in
+    let sm = lc_inst_start_lnk() in
+    let dk = lc_inst_desktop_lnk() in
+    let sm_ok = if count(sm) > 0 and st_ok then lc_w32b_shortcut_create_icon(sm, target_exe, dst, icon_ref, "LUMECLAW Sovereign AI Mission Control") else 0 in
+    let dk_ok = if count(dk) > 0 and st_ok then lc_w32b_shortcut_create_icon(dk, target_exe, dst, icon_ref, "LUMECLAW Sovereign AI Mission Control") else 0 in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(st_ok and sm_ok == 1 and dk_ok == 1)),
+      jv_field("install_dir", jv_str(dst)),
+      jv_field("start_menu_shortcut", jv_str(sm)),
+      jv_field("start_menu_ok", jv_bool(sm_ok == 1)),
+      jv_field("desktop_shortcut", jv_str(dk)),
+      jv_field("desktop_ok", jv_bool(dk_ok == 1)),
+      jv_field("stage", if p.ok then p.value else jv_str(st_raw))
+    ]))
+
+fn lc_inst_uninstall_user_json() -> str =
+  let dst = lc_inst_user_dir() in
+  let sm = lc_inst_start_lnk() in
+  let dk = lc_inst_desktop_lnk() in
+  let r_sm = if count(sm) > 0 and fs_path_exists(sm) == 1 then lc_w32b_shortcut_delete(sm) else 0 in
+  let r_dk = if count(dk) > 0 and fs_path_exists(dk) == 1 then lc_w32b_shortcut_delete(dk) else 0 in
+  let un_raw = if count(dst) > 0 then lc_inst_uninstall_stage_json(dst) else "{\"ok\":false}" in
+  let p = json_parse(un_raw) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(p.ok and json_bool(json_get(p.value, "ok")))),
+    jv_field("install_dir", jv_str(dst)),
+    jv_field("start_menu_removed", jv_bool(r_sm == 1)),
+    jv_field("desktop_removed", jv_bool(r_dk == 1))
+  ]))
+
+fn lc_inst_dispatch() -> str =
+  let argc = os_arg_count() in
+  if argc <= 1 then lc_inst_version_json()
+  else
+    let cmd = os_arg_at(1) in
+    if cmd == "--version" then lc_inst_version_json()
+    else if cmd == "--help" then lc_inst_help_json()
+    else if cmd == "--plan" and argc >= 3 then lc_inst_plan_json(os_arg_at(2))
+    else if cmd == "--install-stage" and argc >= 4 then lc_inst_install_stage_json(os_arg_at(2), os_arg_at(3))
+    else if cmd == "--uninstall-stage" and argc >= 3 then lc_inst_uninstall_stage_json(os_arg_at(2))
+    else if cmd == "--install-user" and argc >= 3 then lc_inst_install_user_json(os_arg_at(2))
+    else if cmd == "--uninstall-user" then lc_inst_uninstall_user_json()
+    else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
+
+## --- Tests ---
+
+fn test_lc_inst_plan_and_stage_roundtrip() =
+    let base = (let t = os_getenv("TEMP") in if count(t) > 0 then t else ".") + "/lc_inst_test_" + str(os_getpid()) in
+    let src = base + "_src" in
+    let dst = base + "_dst" in
+    let m1 = fs_mkdir(src) in
+    let w1 = fs_write_sync(src + "/lumeclaw-cli.exe", "fake-pe-probe") in
+    let w2 = fs_write_sync(src + "/SHA256SUMS", "deadbeef  lumeclaw-cli.exe\n") in
+    let pl = json_parse(lc_inst_plan_json(dst)) in
+    let ins = json_parse(lc_inst_install_stage_json(src, dst)) in
+    let un = json_parse(lc_inst_uninstall_stage_json(dst)) in
+    let z1 = fs_remove(src + "/lumeclaw-cli.exe") in
+    let z2 = fs_remove(src + "/SHA256SUMS") in
+    let z3 = fs_rmdir(src) in
+    m1 == 1 and w1 == 1 and w2 == 1 and pl.ok and json_bool(json_get(pl.value, "ok")) and ins.ok and json_bool(json_get(ins.value, "ok")) and json_int(json_get(ins.value, "copied")) == 1 and json_int(json_get(ins.value, "verified")) == 1 and un.ok and json_bool(json_get(un.value, "dir_removed")) and z1 == 1 and z2 == 1 and z3 == 1
+
+print lc_inst_dispatch()

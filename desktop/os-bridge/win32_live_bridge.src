@@ -30,7 +30,21 @@ fn lc_w32b_shortcut_create(lnk_path: str, target_exe: str, workdir: str, desc: s
     if count(lnk_path) == 0 or count(target_exe) == 0 then
         0
     else
-        win_shortcut_create(lnk_path, target_exe, "", workdir, "", desc)
+        win_shortcut_create(lnk_path, target_exe, "", workdir, target_exe, desc)
+
+fn lc_w32b_shortcut_create_icon(lnk_path: str, target_exe: str, workdir: str, icon_path: str, desc: str) -> int =
+    if count(lnk_path) == 0 or count(target_exe) == 0 then
+        0
+    else
+        win_shortcut_create(lnk_path, target_exe, "", workdir, icon_path, desc)
+
+fn lc_w32b_icon_probe(exe_path: str) =
+    if os_platform() != "windows" then
+        {ok: 1, has_large: 0, has_small: 0}
+    else
+        let hl = win_icon_load(exe_path, 32) in
+        let hs = win_icon_load(exe_path, 16) in
+        {ok: if hl != 0 and hs != 0 then 1 else 0, has_large: if hl != 0 then 1 else 0, has_small: if hs != 0 then 1 else 0}
 
 fn lc_w32b_shortcut_delete(lnk_path: str) -> int = if count(lnk_path) == 0 then 0 else win_shortcut_delete(lnk_path)
 
@@ -49,6 +63,7 @@ fn test_lc_w32b_live_probe_and_shortcut_roundtrip() =
         let dir = if count(t) > 0 then t else "." in
         let lnk = dir + "\\lumeclaw_bridge_test_" + str(os_getpid()) + ".lnk" in
         let created = lc_w32b_shortcut_create(lnk, "C:\\Windows\\System32\\notepad.exe", "C:\\Windows\\System32", "LUMECLAW bridge test") in
+        let icon_p = lc_w32b_icon_probe("C:\\Windows\\System32\\notepad.exe") in
         let exists_after = fs_path_exists(lnk) in
         let deleted = lc_w32b_shortcut_delete(lnk) in
-        base_ok and created == 1 and exists_after == 1 and deleted == 1
+        base_ok and created == 1 and icon_p.ok == 1 and exists_after == 1 and deleted == 1

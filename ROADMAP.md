@@ -102,7 +102,8 @@
   - [x] `protocols/mcp/`: `turn_binding.src` (zero-arg `_meta.lumeclaw` invariant + fail-closed allowlist), `mcp_stdio.src` (`Content-Length` framing, pool clamp `5`, silent unconfigured skip), `mcp_http.src` (SSRF-guarded URL + SSE JSON-RPC parser), `oauth_pkce.src` (RFC 7636 Appendix B `S256` vector + RFC 8252 loopback guard), `mcp_apps.src` (`ui://` sandboxed declarative A2UI projection, zero JS/HTML), `webmcp.src` (SSRF-guarded adapter + step bounds), `catalog.src` (all `29` servers / `30` dirs w/ v178 `description`).
   - [x] `mcp-servers/`: `shared/server_core.src` (JSON-RPC 2.0 core + redacted errors), `core_registry.src` (4 `v6.0.1` zero-arg `_meta` regression tools + scope-isolated `kb_search`).
   - [x] `verification/phase4_mcp_gate.src`: cross-module MCP gate (`mcp_servers_catalog: 29`, `mcp_dirs: 30`).
-  - [ ] Remaining: live subprocess stdio spawning/HTTP wire loops and remaining integration server bodies.
+  - [x] Live subprocess stdio spawning/host client (`protocols/mcp/mcp_host_client.src`) and **18 live SQLite/FS servers** (ALL 10 `core` + ALL 8 `memory`, incl. path-guarded `jev-files`).
+  - [ ] Remaining: 11 external OAuth/API-key integration server bodies (Vault-gated).
 - **Gates:** `lume verify --jobs=2` **`10/10` PASS** (`8` cached), `lume run verification/phase4_mcp_gate.src` exit `0`, `lume audit unsafe` (`9/9` zero unsafe lines in project code), `CRLF_COUNT=0`.
 
 ### Phase 5 — Memory, Local RAG, Local Sovereign AI & Code Intelligence (`intelligence/`, `runtime/local-ai/`) **(MEMORY + RAG CORE DONE 2026-12-21)**
@@ -120,7 +121,8 @@
   - [x] `orchestration/kanban/`: `kanban_engine.src` (`1B..25MiB` attachment guard + `path_guard` traversal check + event JSON).
   - [x] `intelligence/code-intel/`: `archmap_langs.src` (`15` langs + import/def counters), `repo_graph.src` (staleness, turn budget, layer classifier), `reversa_guard.src` (`ELF`/`PE`/`WASM`/`Mach-O` magic + Zip-Slip guard).
   - [x] `verification/phase6_orch_codeintel_gate.src`: cross-module gate (`11/11` PASS, `10/10` zero unsafe lines).
-  - [ ] Remaining: live subprocess runners, `std/embed` VM binding, Louvain clustering, and native canvas UI (`LumeDesign Studio`, Archmap graph).
+  - [x] `intelligence/code-intel/repo_scanner_engine.src` + `--scan-dir` on `lumeclaw-archmap.exe` (`CERT_VERIFIED` `kernel_verified: true, source_bound: true`) and `orchestration/workflows/embed_sandbox_vm.src` (`std/embed` step/byte-capped VM, `check=0`, `prove=0`).
+  - [ ] Remaining: Louvain clustering and native canvas UI (`LumeDesign Studio`).
 
 ### Phase 7 — Router, Arena, Sync, Omnichannel, Companion, Meetings & A2A (`runtime/router/`, `protocols/`) **(DOMAIN CORE DONE 2026-12-21)**
 - **Completed Deliverables:**
@@ -128,10 +130,12 @@
   - [x] `protocols/sync/`: `sync_allowlist.src` (strict allowlist proof, `.conflict-<ts>.md`, Zip-Slip guard), `sync_crypto.src` (X25519 + SHA-256 + AES-256-GCM E2EE roundtrip).
   - [x] `protocols/channels/`: `web_companion.src` (constant-time Bearer, rate-limit proof, 8 API routes), `browser_agent.src` (SSRF guard, step cap, HTML strip).
   - [x] `protocols/a2a/`: `a2a_tasks.src` (FSM + Agent Card), `tailscale_mesh.src` (default-OFF `allowRemoteTools`, Tailscale allowed/metadata blocked, Ed25519 flight receipts).
-  - [ ] Remaining (live I/O / OS / WASM): `std/httpd` + `std/websocket` + `std/web` live Web Companion wire loop, `std/audio` Meeting Recorder, live peer HTTP push/pull.
+  - [x] `protocols/sync/live_sync_engine.src`, `protocols/a2a/live_a2a_client.src`, `protocols/channels/companion_httpd.src` (**18 live routes** incl. `/api/sync/bundle`, `/api/a2a/tasks`, `/api/mcp/servers`, live E2E verified on `127.0.0.1:18135`), `meeting_audio.src` (`std/audio`), `ws_bridge.src` (`std/websocket`).
+  - [ ] Remaining: live multi-machine tailnet sync & WebRTC/full meeting transcription pipeline.
 
 ### Phase 8 — v6/v7 Sovereign Cognitive OS, Packaging, Signing & Tri-Machine Deploy (`intelligence/cognitive-os/`, `distribution/`, `verification/`) **(COGNITIVE CORE DONE 2026-12-21)**
 - **Completed Deliverables:**
   - [x] `intelligence/cognitive-os/`: `eval_lab.src` (5 assertions + score `%`), `war_room.src` (8 node kinds + Kahn DAG cycle proof), `darwin_godel.src` (4 mutation strategies + regression-blocking proof + rollback), `worktree_race.src` (Best-of-N `2..5` + winner rule + Ambient Recall opt-in default OFF), `auto_calibration.src` (health classifier + 1-click proposal FSM + atomic `calibration.json`).
   - [x] `verification/phase7_8_domain_gate.src`: cross-module gate (`12/12` PASS, **`72/72` cumulative `.src` files** verified!).
-  - [ ] Remaining: `distribution/` installers & Ed25519 release signing (`kid 1494178398f756ce`), full `lume mcdc`/`safety-envelope`/`qualify`, and tri-machine live verification (`Dell-G3`, `NOTACER`, `950NBK`).
+  - [x] Single-file double-click GUI installer **`release/LUMECLAW-Setup-1.0.0.exe`** (`3,872,658` B, Inno Setup 6, PT-BR/EN, all 10 icon-embedded PE64 binaries + 18 skills + official `assets/lumeclaw.ico` + uninstaller) & pure-Lume headless installer **`build/lumeclaw-installer.exe`** (`686,080` B).
+  - [ ] Remaining: Ed25519 release signing (`kid 1494178398f756ce`), full `lume mcdc`/`safety-envelope`/`qualify`, and tri-machine live verification (`Dell-G3`, `NOTACER`, `950NBK`).
