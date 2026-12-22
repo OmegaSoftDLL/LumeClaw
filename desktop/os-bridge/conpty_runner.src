@@ -1,0 +1,68 @@
+## desktop/os-bridge/conpty_runner.src -- Bounded, redacted live ConPTY/PTY
+## runner over std/pty (Windows ConPTY, Linux /dev/ptmx). Zero mocks.
+use std/pty
+use std/json
+use core/security/redactor
+
+fn lc_pty_clamp_cols(c: int) -> int
+  requires c >= 1 and c <= 500
+  ensures result >= 20 and result <= 240
+= if c < 20 then 20 else if c > 240 then 240 else c
+
+fn lc_pty_clamp_rows(r: int) -> int
+  requires r >= 1 and r <= 200
+  ensures result >= 5 and result <= 80
+= if r < 5 then 5 else if r > 80 then 80 else r
+
+law lc_pty_cols_floor() = lc_pty_clamp_cols(4) == 20
+law lc_pty_cols_cap() = lc_pty_clamp_cols(400) == 240
+law lc_pty_rows_floor() = lc_pty_clamp_rows(1) == 5
+law lc_pty_rows_cap() = lc_pty_clamp_rows(150) == 80
+
+priv fn lc_pty_wait_poll(p, left: int) =
+    let w = pty_wait(p) in
+    if w.done == 1 or left <= 0 then
+        w
+    else
+        let z = os_sleep_ms(25) in
+        lc_pty_wait_poll(p, left - 1)
+
+priv fn lc_pty_safe_int(v: int, lo: int, hi: int) -> int = if v < lo then lo else if v > hi then hi else v
+
+fn lc_pty_exec_once(cmdline: str, cols: int, rows: int, wait_ms: int) =
+    if count(cmdline) == 0 then
+        {ok: 0, exit_code: 0 - 1, done: 0, output: "", err: "empty command line"}
+    else
+        let c = lc_pty_clamp_cols(lc_pty_safe_int(cols, 1, 500)) in
+        let r = lc_pty_clamp_rows(lc_pty_safe_int(rows, 1, 200)) in
+        let w_ms = lc_pty_safe_int(wait_ms, 200, 10000) in
+        let p = pty_run(cmdline, c, r) in
+        if p.ok != 1 then
+            let cl = pty_close(p) in
+            {ok: 0, exit_code: 0 - 1, done: 0, output: "", err: "pty_run failed"}
+        else
+            let raw = pty_read_wait(p, w_ms) in
+            let st = lc_pty_wait_poll(p, 30) in
+            let cl = pty_close(p) in
+            {ok: 1, exit_code: st.code, done: st.done, output: lc_redact_text(raw), err: ""}
+
+fn lc_pty_exec_json(cmdline: str, cols: int, rows: int, wait_ms: int) -> str =
+  let r = lc_pty_exec_once(cmdline, cols, rows, wait_ms) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(r.ok == 1)),
+    jv_field("exit_code", jv_int(r.exit_code)),
+    jv_field("done", jv_bool(r.done == 1)),
+    jv_field("output", jv_str(r.output)),
+    jv_field("err", jv_str(r.err))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_pty_rejects_empty_cmdline() =
+    let r = lc_pty_exec_once("", 80, 24, 500) in
+    r.ok == 0 and count(r.err) > 0 and lc_pty_clamp_cols(80) == 80 and lc_pty_clamp_rows(24) == 24
+
+fn test_lc_pty_live_echo_roundtrip() =
+    let cmd = if os_platform() == "windows" then "cmd /c echo LUMECLAW_CONPTY_OK" else "echo LUMECLAW_CONPTY_OK" in
+    let r = lc_pty_exec_once(cmd, 80, 24, 3000) in
+    r.ok == 1 and str_find(r.output, "LUMECLAW_CONPTY_OK", 0) >= 0
