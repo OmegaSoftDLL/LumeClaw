@@ -1,6 +1,7 @@
-## desktop/gui/views_ops.src -- All 6 Operacao pages matching OmegaClaw v7.1.0:
-## Hoje (Mission Control), Chat (3 Lanes + Diff + TerminalDock), Reunioes (WASAPI),
-## Pipeline (6 kinds + Design Lock), Workflows Dinamicos (std/embed VM), Kanban (SQLite).
+## desktop/gui/views_ops.src -- All 6 Operação pages matching OmegaClaw v7.1.0:
+## Hoje (Mission Control), Chat (3 Lanes + Diff + TerminalDock + Checkpoints),
+## Reuniões (WASAPI), Pipeline (6 kinds + Rounds + Design Lock),
+## Workflows Dinâmicos (std/embed VM + Runs), Kanban (SQLite CRUD).
 use std/uikit
 use std/uiparts
 use std/uitext
@@ -21,15 +22,15 @@ fn lc_view_hoje(st, cb) =
   ui_col([ui_gap(14), ui_grow(1)], [
     lc_ui_page_header(
       "Mission Control",
-      "Visao operacional do LUMECLAW neste computador (OmegaClaw v7.1.0 em 100% Pure Lume)",
+      "Visão operacional do LUMECLAW neste computador (OmegaClaw v7.1.0 em 100% Pure Lume)",
       "star",
       "v1.0.0",
       [
         ui_button_quiet([ui_click(nav("arena"))], "Arena 2x-4x"),
         ui_button_quiet([ui_click(nav("browser"))], "Browser & Apps"),
-        ui_button_quiet([ui_click(nav("meetings"))], "Reunioes"),
-        ui_button_quiet([ui_click(act("probe-audio"))], "Audio WASAPI"),
-        ui_button_quiet([ui_click(nav("a2a"))], "Federacao A2A"),
+        ui_button_quiet([ui_click(nav("meetings"))], "Reuniões"),
+        ui_button_quiet([ui_click(act("probe-audio"))], "Áudio WASAPI"),
+        ui_button_quiet([ui_click(nav("a2a"))], "Federação A2A"),
         ui_button([ui_click(act("palette"))], "Buscar Ctrl+K"),
         ui_button([ui_click(act("quick-ask"))], "Quick-Ask"),
         ui_button_main([ui_click(nav("chat"))], "+ Novo Chat")
@@ -37,11 +38,14 @@ fn lc_view_hoje(st, cb) =
     ),
     ui_row([ui_self("stretch"), ui_pad(12), ui_gap(10), ui_radius(12), ui_bg(tk_surface()), ui_border(tk_border(), 1), ui_align("center"), ui_wrap()], [
       ui_icon([ui_width(18), ui_height(18), ui_fg(tk_focus())], ui_ic("folder")),
-      ui_col([ui_grow(1), ui_gap(2)], [
+      ui_col([ui_grow(1), ui_gap(4)], [
         ui_row([ui_gap(6), ui_align("center")], [
           ui_label([ui_bold(), ui_size(12), ui_fg(tk_text())], "Workspace Ativo"),
-          ui_badge("info", st.repo_scan_dir),
           ui_badge("ok", "SQLite v178")
+        ]),
+        ui_row([ui_gap(6), ui_align("center")], [
+          ui_input([ui_id("ws-dir"), ui_grow(1), ui_submit(act("ws-save"))], "Caminho do projeto...", st.repo_scan_dir, fn(s) => inp("scan-dir", s)),
+          ui_button_main([ui_click(act("ws-save"))], "Salvar Pasta")
         ]),
         ui_label([ui_size(11), ui_fg(tk_muted()), ui_mono()], st.db_path)
       ]),
@@ -68,11 +72,11 @@ fn lc_view_hoje(st, cb) =
     ]),
     lc_ui_section_card("Autopilot Command Bar", "Envie um comando direto para a Lane ativa do Chat ou use /help, /diff, /arena, /meetings", [
       ui_row([ui_gap(8), ui_align("center")], [
-        ui_input([ui_id("auto-in"), ui_grow(1), ui_submit(act("auto-send"))], "O que o LUMECLAW deve executar agora?", st.chat_draft, fn(s) => inp("chat", s)),
+        ui_input([ui_id("auto-in"), ui_grow(1), ui_submit(act("auto-send"))], "O que o LUMECLAW deve executar agora?", st.autopilot_draft, fn(s) => inp("autopilot", s)),
         ui_button_main([ui_click(act("auto-send"))], "Executar")
       ])
     ]),
-    lc_ui_section_card("Saude do Sistema & Gatilhos", "Todos os 10 binarios PE64 + 18 skills embutidos", [
+    lc_ui_section_card("Saúde do Sistema & Gatilhos", "Todos os 10 binários PE64 + 18 skills embutidos", [
       ui_row([ui_gap(8), ui_wrap()], [
         ui_badge(if st.db_ok == 1 then "ok" else "danger", if st.db_ok == 1 then "SQLite v178 OK" else "DB ERR"),
         ui_badge(if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "Kill Switch ATIVO" else "Kill Switch ARMED"),
@@ -80,7 +84,7 @@ fn lc_view_hoje(st, cb) =
         ui_badge("ok", "MCP 18/29 Live"),
         ui_badge("ok", "Companion 18 Rotas"),
         ui_badge("ok", "CLI 26 Comandos"),
-        ui_badge("ok", "26 Paginas Ativas")
+        ui_badge("ok", "26 Páginas Ativas")
       ])
     ])
   ])
@@ -97,13 +101,15 @@ fn lc_view_chat(st, cb) =
       lc_ui_tab_btn(str(st.active_lane), "2", "Lane 2", act("lane-2")),
       lc_ui_tab_btn(str(st.active_lane), "3", "Lane 3", act("lane-3")),
       ui_button_quiet([ui_click(act("lane-clear"))], "Clear"),
-      ui_button_quiet([ui_click(act("chat-checkpoint"))], "+ Checkpoint"),
+      ui_button_quiet([ui_click(act("chat-checkpoint"))], "+ CK"),
+      ui_button_quiet([ui_click(act("toggle-ck-drawer"))], if st.ck_drawer_open == 1 then "Fechar CK" else "CKs"),
       ui_spacer(),
-      lc_ui_tab_btn(st.chat_backend, "local", "Local Tape", act("chat-be-local")),
-      lc_ui_tab_btn(st.chat_backend, "ollama", "Ollama Live", act("chat-be-ollama")),
-      ui_button_quiet([ui_click(act("mode-cycle"))], "Modo: " + st.chat_mode),
-      ui_button_quiet([ui_click(act("toggle-diff-dock"))], if st.diff_open == 1 then "Ocultar Diff" else "Diff Visual"),
-      ui_button_quiet([ui_click(act("toggle-term-dock"))], if st.term_dock_open == 1 then "Ocultar Terminal" else "TerminalDock")
+      lc_ui_tab_btn(st.chat_backend, "local", "Local", act("chat-be-local")),
+      lc_ui_tab_btn(st.chat_backend, "ollama", "Ollama", act("chat-be-ollama")),
+      lc_ui_tab_btn(st.chat_backend, "cli", "CLI", act("chat-be-cli")),
+      ui_button_quiet([ui_click(act("mode-cycle"))], st.chat_mode),
+      ui_button_quiet([ui_click(act("toggle-diff-dock"))], if st.diff_open == 1 then "Fechar Diff" else "Diff"),
+      ui_button_quiet([ui_click(act("toggle-term-dock"))], if st.term_dock_open == 1 then "Fechar Term" else "Term")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
       ui_quiet("Slash commands:"),
@@ -116,6 +122,11 @@ fn lc_view_chat(st, cb) =
       ui_spacer(),
       ui_badge("info", "Tape #" + str(st.tape_count))
     ]),
+    if st.ck_drawer_open == 1 then
+      lc_ui_section_card("Checkpoints da Lane " + str(st.active_lane), "Persistidos em chat_checkpoints (SQLite v178)", [
+        ui_code_numbered([ui_self("stretch"), ui_height(100)], "text", st.checkpoints_list)
+      ])
+    else ui_none(),
     ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1)], [
       ui_markdown([ui_self("stretch")], cur_md, ui_md_opts())
     ]),
@@ -146,21 +157,21 @@ fn lc_view_meetings(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Reunioes & Audio", "Captura e monitoramento local WASAPI (std/audio) + notas em SQLite v178", "play", st.audio_status, [
+    lc_ui_page_header("Reuniões & Áudio", "Captura e monitoramento local WASAPI (std/audio) + atas em SQLite v178", "play", st.audio_status, [
       ui_button([ui_click(act("probe-audio"))], "Sondar WASAPI (Alt+M)"),
       ui_button_main([ui_click(act("meeting-save"))], "Salvar Ata no SQLite")
     ]),
     ui_row([ui_gap(10), ui_wrap()], [
-      lc_ui_kpi_tile("Audio Nativo", st.audio_status, "WASAPI zero-driver via std/audio", "ok", "live", act("probe-audio")),
+      lc_ui_kpi_tile("Áudio Nativo", st.audio_status, "WASAPI zero-driver via std/audio", "ok", "live", act("probe-audio")),
       lc_ui_kpi_tile("Atas Registradas", str(st.activity_count), "tabela activity_log (SQLite)", "info", "v178", act("meeting-save"))
     ]),
-    lc_ui_section_card("Registrar Nota / Transcricao de Reuniao", "Salva localmente em SQLite (redigida contra segredos)", [
-      ui_input([ui_id("meet-in"), ui_self("stretch"), ui_submit(act("meeting-save"))], "Ex.: Sprint review -- aprovada v1.0.0 com 26 paginas...", st.note_draft, fn(s) => inp("note", s)),
+    lc_ui_section_card("Registrar Nota / Transcrição de Reunião", "Salva localmente em SQLite (redigida contra segredos)", [
+      ui_input([ui_id("meet-in"), ui_self("stretch"), ui_submit(act("meeting-save"))], "Ex.: Sprint review -- aprovada v1.0.0 com 26 páginas...", st.meeting_draft, fn(s) => inp("meeting", s)),
       ui_row([ui_gap(8), ui_justify("end")], [
         ui_button_main([ui_click(act("meeting-save"))], "Gravar Nota Local")
       ])
     ]),
-    lc_ui_section_card("Atas Persistidas (SQLite)", "Ultimas 10 reunioes", [
+    lc_ui_section_card("Atas Persistidas (SQLite)", "Últimas 10 reuniões", [
       ui_code_numbered([ui_self("stretch"), ui_height(160)], "text", st.meetings_list)
     ])
   ])
@@ -172,6 +183,7 @@ fn lc_view_pipeline(st, cb) =
   ui_col([ui_gap(12), ui_grow(1)], [
     lc_ui_page_header("Pipelines & Harness", "6 fluxos estruturados com Design Lock e teto de 3 auditores concorrentes", "branch", str(st.pipeline_count) + " projetos", [
       ui_button([ui_click(act("toggle-design-lock"))], if st.design_lock == 1 then "Design Lock: ON" else "Design Lock: OFF"),
+      ui_button([ui_click(act("pipe-advance"))], "Avançar Round"),
       ui_button_main([ui_click(act("pipe-create"))], "+ Criar Projeto SQLite")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
@@ -185,17 +197,21 @@ fn lc_view_pipeline(st, cb) =
     ui_row([ui_gap(10), ui_wrap()], [
       lc_ui_kpi_tile("Templates", str(lc_pipe_count()), "Dev v2, Sec, Refactor, Mig, Res, Inc", "ok", "6 tipos", act("pipe-create")),
       lc_ui_kpi_tile("Projetos Ativos", str(st.pipeline_count), "persistidos em harness_projects", "info", "SQLite", act("pipe-create")),
-      lc_ui_kpi_tile("Auditores Max", str(lc_pipe_auditor_concurrency_clamp(9)), "provado via SMT", "ok", "<= 3", act("pipe-create")),
-      lc_ui_kpi_tile("Design Lock", if st.design_lock == 1 then "LOCKED" else "OPEN", "edicao UI " + (if lc_dlock_can_edit_design(st.design_lock, 0) == 1 then "liberada" else "bloqueada"), if st.design_lock == 1 then "warn" else "ok", "guard", act("toggle-design-lock"))
+      lc_ui_kpi_tile("Round Atual", "R" + str(st.pipe_round_num), "harness_rounds (SQLite)", "info", "phase", act("pipe-advance")),
+      lc_ui_kpi_tile("Auditores Máx", str(lc_pipe_auditor_concurrency_clamp(9)), "provado via SMT", "ok", "<= 3", act("pipe-create")),
+      lc_ui_kpi_tile("Design Lock", if st.design_lock == 1 then "LOCKED" else "OPEN", "edição UI " + (if lc_dlock_can_edit_design(st.design_lock, 0) == 1 then "liberada" else "bloqueada"), if st.design_lock == 1 then "warn" else "ok", "guard", act("toggle-design-lock"))
     ]),
     lc_ui_section_card("Novo Projeto de Pipeline", "Escolha o tipo acima e salve em SQLite v178", [
       ui_row([ui_gap(8), ui_align("center")], [
-        ui_input([ui_id("pipe-in"), ui_grow(1), ui_submit(act("pipe-create"))], "Nome do projeto (ex.: Checkout v2)...", st.note_draft, fn(s) => inp("note", s)),
+        ui_input([ui_id("pipe-in"), ui_grow(1), ui_submit(act("pipe-create"))], "Nome do projeto (ex.: Checkout v2)...", st.pipe_draft, fn(s) => inp("pipe", s)),
         ui_button_main([ui_click(act("pipe-create"))], "Criar em SQLite")
       ])
     ]),
-    lc_ui_section_card("Projetos Persistidos (SQLite harness_projects)", "Ultimos 10 registros", [
-      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.pipelines_list)
+    lc_ui_section_card("Projetos Persistidos (SQLite harness_projects)", "Últimos 10 registros", [
+      ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.pipelines_list)
+    ]),
+    lc_ui_section_card("Rounds Executados (SQLite harness_rounds)", "Histórico de fases avançadas", [
+      ui_code_numbered([ui_self("stretch"), ui_height(100)], "text", st.rounds_list)
     ])
   ])
 
@@ -203,31 +219,43 @@ fn lc_view_dynamic_workflows(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Workflows Dinamicos", "Receitas versionadas em SQLite + Sandbox VM std/embed (caps provados SMT)", "settings", str(st.workflow_count) + " defs", [
+    lc_ui_page_header("Workflows Dinâmicos", "Receitas versionadas em SQLite + Sandbox VM std/embed (caps provados SMT)", "settings", str(st.workflow_count) + " defs", [
+      ui_button([ui_click(act("wf-run"))], "Executar Receita"),
       ui_button_main([ui_click(act("wf-save"))], "+ Salvar Workflow")
     ]),
     ui_row([ui_gap(10), ui_wrap()], [
-      lc_ui_kpi_tile("Receitas Builtin", str(lc_rec_builtin_count()), "prontas para execucao segura", "ok", "recipes", act("wf-save")),
-      lc_ui_kpi_tile("Definicoes SQLite", str(st.workflow_count), "dynamic_workflow_definitions", "info", "v178", act("wf-save")),
-      lc_ui_kpi_tile("Teto VM Steps", "50000", "std/embed lsi_limit provado", "ok", "sandbox", act("wf-save")),
-      lc_ui_kpi_tile("Teto VM Bytes", "1 MB", "isolamento sem FS/OS", "ok", "sandbox", act("wf-save"))
+      lc_ui_kpi_tile("Receitas Builtin", str(lc_rec_builtin_count()), "prontas para execução segura", "ok", "recipes", act("wf-run")),
+      lc_ui_kpi_tile("Definições SQLite", str(st.workflow_count), "dynamic_workflow_definitions", "info", "v178", act("wf-save")),
+      lc_ui_kpi_tile("Teto VM Steps", "50000", "std/embed lsi_limit provado", "ok", "sandbox", act("wf-run")),
+      lc_ui_kpi_tile("Teto VM Bytes", "1 MB", "isolamento sem FS/OS", "ok", "sandbox", act("wf-run"))
     ]),
-    lc_ui_section_card("Salvar Nova Definicao de Workflow", "Persiste na tabela dynamic_workflow_definitions em SQLite", [
+    lc_ui_section_card("Salvar Nova Definição de Workflow", "Persiste na tabela dynamic_workflow_definitions em SQLite", [
       ui_row([ui_gap(8), ui_align("center")], [
-        ui_input([ui_id("wf-in"), ui_grow(1), ui_submit(act("wf-save"))], "Nome do workflow (ex.: Release QA Automatizado)...", st.note_draft, fn(s) => inp("note", s)),
-        ui_button_main([ui_click(act("wf-save"))], "Salvar Definicao")
+        ui_input([ui_id("wf-in"), ui_grow(1), ui_submit(act("wf-save"))], "Nome do workflow (ex.: Release QA Automatizado)...", st.wf_draft, fn(s) => inp("wf", s)),
+        ui_button_main([ui_click(act("wf-save"))], "Salvar Definição"),
+        ui_button([ui_click(act("wf-run"))], "Executar Receita")
       ])
     ]),
-    lc_ui_section_card("Workflows Persistidos (SQLite)", "Ultimos 10 registros", [
-      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.workflows_list)
+    lc_ui_section_card("Workflows Persistidos (SQLite)", "Últimos 10 registros", [
+      ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.workflows_list)
+    ]),
+    lc_ui_section_card("Execuções (SQLite dynamic_workflow_runs)", "Últimas execuções de receitas", [
+      ui_code_numbered([ui_self("stretch"), ui_height(105)], "text", st.wf_runs_list)
     ])
   ])
 
 fn lc_view_kanban(st, cb) =
   let board_ev = cb.board in
+  let act = cb.act in
+  let inp = cb.inp in
   ui_col([ui_gap(10), ui_grow(1)], [
     lc_ui_page_header("Kanban", "Boards e cards persistidos em SQLite v178 (clique + para adicionar ou arraste entre colunas)", "pin", "Sel: " + st.board_sel, [
-      ui_badge("ok", str(st.card_count) + " cards SQLite")
+      ui_badge("ok", str(st.card_count) + " cards SQLite"),
+      ui_button_quiet([ui_click(act("kanban-del-sel"))], "Excluir Sel.")
+    ]),
+    ui_row([ui_gap(8), ui_align("center")], [
+      ui_input([ui_id("kb-card-in"), ui_grow(1), ui_submit(act("kanban-add-custom"))], "Título do novo card (adicionado ao Backlog e salvo no SQLite)...", st.kanban_draft, fn(s) => inp("kanban", s)),
+      ui_button_main([ui_click(act("kanban-add-custom"))], "+ Adicionar Card")
     ]),
     ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(6)], [
       ui_board([ui_grow(1), ui_self("stretch")], st.board_cols, {

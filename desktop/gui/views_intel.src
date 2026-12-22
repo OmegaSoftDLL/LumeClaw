@@ -1,6 +1,6 @@
-## desktop/gui/views_intel.src -- All 11 Inteligencia pages matching OmegaClaw v7.1.0:
-## Arena 2x-4x, War-Room Canvas, Cognitive OS v7, Federacao A2A, SubAgentes, Skills,
-## Conhecimento (RAG), Cerebro (Memory), Repositorios (ArchMap + Diff), Flight Recorder, Eval Lab.
+## desktop/gui/views_intel.src -- All 11 Inteligência pages matching OmegaClaw v7.1.0:
+## Arena 2x-4x, War-Room Canvas, Cognitive OS v7, Federação A2A, SubAgentes, Skills,
+## Conhecimento (RAG), Cérebro (Memória), Repositórios (ArchMap + Diff), Flight Recorder, Eval Lab.
 use std/uikit
 use std/uiparts
 use std/uitext
@@ -14,6 +14,7 @@ use orchestration/agents_catalog
 use intelligence/code-intel/repo_scanner_engine
 use intelligence/cognitive-os/worktree_race
 use intelligence/cognitive-os/auto_calibration
+use intelligence/memory/obsidian_sync
 use protocols/a2a/tailscale_mesh
 use protocols/a2a/live_a2a_client
 use protocols/sync/sync_allowlist
@@ -94,26 +95,41 @@ fn lc_view_arena(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Arena 2x-4x", "Compare respostas lado a lado entre multiplos modelos e vote no vencedor", "star", "Vencedor: " + st.arena_winner, [
-      ui_button_main([ui_click(act("arena-vote-a"))], "Votar Codex"),
+    lc_ui_page_header("Arena 2x-4x", "Compare respostas lado a lado entre múltiplos modelos e vote no vencedor", "star", "Vencedor: " + st.arena_winner, [
+      ui_button_main([ui_click(act("arena-run"))], "Iniciar Batalha"),
+      ui_button([ui_click(act("arena-vote-a"))], "Votar Codex"),
       ui_button([ui_click(act("arena-vote-b"))], "Votar Claude"),
       ui_button([ui_click(act("arena-vote-c"))], "Votar Local")
     ]),
-    lc_ui_section_card("Prompt da Batalha", "Enviado simultaneamente para as 3 lanes selecionadas", [
-      ui_input([ui_id("arena-in"), ui_self("stretch"), ui_submit(act("arena-run"))], "Descreva a tarefa para comparar Codex vs Claude vs Ollama...", st.note_draft, fn(s) => inp("note", s))
+    lc_ui_section_card("Prompt da Batalha", "Disparado via arena.src + Ollama Live (quando ativo)", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("arena-in"), ui_grow(1), ui_submit(act("arena-run"))], "Descreva a tarefa para comparar Codex vs Claude vs Ollama...", st.arena_prompt, fn(s) => inp("arena", s)),
+        ui_button_main([ui_click(act("arena-run"))], "Iniciar Batalha")
+      ])
     ]),
     ui_row([ui_gap(10), ui_wrap()], [
       lc_ui_kpi_tile("Codex CLI", if st.arena_winner == "codex" then "WINNER" else "READY", "gpt-5 / high reasoning", if st.arena_winner == "codex" then "ok" else "info", "slot 1", act("arena-vote-a")),
       lc_ui_kpi_tile("Claude Code", if st.arena_winner == "claude" then "WINNER" else "READY", "sonnet / deep audit", if st.arena_winner == "claude" then "ok" else "info", "slot 2", act("arena-vote-b")),
       lc_ui_kpi_tile("Ollama Local", if st.arena_winner == "ollama" then "WINNER" else "READY", "offline zero-cost", if st.arena_winner == "ollama" then "ok" else "info", "slot 3", act("arena-vote-c"))
+    ]),
+    ui_row([ui_gap(10), ui_wrap()], [
+      ui_col([ui_grow(1), ui_min_width(220)], [
+        lc_ui_section_card("Resposta Codex", "lane A", [ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.arena_out_a)])
+      ]),
+      ui_col([ui_grow(1), ui_min_width(220)], [
+        lc_ui_section_card("Resposta Claude", "lane B", [ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.arena_out_b)])
+      ]),
+      ui_col([ui_grow(1), ui_min_width(220)], [
+        lc_ui_section_card("Resposta Ollama", "lane C", [ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.arena_out_c)])
+      ])
     ])
   ])
 
 fn lc_view_war_room(st, cb) =
   let cev = cb.canvas in
   ui_col([ui_gap(10), ui_grow(1)], [
-    lc_ui_page_header("War-Room Canvas", "DAG multi-agente aciclico (8 estagios, Kahn proof) via std/uicanvas", "branch", "Sel: " + st.canvas_sel, [
-      ui_badge("ok", "DAG Aciclico OK")
+    lc_ui_page_header("War-Room Canvas", "DAG multi-agente acíclico (8 estágios, Kahn proof) via std/uicanvas", "branch", "Sel: " + st.canvas_sel, [
+      ui_badge("ok", "DAG Acíclico OK")
     ]),
     ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
       ui_canvas([ui_grow(1), ui_min_height(380), ui_self("stretch")], lc_vi_war_nodes(), lc_vi_war_edges(), {ui_canvas_opts() with sel: [st.canvas_sel], on: fn(e) => cev(e)})
@@ -123,32 +139,44 @@ fn lc_view_war_room(st, cb) =
 fn lc_view_cognitive_os(st, cb) =
   let act = cb.act in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Cognitive OS v7", "Night Shift, Darwin-Godel, Worktree Race, Auto-Calibracao & Ambient Recall", "settings", "v7.1.0", [
+    lc_ui_page_header("Cognitive OS v7", "Night Shift, Darwin-Gödel, Worktree Race, Auto-Calibração & Ambient Recall", "settings", "v7.1.0", [
       ui_button_main([ui_click(act("night-shift"))], "Rodar Night Shift")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
       lc_ui_tab_btn(st.cog_tab, "night-shift", "Night Shift", act("cog-night")),
-      lc_ui_tab_btn(st.cog_tab, "darwin", "Darwin-Godel", act("cog-darwin")),
+      lc_ui_tab_btn(st.cog_tab, "darwin", "Darwin-Gödel", act("cog-darwin")),
       lc_ui_tab_btn(st.cog_tab, "race", "Worktree Race", act("cog-race")),
-      lc_ui_tab_btn(st.cog_tab, "calibration", "Auto-Calibracao", act("cog-cal"))
+      lc_ui_tab_btn(st.cog_tab, "calibration", "Auto-Calibração", act("cog-cal"))
     ]),
     if st.cog_tab == "darwin" then
-      lc_ui_section_card("Darwin-Godel Evolver", "4 estrategias de mutacao + bloqueio SMT contra regressoes", [
-        ui_text("Politica ativa: somente promove candidato quando score_candidato >= score_base + delta_min."),
-        ui_badge("ok", "Rollback automatico habilitado")
+      lc_ui_section_card("Darwin-Gödel Evolver", "4 estratégias de mutação + bloqueio SMT contra regressões", [
+        ui_text("Política ativa: somente promove candidato quando score_candidato >= score_base + delta_mín."),
+        ui_row([ui_gap(8), ui_wrap()], [
+          ui_button_main([ui_click(act("dg-promote"))], "Simular Promoção (80% -> 86%)"),
+          ui_button([ui_click(act("dg-regress"))], "Testar Regressão (80% -> 75%)")
+        ]),
+        ui_badge("info", st.dg_status)
       ])
     else if st.cog_tab == "race" then
-      lc_ui_section_card("Worktree Race (Best-of-N)", "2..5 worktrees paralelas + regra deterministica de vencedor", [
-        ui_text("Ambient Recall padrao: " + (if lc_amb_default_enabled() == 0 then "OFF (opt-in explicito)" else "ON")),
-        ui_badge("ok", "N valido: 2..5")
+      lc_ui_section_card("Worktree Race (Best-of-N)", "2..5 worktrees paralelas + regra determinística de vencedor", [
+        ui_text("Ambient Recall: " + (if st.ambient_enabled == 1 then "ON (opt-in ativo)" else "OFF (padrão seguro)")),
+        ui_row([ui_gap(8), ui_wrap()], [
+          ui_button_main([ui_click(act("race-eval"))], "Avaliar Corrida (A vs B)"),
+          ui_button([ui_click(act("toggle-ambient"))], if st.ambient_enabled == 1 then "Desativar Ambient Recall" else "Ativar Ambient Recall")
+        ]),
+        ui_badge("ok", st.race_status)
       ])
     else if st.cog_tab == "calibration" then
-      lc_ui_section_card("Auto-Calibracao da Frota", "Classificador de saude deterministico + proposta em 1 clique", [
+      lc_ui_section_card("Auto-Calibração da Frota", "Classificador de saúde determinístico + proposta em 1 clique", [
         ui_text("Status atual (err=0%, p95=42ms): " + lc_cal_health_name(lc_cal_classify_health(0, 42))),
-        ui_badge("ok", "calibration.json atomico")
+        ui_row([ui_gap(8), ui_wrap()], [
+          ui_button_main([ui_click(act("cal-approve"))], "Aprovar Proposta"),
+          ui_button([ui_click(act("cal-reject"))], "Rejeitar")
+        ]),
+        ui_badge("info", st.cal_status)
       ])
     else
-      lc_ui_section_card("Night Shift -- Briefing Local", "Varre repositorio ativo com repo_scanner_engine", [
+      lc_ui_section_card("Night Shift -- Briefing Local", "Varre repositório ativo com repo_scanner_engine", [
         ui_text(st.night_briefing),
         ui_row([ui_gap(8)], [ui_button_main([ui_click(act("night-shift"))], "Executar Varredura Agora")])
       ])
@@ -158,7 +186,7 @@ fn lc_view_a2a(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Federacao A2A & Sync E2EE", "Descoberta live Agent Card, allowlist E2EE X25519+AES-256-GCM e Tailscale Mesh", "upload", if st.allow_remote_tools == 1 then "Remote ON" else "Remote OFF", [
+    lc_ui_page_header("Federação A2A & Sync E2EE", "Descoberta live Agent Card, allowlist E2EE X25519+AES-256-GCM e Tailscale Mesh", "upload", if st.allow_remote_tools == 1 then "Remote ON" else "Remote OFF", [
       ui_button([ui_click(act("toggle-remote"))], if st.allow_remote_tools == 1 then "Desativar Remote Tools" else "Remote Tools (default OFF)"),
       ui_button_main([ui_click(act("a2a-probe"))], "Descobrir Agent Card")
     ]),
@@ -170,7 +198,7 @@ fn lc_view_a2a(st, cb) =
       ]),
       ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.a2a_result)
     ]),
-    lc_ui_section_card("Politica E2EE Sync & Tailscale Mesh", "auth, licensing, secrets e vault NUNCA sao sincronizados", [
+    lc_ui_section_card("Política E2EE Sync & Tailscale Mesh", "auth, licensing, secrets e vault NUNCA são sincronizados", [
       ui_row([ui_gap(8), ui_wrap()], [
         ui_badge("ok", "workspaces: " + (if lc_sync_table_allowed("workspaces") == 1 then "ALLOW" else "BLOCK")),
         ui_badge("danger", "auth: " + (if lc_sync_table_allowed("auth") == 0 then "BLOCKED" else "LEAK")),
@@ -184,30 +212,38 @@ fn lc_view_agents(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
   let nav = cb.nav in
+  let grp_summary =
+    "swarm: " + str(lc_agcat_group_count("swarm")) +
+    " | library: " + str(lc_agcat_group_count("library")) +
+    " | security: " + str(lc_agcat_group_count("security")) +
+    " | dynamic-workflow: " + str(lc_agcat_group_count("dynamic-workflow")) +
+    " | feature: " + str(lc_agcat_group_count("feature")) +
+    " | pipe2: " + str(lc_agcat_group_count("pipe2")) in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("SubAgentes", "Catalogo soberano com 107 agentes seed + persistencia SQLite v178", "user", str(lc_agcat_seed_total()) + " seed", [
+    lc_ui_page_header("SubAgentes", "Catálogo soberano com 107 agentes seed + persistência SQLite v178", "user", str(lc_agcat_seed_total()) + " seed", [
       ui_badge("info", str(st.agent_count) + " custom SQLite")
     ]),
     ui_row([ui_gap(10), ui_wrap()], [
-      lc_ui_kpi_tile("Agentes Seed", str(lc_agcat_seed_total()), "catalogo integrado", "ok", "ready", act("agent-save")),
+      lc_ui_kpi_tile("Agentes Seed", str(lc_agcat_seed_total()), "catálogo integrado (17 grupos)", "ok", "ready", act("agent-save")),
       lc_ui_kpi_tile("Custom SQLite", str(st.agent_count), "tabela agents (v178)", "info", "live", act("agent-save")),
       lc_ui_kpi_tile("Built-in Skills", str(lc_agcat_builtin_skills_total()), "skills/*/SKILL.md", "ok", "disk", nav("skills"))
     ]),
+    ui_quiet("Grupos principais: " + grp_summary),
     lc_ui_section_card("Criar Novo SubAgente (SQLite)", "Salva diretamente na tabela agents", [
       ui_row([ui_gap(8), ui_align("center")], [
-        ui_input([ui_id("ag-in"), ui_grow(1), ui_submit(act("agent-save"))], "Nome do agente (ex.: Security Reviewer BR)...", st.note_draft, fn(s) => inp("note", s)),
+        ui_input([ui_id("ag-in"), ui_grow(1), ui_submit(act("agent-save"))], "Nome do agente (ex.: Security Reviewer BR)...", st.agent_draft, fn(s) => inp("agent", s)),
         ui_button_main([ui_click(act("agent-save"))], "+ Adicionar SubAgente")
       ])
     ]),
-    lc_ui_section_card("SubAgentes Persistidos (SQLite)", "Ultimos 10 registros customizados", [
-      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.agents_list)
+    lc_ui_section_card("SubAgentes Persistidos (SQLite)", "Últimos 10 registros customizados", [
+      ui_code_numbered([ui_self("stretch"), ui_height(145)], "text", st.agents_list)
     ])
   ])
 
 fn lc_view_skills(st, cb) =
   let act = cb.act in
   ui_col([ui_gap(10), ui_grow(1)], [
-    lc_ui_page_header("Skills Built-In", "18 skills reais carregadas do disco (skills/<slug>/SKILL.md)", "file", st.selected_skill, []),
+    lc_ui_page_header("Skills Built-In", "18 skills reais carregadas do disco (cwd ou pasta do executável)", "file", st.selected_skill, []),
     ui_row([ui_gap(6), ui_wrap()], lc_vi_skill_btns(st.selected_skill, lc_vi_skill_list(), act)),
     ui_card([ui_grow(1), ui_self("stretch"), ui_scrolls("y"), ui_bg(tk_surface()), ui_border(tk_border(), 1)], [
       ui_markdown([ui_self("stretch")], st.skill_md, ui_md_opts())
@@ -219,37 +255,52 @@ fn lc_view_knowledge(st, cb) =
   let inp = cb.inp in
   ui_col([ui_gap(12), ui_grow(1)], [
     lc_ui_page_header("Conhecimento (RAG Local)", "Isolamento estrito por escopo (workspace/global/agent) em SQLite v178", "search", str(st.kb_count) + " chunks", []),
-    lc_ui_section_card("Ingerir Chunk Local em SQLite", "Salvo com escopo workspace/ws-desktop (zero Cohere externo)", [
+    ui_row([ui_gap(6), ui_wrap()], [
+      ui_quiet("Escopo ativo:"),
+      lc_ui_tab_btn(st.kb_scope, "workspace", "workspace", act("kb-scope-workspace")),
+      lc_ui_tab_btn(st.kb_scope, "global", "global", act("kb-scope-global")),
+      lc_ui_tab_btn(st.kb_scope, "agent", "agent", act("kb-scope-agent"))
+    ]),
+    lc_ui_section_card("Ingerir Chunk Local em SQLite", "Salvo no escopo '" + st.kb_scope + "' (zero Cohere externo)", [
       ui_row([ui_gap(8), ui_align("center")], [
-        ui_input([ui_id("kb-in"), ui_grow(1), ui_submit(act("kb-save"))], "Cole um trecho de documentacao ou regra de projeto...", st.note_draft, fn(s) => inp("note", s)),
+        ui_input([ui_id("kb-in"), ui_grow(1), ui_submit(act("kb-save"))], "Cole um trecho de documentação ou regra de projeto...", st.kb_draft, fn(s) => inp("kb", s)),
         ui_button_main([ui_click(act("kb-save"))], "Salvar Chunk")
       ])
     ]),
-    lc_ui_section_card("Buscar RAG Local (Escopo Isolado)", "Filtra exclusivamente workspace/ws-desktop via SQLite", [
+    lc_ui_section_card("Buscar RAG Local (Escopo Isolado)", "Filtra exclusivamente o escopo '" + st.kb_scope + "' via SQLite", [
       ui_row([ui_gap(8), ui_align("center")], [
         ui_input([ui_id("kb-q"), ui_grow(1), ui_submit(act("kb-search"))], "Termo de busca...", st.kb_query, fn(s) => inp("kb-query", s)),
         ui_button_main([ui_click(act("kb-search"))], "Buscar RAG")
       ]),
-      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.kb_results)
+      ui_code_numbered([ui_self("stretch"), ui_height(145)], "text", st.kb_results)
     ])
   ])
 
 fn lc_view_memory(st, cb) =
   let act = cb.act in
   let inp = cb.inp in
+  let obs_preview = lc_obs_norm_lf(st.memories_list) in
+  let has_wl = lc_obs_has_wikilink(st.memories_list) in
   ui_col([ui_gap(12), ui_grow(1)], [
-    lc_ui_page_header("Cerebro (Memoria Semantica)", "Camadas L0/L1/L2 + decaimento + quarentena Dreaming + sync Obsidian LF", "star", str(st.memory_count) + " memorias", []),
-    lc_ui_mem_row(st, act, inp),
-    lc_ui_section_card("Memorias Persistidas (SQLite)", "Ultimas 10 memorias", [
-      ui_code_numbered([ui_self("stretch"), ui_height(160)], "text", st.memories_list)
-    ])
-  ])
-
-priv fn lc_ui_mem_row(st, act, inp) =
-  lc_ui_section_card("Salvar Memoria (L2 Workspace)", "Persistida na tabela semantic_memories em SQLite v178", [
-    ui_row([ui_gap(8), ui_align("center")], [
-      ui_input([ui_id("mem-in"), ui_grow(1), ui_submit(act("mem-save"))], "Ex.: Preferir sempre commits locais em main e LF puro...", st.note_draft, fn(s) => inp("note", s)),
-      ui_button_main([ui_click(act("mem-save"))], "Memorizar")
+    lc_ui_page_header("Cérebro (Memória Semântica)", "Camadas L0/L1/L2 + decaimento + quarentena Dreaming + sync Obsidian LF", "star", str(st.memory_count) + " memórias", []),
+    ui_row([ui_gap(6), ui_wrap()], [
+      ui_quiet("Camada:"),
+      lc_ui_tab_btn(st.mem_tier, "L0", "L0 (Core)", act("mem-tier-L0")),
+      lc_ui_tab_btn(st.mem_tier, "L1", "L1 (Session)", act("mem-tier-L1")),
+      lc_ui_tab_btn(st.mem_tier, "L2", "L2 (Workspace)", act("mem-tier-L2"))
+    ]),
+    lc_ui_section_card("Salvar Memória (" + st.mem_tier + ")", "Persistida na tabela semantic_memories em SQLite v178", [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("mem-in"), ui_grow(1), ui_submit(act("mem-save"))], "Ex.: Preferir sempre commits locais em main e [[LF puro]]...", st.mem_draft, fn(s) => inp("mem", s)),
+        ui_button_main([ui_click(act("mem-save"))], "Memorizar")
+      ])
+    ]),
+    lc_ui_section_card("Buscar & Filtrar Memórias", "Obsidian wikilinks detectados: " + (if has_wl == 1 then "sim" else "não"), [
+      ui_row([ui_gap(8), ui_align("center")], [
+        ui_input([ui_id("mem-q"), ui_grow(1), ui_submit(act("mem-search"))], "Filtrar por texto...", st.mem_query, fn(s) => inp("mem-query", s)),
+        ui_button([ui_click(act("mem-search"))], "Filtrar")
+      ]),
+      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", obs_preview)
     ])
   ])
 
@@ -259,12 +310,12 @@ fn lc_view_repositories(st, cb) =
   let cev = cb.canvas in
   let stat = ui_diff_stat(st.diff_old, st.diff_new) in
   ui_col([ui_gap(10), ui_grow(1)], [
-    lc_ui_page_header("Repositorios, ArchMap & Diff", "Scanner recursivo real, grafo interativo ui_canvas e Myers ui_diff ao vivo com Git", "folder", st.repo_scan_dir, [
+    lc_ui_page_header("Repositórios, ArchMap & Diff", "Scanner recursivo real, grafo interativo ui_canvas e Myers ui_diff ao vivo com Git", "folder", st.repo_scan_dir, [
       ui_button([ui_click(act("git-diff"))], "Git Status & Diff Live"),
-      ui_button_main([ui_click(act("repo-scan"))], "Escanear Diretorio")
+      ui_button_main([ui_click(act("repo-scan"))], "Escanear Diretório")
     ]),
     ui_row([ui_gap(6), ui_wrap()], [
-      lc_ui_tab_btn(st.repo_tab, "scan", "Scanner & Visao Geral", act("repo-tab-scan")),
+      lc_ui_tab_btn(st.repo_tab, "scan", "Scanner & Visão Geral", act("repo-tab-scan")),
       lc_ui_tab_btn(st.repo_tab, "archmap", "ArchMap Canvas", act("repo-tab-arch")),
       lc_ui_tab_btn(st.repo_tab, "diff", "Diff Visual Myers", act("repo-tab-diff"))
     ]),
@@ -281,13 +332,14 @@ fn lc_view_repositories(st, cb) =
           ui_button([ui_click(act("toggle-diff-side"))], if st.diff_side == 1 then "Unificado" else "Lado a lado")
         ]),
         ui_card([ui_grow(1), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_pad(4)], [
-          ui_diff([ui_grow(1), ui_self("stretch")], st.diff_old, st.diff_new, {ui_diff_opts() with side: st.diff_side, lang: "lume", context: 3, names: ["schema_v178 (25)", "schema_v178 (26)"]})
+          ui_diff([ui_grow(1), ui_self("stretch")], st.diff_old, st.diff_new, {ui_diff_opts() with side: st.diff_side, lang: "lume", context: 3, names: ["antes", "depois"]})
         ])
       ])
     else
       ui_col([ui_gap(10), ui_grow(1)], [
         ui_row([ui_gap(8), ui_align("center")], [
-          ui_input([ui_id("scan-dir"), ui_grow(1), ui_submit(act("repo-scan"))], "core", st.repo_scan_dir, fn(s) => inp("scan-dir", s)),
+          ui_input([ui_id("scan-dir"), ui_grow(1), ui_submit(act("repo-scan"))], "Caminho do repositório...", st.repo_scan_dir, fn(s) => inp("scan-dir", s)),
+          ui_button([ui_click(act("ws-save"))], "Definir Workspace"),
           ui_button_main([ui_click(act("repo-scan"))], "Executar Scan Real")
         ]),
         ui_code_numbered([ui_grow(1), ui_self("stretch")], "json", st.repo_scan_json)
@@ -305,8 +357,11 @@ fn lc_view_flight_recorder(st, cb) =
       lc_ui_kpi_tile("Session Tape", str(st.tape_count), "hash-chain SHA-256", "info", "immutable", act("flight-add")),
       lc_ui_kpi_tile("Audit Log", str(st.audit_count), "eventos registrados", "ok", "v178", act("flight-add"))
     ]),
-    lc_ui_section_card("Traces & Checkpoints Persistidos (SQLite)", "Ultimos registros de execucao", [
-      ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.flights_list)
+    lc_ui_section_card("Traces Persistidos (SQLite flight_runs)", "Últimos registros de execução", [
+      ui_code_numbered([ui_self("stretch"), ui_height(120)], "text", st.flights_list)
+    ]),
+    lc_ui_section_card("Checkpoints de Chat (SQLite chat_checkpoints)", "Últimos snapshots de lanes", [
+      ui_code_numbered([ui_self("stretch"), ui_height(110)], "text", st.all_checkpoints_list)
     ])
   ])
 
@@ -325,29 +380,30 @@ fn lc_view_eval_lab(st, cb) =
     if st.eval_tab == "taint" then
       lc_ui_section_card("Testar Scanner de Prompt Injection (IPI)", "Usa taint_guard.src em tempo real", [
         ui_row([ui_gap(8), ui_align("center")], [
-          ui_input([ui_id("taint-in"), ui_grow(1), ui_submit(act("run-taint"))], "Cole um texto suspeito...", st.sec_probe, fn(s) => inp("sec-probe", s)),
+          ui_input([ui_id("taint-in"), ui_grow(1), ui_submit(act("run-taint"))], "Cole um texto suspeito...", st.taint_probe, fn(s) => inp("taint-probe", s)),
           ui_button_main([ui_click(act("run-taint"))], "Escanear")
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sec_result)
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.taint_result)
       ])
     else if st.eval_tab == "suites" then
       ui_col([ui_gap(10)], [
         lc_ui_section_card("Criar Nova Eval Suite (SQLite)", "Salva na tabela eval_suites", [
           ui_row([ui_gap(8), ui_align("center")], [
-            ui_input([ui_id("ev-in"), ui_grow(1), ui_submit(act("eval-save"))], "Nome da suite (ex.: Regression v1.0)...", st.note_draft, fn(s) => inp("note", s)),
+            ui_input([ui_id("ev-in"), ui_grow(1), ui_submit(act("eval-save"))], "Nome da suite (ex.: Regression v1.0)...", st.eval_draft, fn(s) => inp("eval", s)),
             ui_button_main([ui_click(act("eval-save"))], "Salvar Suite")
           ])
         ]),
-        lc_ui_section_card("Suites Persistidas (SQLite)", "Ultimos 10 registros", [
+        lc_ui_section_card("Suites Persistidas (SQLite)", "Últimos 10 registros", [
           ui_code_numbered([ui_self("stretch"), ui_height(130)], "text", st.evals_list)
         ])
       ])
     else
-      lc_ui_section_card("Avaliar Politica Datalog (coder / tool / main)", "Sem JIT, acoes destrutivas sao bloqueadas fail-closed", [
+      lc_ui_section_card("Avaliar Política Datalog (coder / tool / main)", "Sem JIT, ações destrutivas são bloqueadas fail-closed", [
         ui_row([ui_gap(8), ui_align("center")], [
-          ui_input([ui_id("pol-in"), ui_grow(1), ui_submit(act("run-policy"))], "git_force_push", st.sec_probe, fn(s) => inp("sec-probe", s)),
+          ui_input([ui_id("pol-in"), ui_grow(1), ui_submit(act("run-policy"))], "git_force_push", st.policy_probe, fn(s) => inp("policy-probe", s)),
+          ui_button([ui_click(act("eval-toggle-jit"))], if st.policy_jit == 1 then "JIT: ON" else "JIT: OFF"),
           ui_button_main([ui_click(act("run-policy"))], "Avaliar")
         ]),
-        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sec_result)
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.policy_result)
       ])
   ])

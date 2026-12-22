@@ -3,8 +3,10 @@
 ## helpers for all 26 LUMECLAW Desktop pages.
 use std/uikit
 use std/uiparts
+use std/uiboard
 use std/sqlite
 use std/json
+use std/lcrypto_tls
 use core/db/schema_v178
 use core/db/repos
 use core/db/state_repo
@@ -52,6 +54,29 @@ priv fn lc_ddb_count_sql(db, sql: str) -> int = let q = sqlite_query(db, sql, Ni
     Cons(row, rest) => match row
         Nil              => 0
         Cons(cell, more) => toint(cell)
+
+fn lc_desk_dirname(path: str) -> str = let n = count(path) in if n == 0 then "." else lc_desk_dirname_go(path, n - 1)
+
+priv fn lc_desk_dirname_go(path: str, i: int) -> str =
+    if i <= 0 then
+        "."
+    else
+        let c = ord_at(path, i) in
+        if c == 92 or c == 47 then
+            slice(path, 0, i)
+        else
+            lc_desk_dirname_go(path, i - 1)
+
+fn lc_desk_default_workspace(db_path: str) -> str =
+    let saved = lc_desk_db_get_setting(db_path, "workspace_dir", "") in
+    if count(saved) > 0 then
+        saved
+    else
+        let cur = fs_current_dir() in
+        if count(cur) > 0 then
+            cur
+        else
+            "."
 
 fn lc_desk_db_full_snapshot(db_path: str) =
     let o = lc_db_open(db_path) in
@@ -133,6 +158,96 @@ fn lc_desk_db_add_card(db_path: str, card_id: str, title: str, col_name: str) ->
             1
         else
             0
+
+fn lc_desk_db_delete_card(db_path: str, card_id: str) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let dl = sqlite_query(o.db, "DELETE FROM kanban_cards WHERE id = ?1;", [card_id]) in
+        let ch = sqlite_changes(o.db) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and dl.ok == 1 and ch > 0 and cl == 1 then
+            1
+        else
+            0
+
+priv fn lc_ddb_cards_for_col(rows, col_id: str) = match rows
+    Nil => Nil
+    Cons(row, rest) => match row
+        Cons(cid, Cons(title, Cons(cname, more))) =>
+            if cname == col_id then
+                Cons(ui_bcard_tags(ui_bcard_note(ui_bcard(cid, title), "SQLite v178"), [cname]), lc_ddb_cards_for_col(rest, col_id))
+            else
+                lc_ddb_cards_for_col(rest, col_id)
+        _ => lc_ddb_cards_for_col(rest, col_id)
+
+fn lc_desk_db_load_kanban_cols(db_path: str) =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        [
+            ui_bcol("backlog", "Backlog", Nil),
+            ui_bcol("doing", "Desenvolvimento", Nil),
+            ui_bcol("review", "Testes", Nil),
+            ui_bcol("done", "Concluído", Nil)
+        ]
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let q = sqlite_query(o.db, "SELECT id, title, col_name FROM kanban_cards WHERE board_id = 'main' ORDER BY updated_at ASC;", Nil) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok != 1 or q.ok != 1 or cl != 1 then
+            [
+                ui_bcol("backlog", "Backlog", Nil),
+                ui_bcol("doing", "Desenvolvimento", Nil),
+                ui_bcol("review", "Testes", Nil),
+                ui_bcol("done", "Concluído", Nil)
+            ]
+        else
+            [
+                ui_bcol("backlog", "Backlog", lc_ddb_cards_for_col(q.rows, "backlog")),
+                ui_bcol("doing", "Desenvolvimento", lc_ddb_cards_for_col(q.rows, "doing")),
+                ui_bcol("review", "Testes", lc_ddb_cards_for_col(q.rows, "review")),
+                ui_bcol("done", "Concluído", lc_ddb_cards_for_col(q.rows, "done"))
+            ]
+
+fn lc_desk_db_spend_by_provider(db_path: str, provider: str) -> int =
+    let o = lc_db_open(db_path) in
+    if o.ok != 1 then
+        0
+    else
+        let sch = lc_db_apply_schema(o.db) in
+        let q = sqlite_query(o.db, "SELECT COALESCE(SUM(cost_micro_usd), 0) FROM ai_spend_ledger WHERE provider = ?1;", [provider]) in
+        let val = if q.ok != 1 then 0 else match q.rows
+            Nil => 0
+            Cons(row, rest) => match row
+                Nil => 0
+                Cons(cell, more) => toint(cell) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and cl == 1 then val else 0
+
+fn lc_desk_db_add_round(db_path: str, id: str, project_id: str, round_num: int, status: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO harness_rounds (id, project_id, round_num, status, cost_cents, created_at) VALUES (?1, ?2, ?3, ?4, 0, datetime('now'));", [id, project_id, str(round_num), status], "SELECT COUNT(*) FROM harness_rounds;")
+
+fn lc_desk_db_add_wf_run(db_path: str, id: str, def_id: str, state: str) =
+  lc_desk_db_exec_count(db_path, "INSERT OR REPLACE INTO dynamic_workflow_runs (id, definition_id, state, started_at, finished_at) VALUES (?1, ?2, ?3, datetime('now'), datetime('now'));", [id, def_id, state], "SELECT COUNT(*) FROM dynamic_workflow_runs;")
+
+fn lc_desk_db_vault_set(db_path: str, key_name: str, raw_val: str) -> int =
+    let safe_k = "vault_meta:" + key_name in
+    let digest = lcs_hex(lcs_sha256(raw_val)) in
+    let meta = "sha256:" + slice(digest, 0, 16) + "... (" + str(count(raw_val)) + " bytes)" in
+    lc_desk_db_set_setting(db_path, safe_k, meta)
+
+fn lc_desk_db_vault_del(db_path: str, key_name: str) -> int =
+  let safe_k = "vault_meta:" + key_name in
+  let r = lc_desk_db_exec_count(db_path, "DELETE FROM settings WHERE key = ?1;", [safe_k], "SELECT COUNT(*) FROM settings;") in
+  r.ok
+
+fn lc_desk_db_vault_list(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT substr(key, 12), value, updated_at FROM settings WHERE key LIKE 'vault_meta:%' ORDER BY updated_at DESC LIMIT 12;", Nil, "Nenhum segredo registrado no Vault (apenas metadados SHA-256 são gravados).")
+
+fn lc_desk_db_archive_clear(db_path: str, session_id: str) -> int =
+    let r = lc_desk_db_log_activity(db_path, "chat-clear", "Lane limpa (tape preservado): " + session_id) in
+    r.ok
 
 fn lc_desk_db_exec_count(db_path: str, sql: str, args, count_sql: str) =
     let o = lc_db_open(db_path) in
@@ -281,11 +396,26 @@ fn lc_desk_db_list_query(db_path: str, sql: str, args, empty_msg: str) -> str =
 
 fn lc_desk_db_list_pipelines(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, status, created_at FROM harness_projects ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhum projeto salvo ainda.")
 
+fn lc_desk_db_list_rounds(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, project_id, round_num, status FROM harness_rounds ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhum round avançado ainda.")
+
 fn lc_desk_db_list_workflows(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, updated_at FROM dynamic_workflow_definitions ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhum workflow salvo ainda.")
 
-fn lc_desk_db_list_agents(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, role, COALESCE(model, '') FROM agents ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhum subagente customizado ainda (107 seed disponiveis).")
+fn lc_desk_db_list_wf_runs(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, definition_id, state, started_at FROM dynamic_workflow_runs ORDER BY started_at DESC LIMIT 10;", Nil, "Nenhuma execução de receita ainda.")
 
-fn lc_desk_db_list_memories(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT tier, scope, content FROM semantic_memories ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhuma memoria salva ainda.")
+fn lc_desk_db_list_agents(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, role, COALESCE(model, '') FROM agents ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhum subagente customizado ainda (107 seed disponíveis).")
+
+fn lc_desk_db_list_memories(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT tier, scope, content FROM semantic_memories ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhuma memória salva ainda.")
+
+fn lc_desk_db_search_memories(db_path: str, tier: str, query: str) -> str =
+  let pat = "%" + query + "%" in
+  if count(tier) == 0 and count(query) == 0 then
+    lc_desk_db_list_memories(db_path)
+  else if count(tier) > 0 and count(query) == 0 then
+    lc_desk_db_list_query(db_path, "SELECT tier, scope, content FROM semantic_memories WHERE tier = ?1 ORDER BY created_at DESC LIMIT 12;", [tier], "Nenhuma memória na camada " + tier + ".")
+  else if count(tier) == 0 then
+    lc_desk_db_list_query(db_path, "SELECT tier, scope, content FROM semantic_memories WHERE content LIKE ?1 ORDER BY created_at DESC LIMIT 12;", [pat], "Nenhuma memória encontrada para '" + query + "'.")
+  else
+    lc_desk_db_list_query(db_path, "SELECT tier, scope, content FROM semantic_memories WHERE tier = ?1 AND content LIKE ?2 ORDER BY created_at DESC LIMIT 12;", [tier, pat], "Nenhuma memória em " + tier + " para '" + query + "'.")
 
 fn lc_desk_db_search_kb(db_path: str, scope_v: str, query: str) -> str =
   let pat = "%" + query + "%" in
@@ -299,6 +429,8 @@ fn lc_desk_db_list_schedules(db_path: str) -> str = lc_desk_db_list_query(db_pat
 fn lc_desk_db_list_evals(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, name, updated_at FROM eval_suites ORDER BY updated_at DESC LIMIT 10;", Nil, "Nenhuma eval suite salva ainda.")
 
 fn lc_desk_db_list_flights(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, label, status, started_at FROM flight_runs ORDER BY started_at DESC LIMIT 10;", Nil, "Nenhum trace registrado ainda.")
+
+fn lc_desk_db_list_all_checkpoints(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT id, session_id, label, created_at FROM chat_checkpoints ORDER BY created_at DESC LIMIT 10;", Nil, "Nenhum checkpoint salvo ainda.")
 
 fn lc_desk_db_list_meetings(db_path: str) -> str = lc_desk_db_list_query(db_path, "SELECT created_at, summary FROM activity_log WHERE kind = 'meeting' ORDER BY id DESC LIMIT 10;", Nil, "Nenhuma ata registrada ainda.")
 
@@ -331,7 +463,7 @@ fn lc_desk_db_get_setting(db_path: str, key: str, fallback: str) -> str =
 priv fn lc_ddb_fmt_msgs(rows, acc: str) -> str = match rows
     Nil             => acc
     Cons(row, rest) => let line = match row
-        Cons(role, Cons(content, more)) => let who = if role == "user" then "**Voce:** " else "**LUMECLAW:** " in
+        Cons(role, Cons(content, more)) => let who = if role == "user" then "**Você:** " else "**LUMECLAW:** " in
             who + content
         _                               => "" in lc_ddb_fmt_msgs(rest, if count(acc) == 0 then line else acc + "\n\n---\n\n" + line)
 
@@ -377,10 +509,23 @@ fn test_lc_desk_theme_and_db_mutations() =
     let r_set = lc_desk_db_set_setting(p, "ollama_model", "qwen2.5:7b") in
     let g_set = lc_desk_db_get_setting(p, "ollama_model", "none") in
     let r_ck = lc_desk_db_save_checkpoint(p, "ck-1", "desktop-lane-1", "pre-refactor", "HEAD") in
+    let r_rd = lc_desk_db_add_round(p, "rd-1", "p-1", 1, "completed") in
+    let r_wr = lc_desk_db_add_wf_run(p, "wfr-1", "w-1", "ok") in
+    let r_vs = lc_desk_db_vault_set(p, "OPENAI_KEY", "sk-test-never-clear-123") in
+    let v_ls = lc_desk_db_vault_list(p) in
+    let r_vd = lc_desk_db_vault_del(p, "OPENAI_KEY") in
+    let sp_c = lc_desk_db_spend_by_provider(p, "codex") in
     let kbs = lc_desk_db_search_kb(p, "workspace", "chunk") in
+    let mems = lc_desk_db_search_memories(p, "L2", "fact") in
     let pls = lc_desk_db_list_pipelines(p) in
+    let rds = lc_desk_db_list_rounds(p) in
+    let wfrs = lc_desk_db_list_wf_runs(p) in
     let snap = lc_desk_db_full_snapshot(p) in
+    let cols0 = lc_desk_db_load_kanban_cols(p) in
+    let d_ok = lc_desk_db_delete_card(p, "k-1") in
+    let r_cl = lc_desk_db_archive_clear(p, "desktop-lane-1") in
+    let dnm = lc_desk_dirname("C:\\Users\\demo\\LUMECLAW\\lumeclaw-desktop.exe") in
     let z1 = fs_remove(p) in
     let z2 = fs_remove(p + "-wal") in
     let z3 = fs_remove(p + "-shm") in
-    r_p.ok == 1 and r_w.ok == 1 and r_a.ok == 1 and r_m.ok == 1 and r_k.ok == 1 and r_s.ok == 1 and r_e.ok == 1 and r_f.ok == 1 and r_sp.ok == 1 and r_set == 1 and g_set == "qwen2.5:7b" and r_ck.ok == 1 and str_find(kbs, "chunk", 0) >= 0 and str_find(pls, "Dev v2", 0) >= 0 and snap.pipeline_count == 1 and snap.workflow_count == 1 and snap.agent_count == 1 and snap.memory_count == 1 and snap.kb_count == 1 and snap.schedule_count == 1 and snap.eval_count == 1 and snap.flight_count == 1 and snap.spend_micro == 250000 and lc_ui_format_usd(250000) == "$0.25" and lc_ui_format_usd(1050000) == "$1.05"
+    r_p.ok == 1 and r_w.ok == 1 and r_a.ok == 1 and r_m.ok == 1 and r_k.ok == 1 and r_s.ok == 1 and r_e.ok == 1 and r_f.ok == 1 and r_sp.ok == 1 and r_set == 1 and g_set == "qwen2.5:7b" and r_ck.ok == 1 and r_rd.ok == 1 and r_wr.ok == 1 and r_vs == 1 and str_find(v_ls, "OPENAI_KEY", 0) >= 0 and str_find(v_ls, "sk-test-never-clear-123", 0) < 0 and str_find(v_ls, "sha256:", 0) >= 0 and r_vd == 1 and sp_c == 250000 and str_find(kbs, "chunk", 0) >= 0 and str_find(mems, "fact", 0) >= 0 and str_find(pls, "Dev v2", 0) >= 0 and str_find(rds, "completed", 0) >= 0 and str_find(wfrs, "wfr-1", 0) >= 0 and d_ok == 1 and r_cl == 1 and dnm == "C:\\Users\\demo\\LUMECLAW" and snap.pipeline_count == 1 and snap.workflow_count == 1 and snap.agent_count == 1 and snap.memory_count == 1 and snap.kb_count == 1 and snap.schedule_count == 1 and snap.eval_count == 1 and snap.flight_count == 1 and snap.spend_micro == 250000 and lc_ui_format_usd(250000) == "$0.25" and lc_ui_format_usd(1050000) == "$1.05"

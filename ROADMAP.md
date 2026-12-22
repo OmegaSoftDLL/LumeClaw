@@ -1,6 +1,7 @@
 # LUMECLAW — 9-Phase Execution Roadmap
 
-> **Current Phase:** **`156/156` project `.src` files verified + `18` built-in skills + `9` native PE64 executables (`9/9` cross-binary live E2E PASS, `8` `.lcert`, `archmap` `kernel_verified: true`, pure-LF `build/SHA256SUMS`) on Lume `2026.51.26` (`2d58656a`)** — **12-view real Win32 GUI (`lumeclaw-desktop.exe`, `3,853,312` B, `PE_SUBSYSTEM=2`)**, **23-cmd CLI**, **10 live SQLite MCP servers**, **15 Companion HTTP/SSE routes**, **WASAPI `std/audio`**, **RFC 6455 `std/websocket`**, **bounded-loop daemon**, and **9-binary release manifest**. Master gate **`10/10` ok** + Wave-26 gate **`8/8` ok**. Only genuine Lume-blocked roadmap items remain (`std/pqc`, Ring 3, VirtIO, linear `qubit`, `442`–`444`).
+> **Current Phase:** **`v1.0.0` RELEASE READY — `167/167` project `.src` files verified + `18` built-in skills + `10` icon-embedded native PE64 executables + `26` OmegaClaw `v7.1.0` Desktop pages + single-file installer `release/LUMECLAW-Setup-1.0.0.exe` (`4,079,318` B / ~3.89 MB, SHA-256 `dc20fe58...`) on Lume `2026.51.26` (`2d58656a`)!**
+> **Master Tracking Document:** See **[MASTER_TRACKING.md](MASTER_TRACKING.md)** for the full planned / completed / remaining matrix across all 26 Desktop pages, 10 binaries, 29 MCP servers, 26 CLI commands, 18 Companion routes, and backlog.
 > **Target:** 100% Pure Lume functional clone of **OmegaClaw `v7.1.0`** with zero Electron/JS/TS/Node/Python/bundled-SQLite-DLL dependencies and formal verification at every milestone.
 
 ---
