@@ -74,25 +74,24 @@ fn lc_desk_default_cols() -> any =
   ]
 
 fn lc_desk_arch_nodes() -> any = [
-  ui_cnode_color(ui_cnode_note(ui_cnode("gui", 40, 120, 180, 68, "Desktop GUI"), "std/uikit + uidraw (12 views)"), 0xFF6D28D9),
-  ui_cnode_color(ui_cnode_note(ui_cnode("ipc", 280, 120, 170, 68, "IPC & ConPTY"), "36 domains + std/pty"), 0xFF4F46E5),
-  ui_cnode_color(ui_cnode_note(ui_cnode("prov", 510, 40, 180, 68, "Providers SSE"), "HTTP/1.1 + std/sse (421)"), 0xFF0EA5E9),
-  ui_cnode_color(ui_cnode_note(ui_cnode("db", 510, 200, 180, 68, "SQLite v178"), "37 tables + Session Tape"), 0xFF22C55E),
-  ui_cnode_color(ui_cnode_note(ui_cnode("mcp", 750, 40, 175, 68, "MCP 6x Live"), "29 catalog / JSON-RPC 2.0"), 0xFFF59E0B),
-  ui_cnode_color(ui_cnode_note(ui_cnode("agents", 750, 140, 175, 68, "Agents 107"), "18 skills + Kanban/Swarm"), 0xFF8B5CF6),
-  ui_cnode_color(ui_cnode_note(ui_cnode("sec", 280, 260, 170, 68, "Security CT/IPI"), "lume tv + Datalog + KS"), 0xFFEF4444),
-  ui_cnode_color(ui_cnode_note(ui_cnode("http", 40, 260, 180, 68, "Companion HTTP"), "15 routes + SSE :18130"), 0xFF14B8A6)
+  ui_cnode_color(ui_cnode_note(ui_cnode("gui", 20, 40, 175, 68, "Desktop GUI"), "12 views std/uikit"), 0xFF6D28D9),
+  ui_cnode_color(ui_cnode_note(ui_cnode("ipc", 275, 40, 175, 68, "IPC & ConPTY"), "36 domains + std/pty"), 0xFF4F46E5),
+  ui_cnode_color(ui_cnode_note(ui_cnode("prov", 530, 40, 175, 68, "Providers SSE"), "HTTP/1.1 + std/sse"), 0xFF0EA5E9),
+  ui_cnode_color(ui_cnode_note(ui_cnode("mcp", 785, 40, 175, 68, "MCP 10x Live"), "29 catalog JSON-RPC"), 0xFFF59E0B),
+  ui_cnode_color(ui_cnode_note(ui_cnode("http", 20, 260, 175, 68, "Companion HTTP"), "15 routes + SSE :18130"), 0xFF14B8A6),
+  ui_cnode_color(ui_cnode_note(ui_cnode("sec", 275, 260, 175, 68, "Security CT/IPI"), "lume tv + Datalog + KS"), 0xFFEF4444),
+  ui_cnode_color(ui_cnode_note(ui_cnode("db", 530, 220, 175, 68, "SQLite v178"), "37 tables + Tape"), 0xFF22C55E),
+  ui_cnode_color(ui_cnode_note(ui_cnode("agents", 785, 220, 175, 68, "Agents 107"), "18 skills + Swarm"), 0xFF8B5CF6)
 ]
 
 fn lc_desk_arch_edges() -> any = [
   ui_cedge("gui", "ipc", "typed"),
   ui_cedge("ipc", "prov", "stream"),
-  ui_cedge("ipc", "db", "persist"),
   ui_cedge("prov", "mcp", "tools"),
-  ui_cedge("db", "agents", "state"),
-  ui_cedge("sec", "ipc", "guard"),
-  ui_cedge("http", "db", "REST/SSE"),
-  ui_cedge("http", "sec", "Bearer CT")
+  ui_cedge("http", "sec", "guard"),
+  ui_cedge("sec", "db", "audit"),
+  ui_cedge("ipc", "db", "persist"),
+  ui_cedge("db", "agents", "state")
 ]
 
 fn lc_desk_diff_old() -> str = "## core/db/schema_v178.src (Lume 2026.51.25)\nuse std/sqlite\nuse lchameleon\n\nfn lc_db_open(path: str) =\n    let r = sqlite_open(chameleon_door(), path) in\n    if r.ok != 1 then r\n    else\n        let p1 = sqlite_exec(r.db, \"PRAGMA journal_mode=WAL;\") in\n        r\n"
@@ -109,7 +108,7 @@ fn lc_desk_make_term() -> any =
 fn lc_desk_db_snapshot(db_path: str) =
     let o = lc_db_open(db_path) in
     if o.ok != 1 then
-        {ok: 0, ks_engaged: 0, decisions: 0, tape_count: 0, card_count: 0}
+        {ok: 0, ks_engaged: 0, decisions: 0, tape_count: 0, card_count: 0, audit_count: 0}
     else
         let sch = lc_db_apply_schema(o.db) in
         let sb = lc_repo_kanban_board_create(o.db, "main", "ws-desktop", "LUMECLAW Main") in
@@ -120,8 +119,9 @@ fn lc_desk_db_snapshot(db_path: str) =
         let dcnt = lc_srepo_decision_count(o.db) in
         let tcnt = lc_srepo_tape_count(o.db, "desktop-main") in
         let cc = lc_repo_kanban_card_count(o.db, "main") in
+        let ac = lc_repo_audit_count(o.db) in
         let cl = sqlite_close(o.db) in
-        {ok: if sch.ok == 1 and sb == 1 and ss == 1 and seeded >= 0 and cl == 1 then 1 else 0, ks_engaged: ks.engaged, decisions: dcnt, tape_count: tcnt, card_count: cc}
+        {ok: if sch.ok == 1 and sb == 1 and ss == 1 and seeded >= 0 and cl == 1 then 1 else 0, ks_engaged: ks.engaged, decisions: dcnt, tape_count: tcnt, card_count: cc, audit_count: ac}
 
 fn lc_desk_db_set_ks(db_path: str, engaged: int, reason: str) -> int =
     let o = lc_db_open(db_path) in
@@ -185,7 +185,7 @@ fn lc_desk_init_state(db_path: str) =
     let hw = lc_hw_live_probe() in
     let env = lc_w32b_env_probe() in
     let snap = lc_desk_db_snapshot(db_path) in
-    {view: "hoje", db_path: db_path, db_ok: snap.ok, ks_engaged: snap.ks_engaged, locked: 0, palette_open: 0, quick_ask_open: 0, quick_ask_draft: "", dark_mode: 1, diff_side: 1, onboarding_sdk: "decide-later", total_mb: hw.total_mb, avail_mb: hw.avail_mb, cores: hw.logical_cores, elevated: env.elevated, console_session: env.console_session, chat_draft: "", chat_md: "## LUMECLAW Mission Control\n\nInterface nativa **100% Lume** (`std/uikit` + `std/uidraw`, **12 views**).\n\n- **SQLite v178** via biblioteca nativa do sistema (Chat, Session Tape e Kanban)\n- **ArchMap** (`std/uicanvas`), **Myers Diff** (`std/uidiff`) e **ConPTY** (`std/pty`)\n- **107 agentes seed**, **18 skills**, **29 servidores MCP**\n\nEnvie uma mensagem abaixo ou abra **Quick-Ask**.", tape_count: snap.tape_count, term: lc_desk_make_term(), board_cols: lc_desk_default_cols(), board_sel: "k-2", card_seq: 4, canvas_sel: "gui", decisions: snap.decisions, status_note: "Sovereign Dark Violet ativo (12 views)"}
+    {view: "hoje", db_path: db_path, db_ok: snap.ok, ks_engaged: snap.ks_engaged, locked: 0, palette_open: 0, quick_ask_open: 0, quick_ask_draft: "", dark_mode: 1, diff_side: 1, onboarding_sdk: "decide-later", total_mb: hw.total_mb, avail_mb: hw.avail_mb, cores: hw.logical_cores, elevated: env.elevated, console_session: env.console_session, chat_draft: "", chat_md: "## LUMECLAW Mission Control\n\nInterface nativa **100% Lume** (`std/uikit` + `std/uidraw`, **12 views**).\n\n- **SQLite v178** via biblioteca nativa do sistema (Chat, Session Tape e Kanban)\n- **ArchMap** (`std/uicanvas`), **Myers Diff** (`std/uidiff`) e **ConPTY** (`std/pty`)\n- **107 agentes seed**, **18 skills**, **29 servidores MCP**\n\nEnvie uma mensagem abaixo ou abra **Quick-Ask**.", tape_count: snap.tape_count, term: lc_desk_make_term(), board_cols: lc_desk_default_cols(), board_sel: "k-2", card_seq: 4, canvas_sel: "gui", decisions: snap.decisions, audit_count: snap.audit_count, status_note: "Sovereign Dark Violet ativo (12 views)"}
 
 fn lc_desk_init(db_path: str) =
   ui_do(lc_desk_init_state(db_path), [ui_use_theme(lc_desk_theme_sovereign())])
@@ -363,7 +363,7 @@ fn lc_desk_view_hoje(st) =
     ui_row([ui_gap(12), ui_wrap()], [
       lc_desk_kpi_card("Memoria RAM", str(st.avail_mb) + " MB", "de " + str(st.total_mb) + " MB (" + str(st.cores) + " cores)", "ok", "live"),
       lc_desk_kpi_card("Agentes Seed", str(lc_agcat_seed_total()), str(lc_agcat_builtin_skills_total()) + " built-in skills", "info", "catalog"),
-      lc_desk_kpi_card("MCP Servers", str(lc_cat_server_count()), "6 live SQLite-backed", "info", "stdio"),
+      lc_desk_kpi_card("MCP Servers", str(lc_cat_server_count()), "10 live SQLite-backed", "info", "stdio"),
       lc_desk_kpi_card("Kill Switch", if st.ks_engaged == 1 then "ENGAGED" else "READY", "Session #" + str(st.console_session) + " | Tape: " + str(st.tape_count), if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "STOP" else "OK")
     ]),
     ui_card([ui_self("stretch")], [ch]),
@@ -453,16 +453,20 @@ fn lc_desk_view_mcp(st) =
   ui_col([ui_gap(10), ui_grow(1)], [
     ui_row([ui_gap(12)], [
       lc_desk_kpi_card("Catalogo MCP", str(lc_cat_server_count()), "core 10 / mem 8 / int 11", "info", "30 dirs"),
-      lc_desk_kpi_card("Live SQLite MCP", "6", "lumeclaw-mcp.exe JSON-RPC 2.0", "ok", "live")
+      lc_desk_kpi_card("Live SQLite MCP", "10", "lumeclaw-mcp.exe JSON-RPC 2.0", "ok", "live")
     ]),
-    ui_card([ui_self("stretch"), ui_gap(6)], [
-      ui_heading(3, "Servidores Ativos em SQLite v178"),
+    ui_card([ui_self("stretch"), ui_gap(4)], [
+      ui_heading(3, "Servidores Ativos em SQLite v178 (10/29)"),
       ui_text("1. lumeclaw-kanban -- boards e cards por repositorio"),
       ui_text("2. lumeclaw-agents -- catalogo e estado dos agentes"),
       ui_text("3. memory-search -- memoria semantica com escopo"),
       ui_text("4. knowledge-base -- RAG local isolado por workspace"),
       ui_text("5. lumeclaw-skills -- inspecao das 18 skills"),
-      ui_text("6. lumeclaw-pipeline-control -- rodadas e design lock")
+      ui_text("6. lumeclaw-pipeline-control -- rodadas e design lock"),
+      ui_text("7. lumeclaw-swarm -- execucoes paralelas de swarm"),
+      ui_text("8. lumeclaw-dynamic-workflows -- definicoes versionadas"),
+      ui_text("9. repo-graph -- historico de analises archmap"),
+      ui_text("10. lumeclaw-preview -- suites de avaliacao e preview")
     ])
   ])
 
@@ -565,6 +569,7 @@ fn lc_desk_view_logs(st) =
     jv_field("kill_switch_engaged", jv_bool(st.ks_engaged == 1)),
     jv_field("tape_count", jv_int(st.tape_count)),
     jv_field("decisions", jv_int(st.decisions)),
+    jv_field("audit_count", jv_int(st.audit_count)),
     jv_field("win32_elevated", jv_bool(st.elevated == 1)),
     jv_field("console_session", jv_int(st.console_session)),
     jv_field("ram_total_mb", jv_int(st.total_mb)),
@@ -717,7 +722,12 @@ fn lc_desk_screenshot(path: str, view_name: str) -> str =
 fn lc_desk_main() -> str =
   let argc = os_arg_count() in
   if argc >= 2 and os_arg_at(1) == "--help" then
-    "LUMECLAW Desktop (Pure Lume std/uikit + std/uidraw, 12 views)\nUsage:\n  lumeclaw-desktop.exe [--db <path>]\n  lumeclaw-desktop.exe --headless-check\n  lumeclaw-desktop.exe --screenshot <out.bmp> [view]"
+    "LUMECLAW Desktop (Pure Lume std/uikit + std/uidraw, 12 views)\nUsage:\n  lumeclaw-desktop.exe [--db <path>]\n  lumeclaw-desktop.exe --headless-check\n  lumeclaw-desktop.exe --screenshot <out.bmp> [view]\n  lumeclaw-desktop.exe --install-shortcut <out.lnk>"
+  else if argc >= 3 and os_arg_at(1) == "--install-shortcut" then
+    let lnk = os_arg_at(2) in
+    let self_exe = os_arg_at(0) in
+    let ok = lc_w32b_shortcut_create(lnk, self_exe, ".", "LUMECLAW Mission Control") in
+    json_write(jv_obj([jv_field("ok", jv_bool(ok == 1)), jv_field("shortcut", jv_str(lnk))]))
   else if argc >= 2 and os_arg_at(1) == "--headless-check" then
     lc_desk_headless_check()
   else if argc >= 3 and os_arg_at(1) == "--screenshot" then
