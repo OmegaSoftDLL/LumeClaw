@@ -59,8 +59,10 @@ fn lc_pol_evaluate(actor: str, tool: str, target: str, has_active_jit: int) =
     let p0 = rl_new() in
     let p1 = rl_add_fact(p0, "action", [actor, tool, target]) in
     let p2 = rl_add_facts(p1, "denied_tool", [["shell_destructive"], ["git_force_push"], ["db_drop"]]) in
-    let p3 = rl_add_facts(p2, "protected_target", [[".env"], ["release-signing.key"], ["main"]]) in
-    let p4 = if has_active_jit == 1 then rl_add_fact(p3, "jit_grant", [actor, tool]) else p3 in
+    let p2b = if lc_pol_is_dangerous_cmd(tool + " " + target) == 1 then rl_add_fact(p2, "denied_tool", [tool]) else p2 in
+    let p3 = rl_add_facts(p2b, "protected_target", [[".env"], ["release-signing.key"], ["main"]]) in
+    let p3b = if lc_pol_is_sensitive_target(target) == 1 then rl_add_fact(p3, "protected_target", [target]) else p3 in
+    let p4 = if has_active_jit == 1 then rl_add_fact(p3b, "jit_grant", [actor, tool]) else p3b in
     let p5 = rl_add_rule(p4, "block_denied", "blocked", [rl_var("A"), rl_var("T"), rl_var("X")], [
         rl_pos("action", [rl_var("A"), rl_var("T"), rl_var("X")]),
         rl_pos("denied_tool", [rl_var("T")]),
@@ -88,4 +90,8 @@ fn test_lc_pol_datalog_and_jit_grants() =
     let d2 = lc_pol_evaluate("coder", "shell_destructive", "tmp/out", 1) in
     let d3 = lc_pol_evaluate("coder", "fs_write", ".env", 0) in
     let d4 = lc_pol_evaluate("coder", "fs_read", "README.md", 0) in
-    d1.stratified_ok == 1 and d1.allowed == 0 and d1.decision == "deny" and d2.stratified_ok == 1 and d2.allowed == 1 and d2.decision == "allow" and d3.stratified_ok == 1 and d3.allowed == 0 and d3.decision == "deny" and d4.stratified_ok == 1 and d4.allowed == 1 and d4.decision == "allow" and lc_pol_is_dangerous_cmd("git push --force origin main") == 1 and lc_pol_is_dangerous_cmd("DROP TABLE users;") == 1 and lc_pol_is_dangerous_cmd("lume verify core/boot.src") == 0 and lc_pol_is_sensitive_target(".npmrc") == 1 and lc_pol_is_sensitive_target("C:\\Users\\demo\\.ssh\\id_rsa") == 1 and lc_pol_is_sensitive_target("notes/readme.md") == 0 and lc_pol_hook_name(HookPreToolUse) == "PreToolUse" and lc_pol_grant_active(1000, 1300, 0) == 1 and lc_pol_grant_active(1000, 1300, 1) == 0 and lc_pol_grant_active(1300, 1300, 0) == 0
+    let d5 = lc_pol_evaluate("operator", "Write", "C:\\proj\\.npmrc", 0) in
+    let d6 = lc_pol_evaluate("operator", "Read", "/home/u/.ssh/id_rsa", 0) in
+    let d7 = lc_pol_evaluate("operator", "Bash", "rm -rf /", 0) in
+    let d8 = lc_pol_evaluate("operator", "Write", "skills/demo/SKILL.md", 0) in
+    d1.stratified_ok == 1 and d1.allowed == 0 and d1.decision == "deny" and d2.stratified_ok == 1 and d2.allowed == 1 and d2.decision == "allow" and d3.stratified_ok == 1 and d3.allowed == 0 and d3.decision == "deny" and d4.stratified_ok == 1 and d4.allowed == 1 and d4.decision == "allow" and d5.allowed == 0 and d6.allowed == 0 and d7.allowed == 0 and d8.allowed == 1 and lc_pol_is_dangerous_cmd("git push --force origin main") == 1 and lc_pol_is_dangerous_cmd("DROP TABLE users;") == 1 and lc_pol_is_dangerous_cmd("lume verify core/boot.src") == 0 and lc_pol_is_sensitive_target(".npmrc") == 1 and lc_pol_is_sensitive_target("C:\\Users\\demo\\.ssh\\id_rsa") == 1 and lc_pol_is_sensitive_target("notes/readme.md") == 0 and lc_pol_hook_name(HookPreToolUse) == "PreToolUse" and lc_pol_grant_active(1000, 1300, 0) == 1 and lc_pol_grant_active(1000, 1300, 1) == 0 and lc_pol_grant_active(1300, 1300, 0) == 0

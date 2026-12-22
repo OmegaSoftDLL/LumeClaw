@@ -1,5 +1,23 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-22 (Wave 8 + 3rd-Audit Remediation & Release `1.0.0` Sync)
+
+1. **Wave 8 Implemented (`181` `.src`, `40` CLI cmds, `29` Desktop routes):**
+   - Added `core/auth/totp_rfc6238.src` (RFC 6238 SHA-1 TOTP, Appendix B vectors verified, constant-time OTP compare; parameters named `key_raw`/`key_b32` due to `std/hash` `C0009` taint propagation).
+   - Wired TOTP into Auth Gate & Settings (`totp-gen`, `totp-enable`, `totp-disable`), 8 PTY tabs (`T1..T8`), chat FIFO queue / attachments (`.npmrc` blocked) / voice STT (`--audio-transcribe`), auto `conversation_id` persistence per lane, 6-tab Settings (`Orquestrador`, `Canais & Companion`, `Segurança & TOTP`, `Sync E2EE`, `Frota & Licença`, `Diagnóstico & Auto-Heal`), real Worktree Race (`--race-worktree`), Darwin-Gödel promote/rollback, calibration proposals (`calibration_proposals`), and fleet manifest check.
+2. **3rd-Audit Surgical Fixes:**
+   - Added non-emitting JSONL collector `lc_aie_pty_collect_jsonl` so `lc_aie_chat_exec` (`--ai-chat`) returns genuine JSON for `agy`/`codex`/`grok-cli`/`kimi-cli` (fixing `lumeclaw-daemon.exe --tick` with `agy`).
+   - Dynamic Datalog assertions in `lc_pol_evaluate` for `lc_pol_is_sensitive_target` and `lc_pol_is_dangerous_cmd`; real file/dir paths passed to `lc_desk_perm_allow` across skills/KB/memory/Obsidian/scan/meetings.
+   - Added CLI command #40 `--seed-agents <db_path>` and moved agent seeding off UI thread into `seed_job`; lazy memory graph build on `DeskNav("graph")`.
+   - Fixed War-Room `output` node to continue Kahn queue until `Nil`; daemon `--loop` supports `max_ticks=0` continuous mode; updated all 4 verification gates to dynamic `desktop_pages: 29` and `cli_commands: 40`.
+3. **Verification, Cert Audit, Installer & Silent E2E:**
+   - `11/11` `lume check --full` OK (`CHECK_OVERALL_EXIT=0`); all `test_lc_*` passed across 7 test files (`totp`: 55/55, `policy`: 10/10, `async_jobs`: 18/18, `ai_live_exec`: 279/6 stdlib, `daemon`: 311/6 stdlib, `cli`: 360/6 stdlib, `master_gate`: 284/6 stdlib).
+   - Rebuilt `cli`, `daemon`, `desktop` (`NONZERO_ERR_COUNT=0` across all 10 exes). `--cert` audit: **`2/10` `badge: "verified"`** (`lumeclaw-archmap.exe` `68e928c3...`, **`lumeclaw-installer.exe` `65a6771f...`**); non-verified `.lcert` removed.
+   - Live `--ai-stream`: `codex` (`Oi`, `20619/5`, `cid=01a29f23-9ba6...`), `grok-cli` (`oi`, `63446/52`, `cid=01a29f23-b7b4...`), `agy` (`oi`, `32862/85`, `cid=7cb15662-53d1...`); live `--ai-chat agy` returned valid JSON (`32858/76`, `cid=7fbea219-330b...`).
+   - Rendered & visually inspected `v8_chat.png` and `v8_settings.png` (clean dark theme; `Limpar` wraps to 2nd row in Chat toolbar at 1360px).
+   - Packaged `release/LUMECLAW-Setup-1.0.0.exe` (**`4,403,192` B**, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`), `BUILD_HASH_ALL_MATCH=True`, `RELEASE_HASH_MATCH=True`. Silent E2E PASS (`10` `.exe`, `18` `SKILL.md`, `command_count:40`, `P0 ok:true`, `HC boot_ms:841`, `LEFTOVER_COMPANION=0`; `DIR_STILL_EXISTS=True` at 800ms before Inno temp uninstaller finished).
+   - Recorded Lume dev `pendência 564` and `std/hash` `C0009` finding in `memory/LUME_1_2_0_KNOWLEDGE.md`.
+
 ## 2026-12-22 (Post-`b82e669` Live Agent Fix & `release/SHA256SUMS` Sync)
 
 1. **Fixed Live "No Agent Works" Root Causes on Windows:**

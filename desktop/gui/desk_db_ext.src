@@ -360,6 +360,17 @@ fn lc_dbx_rag_query_text(db, q_txt: str) -> str =
     else
         lc_pdb_list_text(db, "SELECT id, substr(text, 1, 100) FROM knowledge_chunks WHERE text LIKE ?1 ORDER BY rowid DESC LIMIT 3;", ["%" + q_txt + "%"], "")
 
+## --- Calibration Proposals (approve/reject persisted in SQLite) ---
+
+fn lc_dbx_cal_add(db, id: str, title: str, detail: str) -> int =
+    (sqlite_query(db, "INSERT OR REPLACE INTO calibration_proposals (id, title, detail, status, created_at) VALUES (?1, ?2, ?3, 'pending', datetime('now'));", [id, title, detail])).ok
+
+fn lc_dbx_cal_set_status(db, id: str, status: str) -> int =
+    (sqlite_query(db, "UPDATE calibration_proposals SET status = ?2 WHERE id = ?1;", [id, status])).ok
+
+fn lc_dbx_cal_text(db) -> str =
+    lc_pdb_list_text(db, "SELECT id, status, title, substr(detail, 1, 60) FROM calibration_proposals ORDER BY rowid DESC LIMIT 20;", Nil, "Nenhuma proposta de calibração.")
+
 ## --- P0.12 Real Dynamic Eval Suites (Cases Stored in spec_json) ---
 
 fn lc_dbx_builtin_sec_spec() -> str =

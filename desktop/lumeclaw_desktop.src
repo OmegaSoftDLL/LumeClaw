@@ -44,6 +44,7 @@ use protocols/sync/live_sync_engine
 use orchestration/workflows/recipes
 use intelligence/code-intel/repo_scanner_engine
 use core/auth/auth_service
+use core/auth/totp_rfc6238
 use core/auth/secrets_vault
 use core/security/policy_engine
 use core/security/path_guard
@@ -280,6 +281,56 @@ priv fn lc_desk_sync_test_json() -> str =
     let bundle = lc_lsync_build_bundle_json("semantic_memories", "memory/SOUL.md", "lumeclaw e2ee check", a_priv, b_pub, n12) in
     lc_lsync_verify_bundle_json(bundle, b_priv, n12)
 
+priv fn lc_desk_append_str(xs, v: str) = match xs
+  Nil => [v]
+  Cons(h, t) => Cons(h, lc_desk_append_str(t, v))
+
+priv fn lc_desk_join_nl(xs, acc: str) -> str = match xs
+  Nil => acc
+  Cons(h, t) => lc_desk_join_nl(t, if count(acc) == 0 then "- " + h else acc + "\n- " + h)
+
+priv fn lc_desk_active_term(st) =
+  if st.term_tab == 2 then st.term2
+  else if st.term_tab == 3 then st.term3
+  else if st.term_tab == 4 then st.term4
+  else if st.term_tab == 5 then st.term5
+  else if st.term_tab == 6 then st.term6
+  else if st.term_tab == 7 then st.term7
+  else if st.term_tab == 8 then st.term8
+  else st.term
+
+priv fn lc_desk_active_term_job(st) =
+  if st.term_tab == 2 then st.term_job_2
+  else if st.term_tab == 3 then st.term_job_3
+  else if st.term_tab == 4 then st.term_job_4
+  else if st.term_tab == 5 then st.term_job_5
+  else if st.term_tab == 6 then st.term_job_6
+  else if st.term_tab == 7 then st.term_job_7
+  else if st.term_tab == 8 then st.term_job_8
+  else st.term_job
+
+priv fn lc_desk_set_term_job(st, j) =
+  if st.term_tab == 2 then {st with term_job_2: j}
+  else if st.term_tab == 3 then {st with term_job_3: j}
+  else if st.term_tab == 4 then {st with term_job_4: j}
+  else if st.term_tab == 5 then {st with term_job_5: j}
+  else if st.term_tab == 6 then {st with term_job_6: j}
+  else if st.term_tab == 7 then {st with term_job_7: j}
+  else if st.term_tab == 8 then {st with term_job_8: j}
+  else {st with term_job: j}
+
+priv fn lc_desk_totp_gen_secret_b32() -> str =
+  let h1 = lc_auth_hash_password("lc-totp-" + str(os_monotonic_ns()) + "-" + str(os_getpid())) in
+  let raw = lc_crypto_sha256_raw(h1.hash + "|" + str(os_unix_time()) + "|" + str(os_monotonic_ns())) in
+  lc_totp_base32_encode(slice(raw, 0, 20))
+
+priv fn lc_desk_dg_transition_latest(db, from_st: str, to_st: str) -> str =
+  let cid = lc_pdb_str1(db, "SELECT id FROM procedural_candidates WHERE status = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1;", [from_st], "") in
+  if count(cid) == 0 then ""
+  else
+    let ok = (sqlite_query(db, "UPDATE procedural_candidates SET status = ?2 WHERE id = ?1;", [cid, to_st])).ok in
+    if ok == 1 then cid else ""
+
 priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
   if count(text) == 0 then st
   else if text == "/help" then {st with view: "help", chat_draft: "", autopilot_draft: ""}
@@ -289,19 +340,34 @@ priv fn lc_desk_send_chat(st, text: str, close_qa: int) =
   else if text == "/health" then {st with view: "settings", set_tab: "seg", chat_draft: "", autopilot_draft: ""}
   else if text == "/checkpoint" then {st with view: "flight-recorder", chat_draft: "", autopilot_draft: ""}
   else if st.ks_engaged == 1 then {st with status_note: "Bloqueado pelo Kill Switch"}
+  else if st.chat_job.active == 1 then
+    let nq = lc_desk_append_str(st.chat_queue, text) in
+    {
+      st with
+      view: "chat",
+      chat_queue: nq,
+      chat_draft: if close_qa == 1 then st.chat_draft else "",
+      autopilot_draft: "",
+      quick_ask_draft: if close_qa == 1 then "" else st.quick_ask_draft,
+      quick_ask_open: if close_qa == 1 then 0 else st.quick_ask_open,
+      status_note: "Enfileirado na fila do chat"
+    }
   else
     let lane = st.active_lane in
     let sid = "desktop-lane-" + str(lane) in
-    let clean_u = lc_redact_text(text) in
+    let att_prefix = if st.chat_attachments != Nil then "[Anexos]\n" + lc_desk_join_nl(st.chat_attachments, "") + "\n\n" else "" in
+    let full_prompt = att_prefix + text in
+    let clean_u = lc_redact_text(full_prompt) in
     let seq = st.seq_counter + 1 in
     let wr = if st.db_ok == 1 then lc_pdb_append_msg(st.db, "u-" + str(seq), sid, "user", clean_u, 0, 0) else 0 in
-    let job = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, text, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
+    let job = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, full_prompt, "chat-l" + str(lane) + "-" + str(seq), st.repo_scan_dir, st.chat_effort, st.chat_mode, st.chat_conv_id) in
     let err_blk = if job.active == 1 then "" else "\n\n**LUMECLAW (ERRO):** " + lc_redact_text(job.buf) in
-    let blk = "\n\n---\n\n**Você:** " + text + err_blk in
+    let blk = "\n\n---\n\n**Você:** " + lc_redact_text(text) + (if st.chat_attachments != Nil then "\n\n_Anexos: " + lc_desk_join_nl(st.chat_attachments, "") + "_" else "") + err_blk in
     {
       st with
       view: "chat",
       seq_counter: seq,
+      chat_attachments: Nil,
       chat_draft: if close_qa == 1 then st.chat_draft else "",
       autopilot_draft: "",
       quick_ask_draft: if close_qa == 1 then "" else st.quick_ask_draft,
@@ -345,17 +411,16 @@ fn lc_desk_handle_action(st, act: str) =
   if act == "noop" then st
   ## --- Deferred boot hydration (keeps first frame < 400 ms) ---
   else if act == "boot-hydrate" then
-    let sn = if st.db_ok == 1 then lc_sa_ensure_all(db) else 0 in
-    let mg = if st.db_ok == 1 then lc_dgb_build_mem_graph(db) else {nodes: Nil, edges: Nil} in
     let bj = if st.boot_job.active == 1 then st.boot_job else lc_ajob_start("boot", "doctor", lc_ajob_q(lc_ajob_cli_exe()) + " --doctor LC-DOC-001", "", 120, 30) in
+    let sj = if st.db_ok == 1 and st.db_path != ":memory:" and st.seed_job.active != 1 and st.agent_count < 107 then
+      lc_ajob_start("seed", "agents", lc_ajob_q(lc_ajob_cli_exe()) + " --seed-agents " + lc_ajob_q(st.db_path), "", 120, 30)
+    else st.seed_job in
     {
       st with
       boot_job: bj,
+      seed_job: sj,
       agent_count: if st.db_ok == 1 then lc_pdb_count(db, "SELECT COUNT(*) FROM agents;", Nil) else st.agent_count,
-      agent_rows: if st.db_ok == 1 then lc_dbx_agents_rows(db, st.ag_search, st.ag_squad_filter) else st.agent_rows,
-      mem_graph_nodes: mg.nodes,
-      mem_graph_edges: mg.edges,
-      seq_counter: st.seq_counter + sn
+      agent_rows: if st.db_ok == 1 then lc_dbx_agents_rows(db, st.ag_search, st.ag_squad_filter) else st.agent_rows
     }
   ## --- Auth (Argon2id + Persistent Lockout, P0.3) ---
   else if act == "auth-setup" then
@@ -375,14 +440,18 @@ fn lc_desk_handle_action(st, act: str) =
     let now_u = os_unix_time() in
     if st.lockout_until_unix > now_u then
       let wait_s = st.lockout_until_unix - now_u in
-      {st with auth_pw_draft: "", auth_err: "Bloqueado por lockout (" + str(wait_s) + "s restantes)"}
+      {st with auth_pw_draft: "", totp_code_draft: "", auth_err: "Bloqueado por lockout (" + str(wait_s) + "s restantes)"}
     else
       let stored = lc_pdb_get_password_hash(db) in
-      let ok = if count(stored) == 0 then lc_auth_verify_missing_user(st.auth_pw_draft) else lc_auth_verify_password(stored, st.auth_pw_draft) in
-      if ok == 1 then
+      let pw_ok = if count(stored) == 0 then lc_auth_verify_missing_user(st.auth_pw_draft) else lc_auth_verify_password(stored, st.auth_pw_draft) in
+      let totp_ok = if pw_ok == 1 and st.totp_enabled == 1 then
+        let tg = lc_vault_get(lc_totp_vault_key()) in
+        if tg.ok == 1 and lc_totp_verify_window(tg.value, st.totp_code_draft, now_u) == 1 then 1 else 0
+      else if pw_ok == 1 then 1 else 0 in
+      if pw_ok == 1 and totp_ok == 1 then
         let c1 = lc_pdb_set_setting(db, "auth_failures", "0") in
         let c2 = lc_pdb_set_setting(db, "lockout_until_unix", "0") in
-        {st with locked: 0, auth_pw_draft: "", auth_err: "", auth_failures: 0, lockout_until_unix: 0, status_note: "Sessão desbloqueada (Argon2id)"}
+        {st with locked: 0, auth_pw_draft: "", totp_code_draft: "", auth_err: "", auth_failures: 0, lockout_until_unix: 0, status_note: "Sessão desbloqueada (Argon2id" + (if st.totp_enabled == 1 then "+TOTP" else "") + ")"}
       else
         let nf = st.auth_failures + 1 in
         let dl = lc_auth_lockout_secs(if nf > 100 then 100 else nf) in
@@ -390,7 +459,8 @@ fn lc_desk_handle_action(st, act: str) =
         let until_u = if dl > 0 then now_u + dl else 0 in
         let s1 = lc_pdb_set_setting(db, "auth_failures", str(nf)) in
         let s2 = lc_pdb_set_setting(db, "lockout_until_unix", str(until_u)) in
-        {st with auth_pw_draft: "", auth_failures: nf, lockout_until_unix: until_u, auth_err: "Senha inválida (" + lc_auth_lock_state_name(ls) + ", tentativa " + str(nf) + (if dl > 0 then ", aguarde " + str(dl) + "s)" else ")")}
+        let reason_lbl = if pw_ok == 1 then "Código TOTP inválido" else "Senha inválida" in
+        {st with auth_pw_draft: "", totp_code_draft: "", auth_failures: nf, lockout_until_unix: until_u, auth_err: reason_lbl + " (" + lc_auth_lock_state_name(ls) + ", tentativa " + str(nf) + (if dl > 0 then ", aguarde " + str(dl) + "s)" else ")")}
   else if act == "toggle-lock" then
     {st with locked: 1, auth_pw_draft: "", auth_err: "", palette_open: 0, quick_ask_open: 0, status_note: "Sessão bloqueada"}
   ## --- Shell / Workspace / Palette ---
@@ -422,7 +492,8 @@ fn lc_desk_handle_action(st, act: str) =
     let ok = lc_pdb_set_setting(db, "workspace_dir", st.repo_scan_dir) in
     {st with ws_active_name: lc_dsi_ws_name_from_path(st.repo_scan_dir), status_note: if ok == 1 then "Workspace salvo: " + st.repo_scan_dir else "Erro ao salvar"}
   else if act == "new-chat" then
-    {st with view: "chat", palette_open: 0, chat_draft: "", status_note: "Novo chat na Lane " + str(st.active_lane)}
+    let clr_c = if st.db_ok == 1 then lc_pdb_set_setting(db, "chat_conv_id:" + str(st.active_lane), "") else 0 in
+    {st with view: "chat", palette_open: 0, chat_draft: "", chat_conv_id: "", status_note: "Novo chat na Lane " + str(st.active_lane)}
   else if count(act) > 10 and slice(act, 0, 10) == "sess-open:" then
     let sid = slice(act, 10, count(act)) in
     let md = lc_pdb_load_chat_md(db, sid, "## Sessão " + sid) in
@@ -449,15 +520,42 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "auto-send" then lc_desk_send_chat(st, st.autopilot_draft, 0)
   else if act == "chat-stop" then
     {st with chat_job: lc_ajob_cancel(st.chat_job), chat_stream_buf: "", status_note: "Streaming interrompido"}
-  else if act == "lane-1" then {st with active_lane: 1, checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-1' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
-  else if act == "lane-2" then {st with active_lane: 2, checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-2' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
-  else if act == "lane-3" then {st with active_lane: 3, checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-3' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
-  else if act == "lane-4" then {st with active_lane: 4, checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-4' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
+  else if act == "chat-queue-clear" then
+    {st with chat_queue: Nil, status_note: "Fila do chat limpa"}
+  else if act == "chat-attach-toggle" then
+    {st with chat_attach_open: if st.chat_attach_open == 1 then 0 else 1}
+  else if act == "chat-attach-add" then
+    if count(st.chat_attach_draft) == 0 then st
+    else
+      let pm = lc_desk_perm_allow(st, "Read", st.chat_attach_draft) in
+      if pm.ok != 1 then {st with status_note: pm.reason}
+      else
+        {st with chat_attachments: lc_desk_append_str(st.chat_attachments, st.chat_attach_draft), chat_attach_draft: "", status_note: "Anexo adicionado"}
+  else if act == "chat-attach-clear" then
+    {st with chat_attachments: Nil, status_note: "Anexos limpos"}
+  else if act == "chat-voice-toggle" then
+    {st with voice_open: if st.voice_open == 1 then 0 else 1}
+  else if act == "chat-voice-transcribe" then
+    if st.voice_job.active == 1 then st
+    else if count(st.voice_file_draft) == 0 then {st with status_note: "Informe o caminho do arquivo de áudio"}
+    else
+      let pm = lc_desk_perm_allow(st, "Read", st.voice_file_draft) in
+      if pm.ok != 1 then {st with status_note: pm.reason}
+      else
+        let vp = if count(st.set_voice_prov) > 0 then st.set_voice_prov else "openai" in
+        let j = lc_ajob_start("voice", "stt", lc_ajob_q(lc_ajob_cli_exe()) + " --audio-transcribe " + lc_ajob_q(st.voice_file_draft) + " " + lc_ajob_q(vp), "", 120, 30) in
+        {st with voice_job: j, status_note: "Transcrevendo áudio via Whisper (" + vp + ")..."}
+  else if act == "lane-1" then {st with active_lane: 1, chat_conv_id: if st.db_ok == 1 then lc_pdb_get_setting(db, "chat_conv_id:1", "") else "", checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-1' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
+  else if act == "lane-2" then {st with active_lane: 2, chat_conv_id: if st.db_ok == 1 then lc_pdb_get_setting(db, "chat_conv_id:2", "") else "", checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-2' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
+  else if act == "lane-3" then {st with active_lane: 3, chat_conv_id: if st.db_ok == 1 then lc_pdb_get_setting(db, "chat_conv_id:3", "") else "", checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-3' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
+  else if act == "lane-4" then {st with active_lane: 4, chat_conv_id: if st.db_ok == 1 then lc_pdb_get_setting(db, "chat_conv_id:4", "") else "", checkpoints_list: lc_pdb_list_text(db, "SELECT id, session_id, label, git_ref FROM chat_checkpoints WHERE session_id = 'desktop-lane-4' ORDER BY rowid DESC LIMIT 15;", Nil, "Sem checkpoints.")}
   else if act == "lane-clear" then
     let sid = "desktop-lane-" + str(st.active_lane) in
     let dl = lc_pdb_rewind_session(db, sid, 0) in
+    let clr_c = if st.db_ok == 1 then lc_pdb_set_setting(db, "chat_conv_id:" + str(st.active_lane), "") else 0 in
     {
       st with
+      chat_conv_id: "",
       chat_md: if st.active_lane == 1 then "## Lane 1 limpa\n\nPronta para nova conversa." else st.chat_md,
       lane2_md: if st.active_lane == 2 then "## Lane 2 limpa" else st.lane2_md,
       lane3_md: if st.active_lane == 3 then "## Lane 3 limpa" else st.lane3_md,
@@ -489,18 +587,23 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "toggle-diff-dock" then {st with diff_open: if st.diff_open == 1 then 0 else 1}
   else if act == "toggle-diff-side" then {st with diff_side: if st.diff_side == 1 then 0 else 1}
   else if act == "toggle-term-dock" then {st with term_dock_open: if st.term_dock_open == 1 then 0 else 1}
+  else if count(act) > 9 and slice(act, 0, 9) == "term-tab:" then
+    let tn = toint(slice(act, 9, count(act))) in
+    let safe_t = if tn >= 1 and tn <= 8 then tn else 1 in
+    {st with term_tab: safe_t, status_note: "Terminal tab T" + str(safe_t)}
   else if act == "term-run-custom" then
     let cmd = if count(st.term_cmd_draft) > 0 then st.term_cmd_draft else "cmd /c echo LUMECLAW_CONPTY_OK" in
     let pm = lc_desk_perm_allow(st, "Bash", cmd) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else
-      let j = lc_ajob_start("term", "term", cmd, "", 90, 24) in
-      let z = ui_term_feed(st.term, "\r\n$ " + cmd + "\r\n") in
-      {st with term_job: j, status_note: if j.active == 1 then "Terminal executando..." else "Falha ao abrir ConPTY"}
+      let j = lc_ajob_start("term", "term-t" + str(st.term_tab), cmd, "", 90, 24) in
+      let z = ui_term_feed(lc_desk_active_term(st), "\r\n$ " + cmd + "\r\n") in
+      lc_desk_set_term_job({st with status_note: if j.active == 1 then "Terminal T" + str(st.term_tab) + " executando..." else "Falha ao abrir ConPTY"}, j)
   else if act == "term-stop" then
-    {st with term_job: lc_ajob_cancel(st.term_job), status_note: "Processo do terminal encerrado"}
+    let cj = lc_ajob_cancel(lc_desk_active_term_job(st)) in
+    lc_desk_set_term_job({st with status_note: "Processo do terminal T" + str(st.term_tab) + " encerrado"}, cj)
   else if act == "term-clear" then
-    let z = ui_term_feed(st.term, "\x1b[2J\x1b[Hlumeclaw> ") in
+    let z = ui_term_feed(lc_desk_active_term(st), "\x1b[2J\x1b[Hlumeclaw> ") in
     st
   ## --- Vault (OS Keychain + Strict Key Regex + Agent Refs) & Permissions ---
   else if count(act) > 11 and slice(act, 0, 11) == "vault-pick:" then
@@ -553,6 +656,100 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "set-canais" then {st with set_tab: "canais"}
   else if act == "set-seg" then {st with set_tab: "seg"}
   else if act == "set-sync" then {st with set_tab: "sync"}
+  else if act == "set-frota" then {st with set_tab: "frota"}
+  else if act == "set-diag" then {st with set_tab: "diag"}
+  else if act == "set-save-orq" then
+    let w1 = lc_pdb_set_setting(db, "compact_max_msgs", st.set_compact_max) in
+    let w2 = lc_pdb_set_setting(db, "swarm_max_workers", st.set_swarm_max) in
+    let w3 = lc_pdb_set_setting(db, "dreaming_interval_min", st.set_dream_iv) in
+    let w4 = lc_pdb_set_setting(db, "voice_provider", st.set_voice_prov) in
+    {st with status_note: if w1 == 1 and w2 == 1 and w3 == 1 and w4 == 1 then "Parâmetros salvos em SQLite" else "Erro ao salvar parâmetros"}
+  else if act == "set-adv-toggle" then
+    let na = if st.set_adv_guard == 1 then 0 else 1 in
+    let ok = lc_pdb_set_setting(db, "adv_guard_on", str(na)) in
+    {st with set_adv_guard: na, status_note: "Adversarial Guard: " + (if na == 1 then "ON" else "OFF")}
+  else if count(act) > 10 and slice(act, 0, 10) == "ch-toggle:" then
+    let ch = slice(act, 10, count(act)) in
+    if ch == "telegram" then
+      let nv = if st.ch_telegram == 1 then 0 else 1 in
+      let ok = lc_pdb_set_setting(db, "ch_telegram", str(nv)) in
+      {st with ch_telegram: nv, status_note: "Telegram: " + (if nv == 1 then "ON" else "OFF")}
+    else if ch == "discord" then
+      let nv = if st.ch_discord == 1 then 0 else 1 in
+      let ok = lc_pdb_set_setting(db, "ch_discord", str(nv)) in
+      {st with ch_discord: nv, status_note: "Discord: " + (if nv == 1 then "ON" else "OFF")}
+    else if ch == "slack" then
+      let nv = if st.ch_slack == 1 then 0 else 1 in
+      let ok = lc_pdb_set_setting(db, "ch_slack", str(nv)) in
+      {st with ch_slack: nv, status_note: "Slack: " + (if nv == 1 then "ON" else "OFF")}
+    else if ch == "whatsapp" then
+      let nv = if st.ch_whatsapp == 1 then 0 else 1 in
+      let ok = lc_pdb_set_setting(db, "ch_whatsapp", str(nv)) in
+      {st with ch_whatsapp: nv, status_note: "WhatsApp: " + (if nv == 1 then "ON" else "OFF")}
+    else st
+  else if act == "companion-rotate-token" then
+    let h1 = lc_auth_hash_password("lc-comp-" + str(os_monotonic_ns()) + "-" + str(os_getpid())) in
+    let tok = lcs_hex(lc_crypto_sha256_raw(h1.hash + "|" + str(os_unix_time()))) in
+    let sv = lc_vault_set("COMPANION_TOKEN", tok) in
+    {st with status_note: if sv.ok == 1 then "Token Companion rotacionado no OS Keychain" else "Falha ao rotacionar token: " + sv.err}
+  else if act == "sync-peers-save" then
+    let ok = lc_pdb_set_setting(db, "sync_peers", st.set_sync_peers) in
+    {st with status_note: if ok == 1 then "Peers de sync salvos" else "Erro ao salvar peers"}
+  else if act == "totp-gen" then
+    let sec = lc_desk_totp_gen_secret_b32() in
+    let sv = lc_vault_set(lc_totp_vault_key(), sec) in
+    if sv.ok == 1 then
+      let uri = lc_totp_uri("LUMECLAW", "local", sec) in
+      {st with totp_uri: uri, totp_status: "Segredo gerado e salvo no OS Keychain. Digite o código de 6 dígitos e clique Validar & Ativar.", status_note: "Segredo TOTP gerado no Keychain"}
+    else
+      {st with totp_status: "Erro ao salvar segredo TOTP no OS Keychain: " + sv.err, status_note: "Erro Keychain TOTP"}
+  else if act == "totp-enable" then
+    let g = lc_vault_get(lc_totp_vault_key()) in
+    if g.ok != 1 or count(g.value) < 16 then
+      {st with totp_status: "Gere um segredo TOTP primeiro.", status_note: "TOTP sem segredo"}
+    else if lc_totp_verify_window(g.value, st.totp_code_draft, os_unix_time()) == 1 then
+      let sv = lc_pdb_set_setting(db, "totp_enabled", "1") in
+      {st with totp_enabled: if sv == 1 then 1 else st.totp_enabled, totp_code_draft: "", totp_status: if sv == 1 then "TOTP ativado com sucesso (RFC 6238 SHA-1 / 30s)." else "Erro ao persistir totp_enabled", status_note: "TOTP ativado"}
+    else
+      {st with totp_code_draft: "", totp_status: "Código de 6 dígitos inválido para o relógio atual (+/-30s).", status_note: "Código TOTP inválido"}
+  else if act == "totp-disable" then
+    let sv = lc_pdb_set_setting(db, "totp_enabled", "0") in
+    let dl = lc_vault_delete(lc_totp_vault_key()) in
+    {st with totp_enabled: 0, totp_uri: "", totp_code_draft: "", totp_status: "TOTP desativado e segredo removido do OS Keychain.", status_note: "TOTP desativado"}
+  else if act == "settings-factory-reset" then
+    if st.factory_reset_confirm != 1 then
+      {st with factory_reset_confirm: 1, status_note: "Clique novamente em CONFIRMAR Reset para limpar preferências de UI/conversa (auth e ledger preservados)"}
+    else
+      let w1 = lc_pdb_set_setting(db, "compact_max_msgs", "40") in
+      let w2 = lc_pdb_set_setting(db, "swarm_max_workers", "4") in
+      let w3 = lc_pdb_set_setting(db, "dreaming_interval_min", "60") in
+      let w4 = lc_pdb_set_setting(db, "voice_provider", "openai") in
+      let w5 = lc_pdb_set_setting(db, "sync_peers", "Dell-G3,NOTACER,950NBK") in
+      let w6 = lc_pdb_set_setting(db, "adv_guard_on", "1") in
+      let w7 = lc_pdb_set_setting(db, "ch_telegram", "0") in
+      let w8 = lc_pdb_set_setting(db, "ch_discord", "0") in
+      let w9 = lc_pdb_set_setting(db, "ch_slack", "0") in
+      let w10 = lc_pdb_set_setting(db, "ch_whatsapp", "0") in
+      let c1 = lc_pdb_set_setting(db, "chat_conv_id:1", "") in
+      let c2 = lc_pdb_set_setting(db, "chat_conv_id:2", "") in
+      let c3 = lc_pdb_set_setting(db, "chat_conv_id:3", "") in
+      let c4 = lc_pdb_set_setting(db, "chat_conv_id:4", "") in
+      {st with factory_reset_confirm: 0, set_compact_max: "40", set_swarm_max: "4", set_dream_iv: "60", set_voice_prov: "openai", set_sync_peers: "Dell-G3,NOTACER,950NBK", set_adv_guard: 1, ch_telegram: 0, ch_discord: 0, ch_slack: 0, ch_whatsapp: 0, chat_conv_id: "", status_note: "Preferências resetadas (auth, TOTP, kill switch e ledger preservados)"}
+  else if act == "auto-heal" then
+    let sn = if st.db_ok == 1 then lc_sa_ensure_all(db) else 0 in
+    let eb = if st.db_ok == 1 then lc_dbx_eval_ensure_builtin(db) else 0 in
+    let ac = if st.db_ok == 1 then lc_pdb_count(db, "SELECT COUNT(*) FROM agents;", Nil) else 0 in
+    let cj = if st.cli_job.active == 1 then st.cli_job else lc_ajob_start("clis", "clis", lc_ajob_q(lc_ajob_cli_exe()) + " --discover-clis", "", 120, 30) in
+    let rep = "Auto-Heal OK | db_ok=" + str(st.db_ok) + " | agents=" + str(ac) + " (+" + str(sn) + ") | eval_builtin=" + str(eb) + " | cli_scan=" + (if cj.active == 1 then "started" else "idle") + " | auth_locks=preserved" in
+    {st with cli_job: cj, agent_count: ac, agent_rows: if st.db_ok == 1 then lc_dbx_agents_rows(db, st.ag_search, st.ag_squad_filter) else st.agent_rows, heal_status: rep, status_note: rep}
+  else if act == "fleet-check" then
+    if st.fleet_job.active == 1 then st
+    else
+      let exe_dir = lc_ajob_dirname(lc_ajob_cli_exe()) in
+      let bdir = if count(exe_dir) > 0 then exe_dir else "." in
+      let rel_exe = bdir + "\\lumeclaw-release.exe" in
+      let j = lc_ajob_start("fleet", "manifest", lc_ajob_q(rel_exe) + " --manifest-all " + lc_ajob_q(bdir), "", 120, 30) in
+      {st with fleet_job: j, status_note: "Verificando manifest da frota em background..."}
   else if act == "save-ollama" then
     let w1 = lc_pdb_set_setting(db, "ollama_url", st.ollama_url) in
     let w2 = lc_pdb_set_setting(db, "ollama_model", st.ollama_model) in
@@ -609,33 +806,42 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "skill-mode-toggle" then
     {st with skill_edit_mode: if st.skill_edit_mode == 1 then 0 else 1}
   else if act == "skill-save-disk" then
-    let pm = lc_desk_perm_allow(st, "Write", "skill-save") in
-    if pm.ok != 1 then {st with status_note: pm.reason}
+    let target = "skills\\" + st.selected_skill + "\\SKILL.md" in
+    let pc = lc_path_check_relative(st.selected_skill) in
+    let pm = lc_desk_perm_allow(st, "Write", target) in
+    if pc.ok != 1 then {st with status_note: "Caminho recusado (path_guard): " + pc.reason}
+    else if pm.ok != 1 then {st with status_note: pm.reason}
     else
       let d1 = if fs_path_exists("skills") == 1 then 1 else fs_mkdir("skills") in
       let sd = "skills\\" + st.selected_skill in
       let d2 = if fs_path_exists(sd) == 1 then 1 else fs_mkdir(sd) in
-      let ok = fs_write_sync(sd + "\\SKILL.md", st.skill_md) in
-      {st with status_note: if ok == 1 then "Salvo em " + sd + "\\SKILL.md" else "Falha ao gravar SKILL.md"}
+      let ok = fs_write_sync(target, st.skill_md) in
+      {st with status_note: if ok == 1 then "Salvo em " + target else "Falha ao gravar SKILL.md"}
   else if act == "skill-create" then
-    let pm = lc_desk_perm_allow(st, "Write", "skill-create") in
-    if pm.ok != 1 then {st with status_note: pm.reason}
-    else if count(st.skill_new_slug) == 0 then st
+    if count(st.skill_new_slug) == 0 then st
     else
       let slug = st.skill_new_slug in
-      let body = "# " + slug + "\n\nSkill criada no LUMECLAW.\n" in
-      let d1 = if fs_path_exists("skills") == 1 then 1 else fs_mkdir("skills") in
-      let sd = "skills\\" + slug in
-      let d2 = if fs_path_exists(sd) == 1 then 1 else fs_mkdir(sd) in
-      let ok = fs_write_sync(sd + "\\SKILL.md", body) in
-      {st with selected_skill: slug, skill_md: body, skill_new_slug: "", skill_edit_mode: 1, status_note: if ok == 1 then "Skill criada: " + slug else "Erro"}
+      let target = "skills\\" + slug + "\\SKILL.md" in
+      let pc = lc_path_check_relative(slug) in
+      let pm = lc_desk_perm_allow(st, "Write", target) in
+      if pc.ok != 1 then {st with status_note: "Caminho recusado (path_guard): " + pc.reason}
+      else if pm.ok != 1 then {st with status_note: pm.reason}
+      else
+        let body = "# " + slug + "\n\nSkill criada no LUMECLAW.\n" in
+        let d1 = if fs_path_exists("skills") == 1 then 1 else fs_mkdir("skills") in
+        let sd = "skills\\" + slug in
+        let d2 = if fs_path_exists(sd) == 1 then 1 else fs_mkdir(sd) in
+        let ok = fs_write_sync(target, body) in
+        {st with selected_skill: slug, skill_md: body, skill_new_slug: "", skill_edit_mode: 1, status_note: if ok == 1 then "Skill criada: " + slug else "Erro"}
   else if act == "skill-delete" then
-    let pm = lc_desk_perm_allow(st, "Write", "skill-delete") in
-    if pm.ok != 1 then {st with status_note: pm.reason}
+    let target = "skills\\" + st.selected_skill + "\\SKILL.md" in
+    let pc = lc_path_check_relative(st.selected_skill) in
+    let pm = lc_desk_perm_allow(st, "Write", target) in
+    if pc.ok != 1 then {st with status_note: "Caminho recusado (path_guard): " + pc.reason}
+    else if pm.ok != 1 then {st with status_note: pm.reason}
     else
-      let p = "skills\\" + st.selected_skill + "\\SKILL.md" in
-      let ok = if fs_path_exists(p) == 1 then fs_remove(p) else 0 in
-      {st with status_note: if ok == 1 then "Removido: " + p else "Arquivo não encontrado"}
+      let ok = if fs_path_exists(target) == 1 then fs_remove(target) else 0 in
+      {st with status_note: if ok == 1 then "Removido: " + target else "Arquivo não encontrado"}
   ## --- Kanban Multi-Board & CardModal ---
   else if count(act) > 11 and slice(act, 0, 11) == "board-pick:" then
     let bid = slice(act, 11, count(act)) in
@@ -735,8 +941,8 @@ fn lc_desk_handle_action(st, act: str) =
     if st.daemon_job.active == 1 then st
     else if st.db_path == ":memory:" then {st with status_note: "Daemon requer banco em arquivo"}
     else
-      let dj = lc_ajob_start("daemon", "loop", lc_ajob_q(lc_ajob_daemon_exe()) + " --loop " + lc_ajob_q(st.db_path) + " 10000 360", "", 120, 30) in
-      {st with daemon_job: dj, status_note: if dj.active == 1 then "Daemon iniciado em background (10s interval)" else "Falha ao iniciar daemon"}
+      let dj = lc_ajob_start("daemon", "loop", lc_ajob_q(lc_ajob_daemon_exe()) + " --loop " + lc_ajob_q(st.db_path) + " 10000 0", "", 120, 30) in
+      {st with daemon_job: dj, status_note: if dj.active == 1 then "Daemon iniciado em background (10s contínuo)" else "Falha ao iniciar daemon"}
   else if act == "daemon-stop" then
     {st with daemon_job: lc_ajob_cancel(st.daemon_job), status_note: "Daemon parado"}
   else if act == "daemon-tick-once" then
@@ -843,7 +1049,7 @@ fn lc_desk_handle_action(st, act: str) =
       let ok = lc_dbx_kb_chunk_add(db, "kb-" + str(st.seq_counter + 1), "manual", st.kb_scope, "ws-desktop", 0, st.kb_draft) in
       {st with seq_counter: st.seq_counter + 1, kb_draft: "", kb_count: lc_pdb_count(db, "SELECT COUNT(*) FROM knowledge_chunks;", Nil), kb_results: lc_dsi_kb_search_txt(db, st.kb_scope, st.kb_query)}
   else if act == "kb-ingest-file" then
-    let pm = lc_desk_perm_allow(st, "Read", "kb-ingest") in
+    let pm = lc_desk_perm_allow(st, "Read", st.kb_file_draft) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else
       let n_ch = lc_dth_ingest_file_chunks(db, st.kb_scope, st.kb_file_draft, st.seq_counter + 1) in
@@ -857,12 +1063,12 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "mem-md-reload" then
     {st with mem_file_buf: lc_dsi_load_mem_file(st.repo_scan_dir, st.mem_tab), status_note: "Arquivo recarregado do disco"}
   else if act == "mem-md-save" then
-    let pm = lc_desk_perm_allow(st, "Write", "mem-md-save") in
+    let fp = lc_dsi_mem_file_path(st.repo_scan_dir, st.mem_tab) in
+    let pm = lc_desk_perm_allow(st, "Write", fp) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else
       let mdir = st.repo_scan_dir + "\\memory" in
       let mk = if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir) in
-      let fp = lc_dsi_mem_file_path(st.repo_scan_dir, st.mem_tab) in
       let ok = fs_write_sync(fp, st.mem_file_buf) in
       {st with status_note: if ok == 1 then "Salvo em " + fp else "Falha ao gravar arquivo"}
   else if act == "mem-tier-L0" or act == "mem-tier-L1" or act == "mem-tier-L2" then
@@ -876,17 +1082,18 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "mem-search" then
     {st with memories_list: lc_dsi_mem_search_txt(db, st.mem_tier, st.mem_query)}
   else if act == "obs-push" then
-    let pm = lc_desk_perm_allow(st, "Write", "obs-push") in
+    let fp = st.obsidian_dir + "\\LUMECLAW-Export.md" in
+    let pm = lc_desk_perm_allow(st, "Write", fp) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else if count(st.obsidian_dir) == 0 then {st with obsidian_status: "Informe a pasta do Vault Obsidian."}
     else
-      let ok = fs_write_sync(st.obsidian_dir + "\\LUMECLAW-Export.md", "# LUMECLAW Memories\n\n" + st.memories_list) in
-      {st with obsidian_status: if ok == 1 then "Push concluído: " + st.obsidian_dir + "\\LUMECLAW-Export.md" else "Falha ao gravar pasta Obsidian"}
+      let ok = fs_write_sync(fp, "# LUMECLAW Memories\n\n" + st.memories_list) in
+      {st with obsidian_status: if ok == 1 then "Push concluído: " + fp else "Falha ao gravar pasta Obsidian"}
   else if act == "obs-pull" then
-    let pm = lc_desk_perm_allow(st, "Read", "obs-pull") in
+    let fp = st.obsidian_dir + "\\LUMECLAW-Export.md" in
+    let pm = lc_desk_perm_allow(st, "Read", fp) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else
-      let fp = st.obsidian_dir + "\\LUMECLAW-Export.md" in
       if fs_path_exists(fp) != 1 then {st with obsidian_status: "Arquivo não encontrado: " + fp}
       else
         let txt = fs_read_file(fp) in
@@ -900,7 +1107,7 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "repo-tab-arch" then {st with repo_tab: "archmap"}
   else if act == "repo-tab-diff" then {st with repo_tab: "diff"}
   else if act == "night-shift" or act == "repo-scan" then
-    let pm = lc_desk_perm_allow(st, "Read", "repo-scan") in
+    let pm = lc_desk_perm_allow(st, "Read", st.repo_scan_dir) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else if st.scan_job.active == 1 then st
     else
@@ -1019,6 +1226,14 @@ fn lc_desk_handle_action(st, act: str) =
   else if act == "cog-ambient" then {st with cog_tab: "ambient"}
   else if act == "cog-mesh" then {st with cog_tab: "mesh"}
   else if act == "cog-cal" then {st with cog_tab: "calibration"}
+  else if act == "race-run-real" then
+    let cmd_v = if count(st.race_cmd_draft) > 0 then st.race_cmd_draft else "lume --version" in
+    let pm = lc_desk_perm_allow(st, "Bash", cmd_v) in
+    if pm.ok != 1 then {st with status_note: pm.reason}
+    else if st.race_job.active == 1 then st
+    else
+      let j = lc_ajob_start("race", "race", lc_ajob_q(lc_ajob_cli_exe()) + " --race-worktree " + lc_ajob_q(st.repo_scan_dir) + " cand1 " + lc_ajob_q(cmd_v), "", 120, 30) in
+      {st with race_job: j, status_note: "Executando Worktree Race em background..."}
   else if act == "git-worktree-list" then
     let pm = lc_desk_perm_allow(st, "Bash", "git worktree list") in
     if pm.ok != 1 then {st with status_note: pm.reason}
@@ -1031,6 +1246,34 @@ fn lc_desk_handle_action(st, act: str) =
     else
       let ok = sqlite_query(db, "INSERT INTO procedural_candidates (id, category, rule_text, occurrences, status, created_at) VALUES (?1, 'darwin', ?2, 1, 'pending', datetime('now'));", ["pc-" + str(st.seq_counter + 1), st.dg_cand_draft]) in
       {st with seq_counter: st.seq_counter + 1, dg_cand_draft: "", proc_cand_text: lc_dbx_proc_cand_text(db)}
+  else if act == "dg-eval-promote" then
+    let spec = lc_dbx_eval_suite_get_spec(db, "builtin-security-5") in
+    let rr = lc_desk_run_eval_spec(spec) in
+    if rr.ok != 1 or rr.failed != 0 then
+      {st with status_note: "Promoção recusada: eval builtin-security-5 falhou (" + str(rr.failed) + " fail)"}
+    else
+      let pid = lc_desk_dg_transition_latest(db, "pending", "promoted") in
+      if count(pid) == 0 then {st with status_note: "Nenhum candidato 'pending' para promover"}
+      else {st with proc_cand_text: lc_dbx_proc_cand_text(db), status_note: "Candidato promovido: " + pid + " (eval " + str(rr.passed) + "/0)"}
+  else if act == "dg-rollback" then
+    let rid = lc_desk_dg_transition_latest(db, "promoted", "rolled_back") in
+    if count(rid) == 0 then {st with status_note: "Nenhum candidato 'promoted' para reverter"}
+    else {st with proc_cand_text: lc_dbx_proc_cand_text(db), status_note: "Rollback aplicado em: " + rid}
+  else if act == "cal-propose" then
+    let cid = "cp-" + str(st.seq_counter + 1) in
+    let det = "avail_mb=" + str(st.avail_mb) + " tape=" + str(st.tape_count) + " spend_today=" + str(st.spend_today) in
+    let ok = lc_dbx_cal_add(db, cid, "Calibração automática #" + str(st.seq_counter + 1), det) in
+    {st with seq_counter: st.seq_counter + 1, cal_target_id: cid, cal_props_text: lc_dbx_cal_text(db), status_note: if ok == 1 then "Proposta gerada: " + cid else "Erro ao gerar proposta"}
+  else if act == "cal-approve" then
+    if count(st.cal_target_id) == 0 then {st with status_note: "Informe o ID da proposta (ex.: cp-...)"}
+    else
+      let ok = lc_dbx_cal_set_status(db, st.cal_target_id, "approved") in
+      {st with cal_props_text: lc_dbx_cal_text(db), status_note: if ok == 1 then "Proposta aprovada: " + st.cal_target_id else "Erro"}
+  else if act == "cal-reject" then
+    if count(st.cal_target_id) == 0 then {st with status_note: "Informe o ID da proposta (ex.: cp-...)"}
+    else
+      let ok = lc_dbx_cal_set_status(db, st.cal_target_id, "rejected") in
+      {st with cal_props_text: lc_dbx_cal_text(db), status_note: if ok == 1 then "Proposta rejeitada: " + st.cal_target_id else "Erro"}
   else if act == "toggle-ambient" then
     let na = if st.ambient_enabled == 1 then 0 else 1 in
     let ok = lc_pdb_set_setting(db, "ambient_recall", str(na)) in
@@ -1120,14 +1363,14 @@ fn lc_desk_handle_action(st, act: str) =
     let ok = lc_dbx_meeting_save(db, mid, ttl, "ws-desktop", "", "pt", txt, txt, "[]", "draft") in
     {st with seq_counter: st.seq_counter + 1, meetings_list: lc_dbx_meetings_text(db), status_note: "Ata salva: " + ttl}
   else if act == "meeting-publish" then
-    let pm = lc_desk_perm_allow(st, "Write", "meeting-publish") in
+    let mdir = st.repo_scan_dir + "\\meetings" in
+    let fp = mdir + "\\meeting-" + str(st.seq_counter + 1) + ".md" in
+    let pm = lc_desk_perm_allow(st, "Write", fp) in
     if pm.ok != 1 then {st with status_note: pm.reason}
     else
       let ttl = if count(st.meeting_title_draft) > 0 then st.meeting_title_draft else "Reuniao-" + str(st.seq_counter + 1) in
       let txt = lc_redact_text(st.meeting_draft) in
-      let mdir = st.repo_scan_dir + "\\meetings" in
       let mk = if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir) in
-      let fp = mdir + "\\meeting-" + str(st.seq_counter + 1) + ".md" in
       let w1 = fs_write_sync(fp, "# " + ttl + "\n\n" + txt + "\n") in
       let w2 = lc_pdb_card_meta_upsert(db, "km-" + str(st.seq_counter + 1), st.board_id, "Ata: " + ttl, "backlog", "Meeting", "Média", "S3", "", "", txt, "", "", 0) in
       let w3 = lc_repo_memory_insert(db, "mm-" + str(st.seq_counter + 1), "workspace", "ws-desktop", "L2", "Reunião " + ttl + ": " + slice(txt, 0, if count(txt) > 120 then 120 else count(txt))) in
@@ -1169,7 +1412,8 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
   DeskNav(p) =>
     let sv = lc_ui_recover_view(p) in
     let mapped = if sv == "terminal" then "chat" else if sv == "archmap" or sv == "diff" then "repositories" else sv in
-    {st with view: mapped, term_dock_open: if sv == "terminal" then 1 else st.term_dock_open, repo_tab: if sv == "archmap" then "archmap" else if sv == "diff" then "diff" else st.repo_tab, palette_open: 0, status_note: "Página: " + mapped}
+    let mg = if mapped == "graph" and st.db_ok == 1 and st.mem_graph_nodes == Nil then lc_dgb_build_mem_graph(st.db) else {nodes: st.mem_graph_nodes, edges: st.mem_graph_edges} in
+    {st with view: mapped, mem_graph_nodes: mg.nodes, mem_graph_edges: mg.edges, term_dock_open: if sv == "terminal" then 1 else st.term_dock_open, repo_tab: if sv == "archmap" then "archmap" else if sv == "diff" then "diff" else st.repo_tab, palette_open: 0, status_note: "Página: " + mapped}
   DeskAction(a) => lc_desk_handle_action(st, a)
   DeskInput(k, v) =>
     if k == "chat" then {st with chat_draft: v}
@@ -1178,6 +1422,17 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
     else if k == "palette" then {st with palette_filter: v}
     else if k == "auth-pw" then {st with auth_pw_draft: v, auth_err: ""}
     else if k == "auth-pw2" then {st with auth_pw2_draft: v, auth_err: ""}
+    else if k == "auth-totp" then {st with totp_code_draft: v, auth_err: ""}
+    else if k == "chat-attach" then {st with chat_attach_draft: v}
+    else if k == "voice-file" then {st with voice_file_draft: v}
+    else if k == "totp-code" then {st with totp_code_draft: v}
+    else if k == "set-compact" then {st with set_compact_max: v}
+    else if k == "set-swarm" then {st with set_swarm_max: v}
+    else if k == "set-dream" then {st with set_dream_iv: v}
+    else if k == "set-voice" then {st with set_voice_prov: v}
+    else if k == "sync-peers" then {st with set_sync_peers: v}
+    else if k == "race-cmd" then {st with race_cmd_draft: v}
+    else if k == "cal-id" then {st with cal_target_id: v}
     else if k == "ws-add" then {st with ws_add_draft: v}
     else if k == "chat-provider" then
       let dm = lc_dth_default_model_for(v) in
@@ -1287,7 +1542,8 @@ fn lc_desk_update(st, msg: DeskMsg) = match msg
     else st.canvas_sel in
     {st with canvas_sel: sel}
   DeskTermInput(b) =>
-    let z = if st.term_job.active == 1 then pty_write(st.term_job.pty, b) else ui_term_feed(st.term, b) in
+    let tj = lc_desk_active_term_job(st) in
+    let z = if tj.active == 1 then pty_write(tj.pty, b) else ui_term_feed(lc_desk_active_term(st), b) in
     st
 
 fn lc_desk_body(st, cb) =
@@ -1494,8 +1750,36 @@ fn test_lc_desk_p0_security_and_contracts() =
   let vk_bad = lc_desk_vault_key_strict("bad-key") == 0 in
   ## P0.2 real usage splitter never invents tokens
   let sp_none = lc_dth_split_usage("hello world") in
-  let sp_real = lc_dth_split_usage("hello\n__LC_USAGE__:{\"ok\":true,\"tokens_in\":12,\"tokens_out\":34,\"usage_reported\":true,\"err\":\"\"}") in
-  let cl = sqlite_close(ev_ok.db) in
+  let sp_real = lc_dth_split_usage("hello\n__LC_USAGE__:{\"ok\":true,\"tokens_in\":12,\"tokens_out\":34,\"usage_reported\":true,\"conversation_id\":\"cid-42\",\"err\":\"\"}") in
+  ## Wave 8: TOTP RFC 6238 gate (save test secret directly to Keychain, verify reject w/o & accept w/ valid code, then restore)
+  let tsec = lc_totp_base32_encode("12345678901234567890") in
+  let t_prev = lc_vault_get(lc_totp_vault_key()) in
+  let t_sv = lc_vault_set(lc_totp_vault_key(), tsec) in
+  let t_now = os_unix_time() in
+  let t_code = lc_totp_code_at("12345678901234567890", t_now, 30) in
+  let t_en = lc_desk_update(lc_desk_update(ev_ok, DeskInput("totp-code", t_code)), DeskAction("totp-enable")) in
+  let t_lk = lc_desk_update(t_en, DeskAction("toggle-lock")) in
+  let t_bad = lc_desk_update(lc_desk_update(lc_desk_update(t_lk, DeskInput("auth-pw", "sovereign-pw-2026")), DeskInput("auth-totp", "")), DeskAction("auth-login")) in
+  let t_good = lc_desk_update(lc_desk_update(lc_desk_update(t_bad, DeskInput("auth-pw", "sovereign-pw-2026")), DeskInput("auth-totp", t_code)), DeskAction("auth-login")) in
+  let t_dis = lc_desk_update(t_good, DeskAction("totp-disable")) in
+  let t_rest = if t_prev.ok == 1 and count(t_prev.value) > 0 then (lc_vault_set(lc_totp_vault_key(), t_prev.value)).ok else 1 in
+  ## Wave 8: Chat queue enqueue when chat_job.active == 1 + attachment block on .npmrc + term-tab:8
+  let q_busy = {t_dis with chat_job: {t_dis.chat_job with active: 1}} in
+  let q_after = lc_desk_update(lc_desk_update(q_busy, DeskInput("chat", "queued-msg-1")), DeskAction("chat-send")) in
+  let q_ok = match q_after.chat_queue
+    Cons(qh, qt) => qh == "queued-msg-1"
+    Nil => false in
+  let att_blk = lc_desk_update(lc_desk_update(q_after, DeskInput("chat-attach", ".npmrc")), DeskAction("chat-attach-add")) in
+  let kb_blk = lc_desk_update(lc_desk_update(att_blk, DeskInput("kb-file", ".npmrc")), DeskAction("kb-ingest-file")) in
+  let sk_blk = lc_desk_update(lc_desk_update(kb_blk, DeskInput("skill-new", "../../.env")), DeskAction("skill-create")) in
+  let tb8 = lc_desk_update(sk_blk, DeskAction("term-tab:8")) in
+  ## Wave 8: Darwin-Godel promote & rollback + auto-heal
+  let dg1 = lc_desk_update(lc_desk_update(tb8, DeskInput("dg-cand", "Prefer strict checks")), DeskAction("dg-record-cand")) in
+  let dg2 = lc_desk_update(dg1, DeskAction("dg-eval-promote")) in
+  let dg3 = lc_desk_update(dg2, DeskAction("dg-rollback")) in
+  let ah = lc_desk_update(dg3, DeskAction("auto-heal")) in
+  let ah_c = lc_ajob_cancel(ah.cli_job) in
+  let cl = sqlite_close(ah.db) in
   cl == 1 and lk.locked == 1 and lk2.locked == 1 and
   l5.lockout_until_unix > 0 and str_find(blk.auth_err, "lockout", 0) >= 0 and
   deny_bash.ok == 0 and deny_wf.ok == 0 and deny_env.ok == 0 and deny_npmrc.ok == 0 and deny_rsa.ok == 0 and deny_dng.ok == 0 and
@@ -1509,7 +1793,14 @@ fn test_lc_desk_p0_security_and_contracts() =
   str_find(ev_bad.status_note, "recusada", 0) >= 0 and
   str_find(ev_ok.eval_runs_text, "5 | 0", 0) >= 0 and
   vk_ok and vk_bad and sp_none.reported == 0 and sp_none.tin == 0 and sp_none.tout == 0 and
-  sp_real.reported == 1 and sp_real.tin == 12 and sp_real.tout == 34 and wr_cancel.active == 0
+  sp_real.reported == 1 and sp_real.tin == 12 and sp_real.tout == 34 and sp_real.conv_id == "cid-42" and
+  t_sv.ok == 1 and t_rest == 1 and t_en.totp_enabled == 1 and t_bad.locked == 1 and str_find(t_bad.auth_err, "TOTP", 0) >= 0 and
+  t_good.locked == 0 and q_ok and str_find(att_blk.status_note, "sensível", 0) >= 0 and
+  str_find(kb_blk.status_note, "sensível", 0) >= 0 and
+  (str_find(sk_blk.status_note, "path_guard", 0) >= 0 or str_find(sk_blk.status_note, "sensível", 0) >= 0) and
+  tb8.term_tab == 8 and
+  str_find(dg2.proc_cand_text, "promoted", 0) >= 0 and str_find(dg3.proc_cand_text, "rolled_back", 0) >= 0 and
+  str_find(ah.heal_status, "Auto-Heal OK", 0) >= 0 and ah_c.active == 0 and wr_cancel.active == 0
 
 fn test_lc_desk_29_routes_headless() =
     let p = json_parse(lc_desk_headless_check()) in

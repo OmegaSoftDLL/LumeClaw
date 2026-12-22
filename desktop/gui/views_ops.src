@@ -58,7 +58,7 @@ fn lc_view_hoje(st, cb) =
       ui_row([ui_align("center"), ui_gap(10)], [
         ui_col([ui_grow(1), ui_gap(2)], [
           ui_text(st.night_briefing),
-          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 37 comandos")
+          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 40 comandos")
         ]),
         ui_row([ui_gap(6), ui_shrink(0), ui_align("center")], [
           ui_button_main([ui_click(act("night-shift"))], "Rodar agora"),
@@ -83,6 +83,24 @@ fn lc_view_hoje(st, cb) =
       ])
     ])
   ])
+
+priv fn lc_vo_list_len(xs, acc: int) -> int = match xs
+  Nil => acc
+  Cons(h, t) => lc_vo_list_len(t, acc + 1)
+
+priv fn lc_vo_join_strs(xs, acc: str) -> str = match xs
+  Nil => acc
+  Cons(h, t) => lc_vo_join_strs(t, if count(acc) == 0 then h else acc + ", " + h)
+
+priv fn lc_vo_active_term(st) =
+  if st.term_tab == 2 then st.term2
+  else if st.term_tab == 3 then st.term3
+  else if st.term_tab == 4 then st.term4
+  else if st.term_tab == 5 then st.term5
+  else if st.term_tab == 6 then st.term6
+  else if st.term_tab == 7 then st.term7
+  else if st.term_tab == 8 then st.term8
+  else st.term
 
 fn lc_view_chat(st, cb) =
   let nav = cb.nav in
@@ -130,12 +148,36 @@ fn lc_view_chat(st, cb) =
       ui_select([ui_width(102)], eff_opts, st.chat_effort, fn(v) => inp("chat-effort", v)),
       ui_button_quiet([ui_click(act("mode-cycle"))], st.chat_mode),
       ui_spacer(),
+      ui_button_quiet([ui_click(act("chat-attach-toggle"))], "Anexar"),
+      ui_button_quiet([ui_click(act("chat-voice-toggle"))], "Voz"),
       ui_button_quiet([ui_click(act("chat-checkpoint"))], "+ CK"),
       ui_button_quiet([ui_click(act("toggle-ck-drawer"))], if st.ck_drawer_open == 1 then "Fechar CK" else "CKs"),
       ui_button_quiet([ui_click(act("toggle-diff-dock"))], if st.diff_open == 1 then "Fechar Diff" else "Diff"),
       ui_button_quiet([ui_click(act("toggle-term-dock"))], if st.term_dock_open == 1 then "Fechar Term" else "Term"),
       ui_button_quiet([ui_click(act("lane-clear"))], "Limpar")
     ]),
+    if count(st.chat_conv_id) > 0 or lc_vo_list_len(st.chat_queue, 0) > 0 then
+      ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [
+        if count(st.chat_conv_id) > 0 then ui_badge("info", "Conv: " + slice(st.chat_conv_id, 0, 12)) else ui_none(),
+        if lc_vo_list_len(st.chat_queue, 0) > 0 then ui_badge("warn", "Fila: " + str(lc_vo_list_len(st.chat_queue, 0))) else ui_none(),
+        if lc_vo_list_len(st.chat_queue, 0) > 0 then ui_button_quiet([ui_click(act("chat-queue-clear"))], "Limpar Fila") else ui_none()
+      ])
+    else ui_none(),
+    if st.chat_attach_open == 1 then
+      ui_row([ui_gap(6), ui_align("center"), ui_pad2(8, 4), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_radius(8), ui_wrap()], [
+        ui_input([ui_id("chat-att-in"), ui_grow(1), ui_submit(act("chat-attach-add"))], "Caminho do arquivo para anexar...", st.chat_attach_draft, fn(s) => inp("chat-attach", s)),
+        ui_button([ui_click(act("chat-attach-add"))], "+ Anexar"),
+        ui_button_quiet([ui_click(act("chat-attach-clear"))], "Limpar"),
+        if st.chat_attachments != Nil then ui_quiet("Anexos: " + lc_vo_join_strs(st.chat_attachments, "")) else ui_none()
+      ])
+    else ui_none(),
+    if st.voice_open == 1 then
+      ui_row([ui_gap(6), ui_align("center"), ui_pad2(8, 4), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_radius(8), ui_wrap()], [
+        ui_badge("info", st.audio_status),
+        ui_input([ui_id("voice-file"), ui_grow(1)], "Caminho de áudio (.wav/.mp3) para transcrever via Whisper...", st.voice_file_draft, fn(s) => inp("voice-file", s)),
+        ui_button_main([ui_click(act("chat-voice-transcribe"))], if st.voice_job.active == 1 then "Transcrevendo..." else "Transcrever")
+      ])
+    else ui_none(),
     if st.ck_drawer_open == 1 then
       lc_ui_section_card("Checkpoints & Rewind -- Lane " + str(st.active_lane), "Snapshots persistidos em SQLite chat_checkpoints", [
         ui_row([ui_gap(8), ui_align("center")], [
@@ -171,19 +213,28 @@ fn lc_view_chat(st, cb) =
       ])
     else ui_none(),
     if st.term_dock_open == 1 then
-      ui_card([ui_height(220), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_gap(4), ui_pad(6)], [
-        ui_row([ui_gap(6), ui_align("center")], [
-          ui_label([ui_bold(), ui_size(11), ui_fg(tk_focus())], "TerminalDock (ConPTY Live)"),
+      ui_card([ui_height(240), ui_self("stretch"), ui_bg(tk_sunken()), ui_border(tk_border(), 1), ui_gap(4), ui_pad(6)], [
+        ui_row([ui_gap(4), ui_align("center"), ui_wrap()], [
+          ui_label([ui_bold(), ui_size(11), ui_fg(tk_focus())], "PTY"),
+          lc_ui_tab_btn(str(st.term_tab), "1", "T1", act("term-tab:1")),
+          lc_ui_tab_btn(str(st.term_tab), "2", "T2", act("term-tab:2")),
+          lc_ui_tab_btn(str(st.term_tab), "3", "T3", act("term-tab:3")),
+          lc_ui_tab_btn(str(st.term_tab), "4", "T4", act("term-tab:4")),
+          lc_ui_tab_btn(str(st.term_tab), "5", "T5", act("term-tab:5")),
+          lc_ui_tab_btn(str(st.term_tab), "6", "T6", act("term-tab:6")),
+          lc_ui_tab_btn(str(st.term_tab), "7", "T7", act("term-tab:7")),
+          lc_ui_tab_btn(str(st.term_tab), "8", "T8", act("term-tab:8")),
           ui_input([ui_id("term-cmd"), ui_grow(1), ui_submit(act("term-run-custom"))], "Comando (ex.: dir, git status, lume --version)...", st.term_cmd_draft, fn(s) => inp("term-cmd", s)),
-          ui_button_main([ui_click(act("term-run-custom"))], "Rodar Async"),
+          ui_button_main([ui_click(act("term-run-custom"))], "Rodar"),
           ui_button_quiet([ui_click(act("term-stop"))], "Kill"),
           ui_button_quiet([ui_click(act("term-clear"))], "Clear")
         ]),
-        ui_term_view([ui_grow(1), ui_self("stretch")], st.term, fn(b) => term_in(b))
+        ui_term_view([ui_grow(1), ui_self("stretch")], lc_vo_active_term(st), fn(b) => term_in(b))
       ])
     else ui_none(),
     ui_row([ui_gap(8), ui_align("center")], [
       ui_input([ui_id("chat-in"), ui_grow(1), ui_submit(act("chat-send"))], "Mensagem real para " + st.chat_provider + " (Lane " + str(st.active_lane) + ")...", st.chat_draft, fn(s) => inp("chat", s)),
+      if streaming then ui_button([ui_click(act("chat-send"))], "Enfileirar") else ui_none(),
       if streaming then ui_button([ui_click(act("chat-stop"))], "Parar") else ui_button_main([ui_click(act("chat-send"))], "Enviar")
     ])
   ])

@@ -208,24 +208,37 @@ fn lc_view_settings_real(st, cb) =
       ui_button([ui_click(act("toggle-theme"))], if st.dark_mode == 1 then "Tema Light" else "Tema Dark"),
       ui_button([ui_click(act("discover-clis-async"))], "Re-escanear CLIs")
     ]),
-    ui_row([ui_gap(6), ui_wrap()], [
-      lc_ui_tab_btn(st.set_tab, "geral", "Orquestrador & Geral", act("set-geral")),
+    ui_row([ui_gap(5), ui_wrap()], [
+      lc_ui_tab_btn(st.set_tab, "geral", "Orquestrador", act("set-geral")),
       lc_ui_tab_btn(st.set_tab, "canais", "Canais & Companion", act("set-canais")),
-      lc_ui_tab_btn(st.set_tab, "seg", "Segurança & Saúde", act("set-seg")),
-      lc_ui_tab_btn(st.set_tab, "sync", "Sync E2EE", act("set-sync"))
+      lc_ui_tab_btn(st.set_tab, "seg", "Segurança & TOTP", act("set-seg")),
+      lc_ui_tab_btn(st.set_tab, "sync", "Sync E2EE", act("set-sync")),
+      lc_ui_tab_btn(st.set_tab, "frota", "Frota & Licença", act("set-frota")),
+      lc_ui_tab_btn(st.set_tab, "diag", "Diagnóstico & Auto-Heal", act("set-diag"))
     ]),
     if st.set_tab == "canais" then
-      lc_ui_section_card("Web Companion HTTP + SSE + A2A", "Gerenciamento real de processo (lumeclaw-companion.exe)", [
-        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
-          ui_badge(if st.companion_job.active == 1 then "ok" else "warn", if st.companion_job.active == 1 then "RODANDO" else "PARADO"),
-          ui_input([ui_id("comp-port"), ui_width(100)], "18130", st.companion_port, fn(s) => inp("comp-port", s)),
-          if st.companion_job.active == 1 then
-            ui_button([ui_click(act("companion-stop"))], "Parar Companion")
-          else
-            ui_button_main([ui_click(act("companion-start"))], "Iniciar Companion")
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Web Companion HTTP + SSE + A2A", "Gerenciamento de processo (lumeclaw-companion.exe)", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_badge(if st.companion_job.active == 1 then "ok" else "warn", if st.companion_job.active == 1 then "RODANDO" else "PARADO"),
+            ui_input([ui_id("comp-port"), ui_width(100)], "18130", st.companion_port, fn(s) => inp("comp-port", s)),
+            ui_button([ui_click(act("companion-rotate-token"))], "Rotacionar Token"),
+            if st.companion_job.active == 1 then
+              ui_button([ui_click(act("companion-stop"))], "Parar Companion")
+            else
+              ui_button_main([ui_click(act("companion-start"))], "Iniciar Companion")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", if count(st.companion_job.buf) > 0 then st.companion_job.buf else "Companion idle.")
         ]),
-        ui_quiet("Usa COMPANION_TOKEN do OS Keychain (gera automaticamente se ausente). Rotas: /health, /.well-known/agent.json, /api/a2a/tasks, /metrics."),
-        ui_code_numbered([ui_self("stretch"), ui_height(110)], "text", if count(st.companion_job.buf) > 0 then st.companion_job.buf else "Companion idle.")
+        lc_ui_section_card("Canais Omnichannel (Flags SQLite + Tokens no Vault)", "Tokens são configurados exclusivamente no OS Keychain (aba Vault)", [
+          ui_row([ui_gap(8), ui_wrap()], [
+            ui_button([ui_click(act("ch-toggle:telegram"))], "Telegram: " + (if st.ch_telegram == 1 then "ON" else "OFF")),
+            ui_button([ui_click(act("ch-toggle:discord"))], "Discord: " + (if st.ch_discord == 1 then "ON" else "OFF")),
+            ui_button([ui_click(act("ch-toggle:slack"))], "Slack: " + (if st.ch_slack == 1 then "ON" else "OFF")),
+            ui_button([ui_click(act("ch-toggle:whatsapp"))], "WhatsApp: " + (if st.ch_whatsapp == 1 then "ON" else "OFF"))
+          ]),
+          ui_quiet("Nota: flags locais persistidas em settings; polling externo contínuo requer bot token válido no Vault.")
+        ])
       ])
     else if st.set_tab == "seg" then
       ui_col([ui_gap(10)], [
@@ -234,25 +247,57 @@ fn lc_view_settings_real(st, cb) =
             ui_badge(if st.ks_engaged == 1 then "danger" else "ok", if st.ks_engaged == 1 then "KILL SWITCH ATIVO" else "ARMED"),
             ui_button([ui_click(act("toggle-ks"))], if st.ks_engaged == 1 then "Liberar Kill Switch" else "Ativar Kill Switch"),
             ui_button([ui_click(act("toggle-lock"))], "Bloquear Sessão (Ctrl+L)"),
-            ui_button_main([ui_click(act("diag-export"))], "Exportar diagnostics.json")
+            ui_button([ui_click(act("set-adv-toggle"))], "Adversarial Guard: " + (if st.set_adv_guard == 1 then "ON" else "OFF"))
           ])
         ]),
-        lc_ui_section_card("Saúde do Sistema", "Sondagem real Win32 / Hardware / SQLite", [
-          ui_text("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | CPU cores: " + str(st.cores) + " | Elevado: " + (if st.elevated == 1 then "sim" else "não")),
-          ui_text("Banco SQLite: " + st.db_path + " | Áudio: " + st.audio_status),
-          ui_text("CLIs encontrados: " + str(st.providers_found) + (if st.cli_job.active == 1 then " (escaneando...)" else ""))
+        lc_ui_section_card("Autenticação em 2 Fatores — TOTP RFC 6238 (SHA-1 / 30s)", "Segredo armazenado exclusivamente no OS Keychain (TOTP_SECRET_B32)", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_badge(if st.totp_enabled == 1 then "ok" else "warn", if st.totp_enabled == 1 then "TOTP ON" else "TOTP OFF"),
+            ui_button([ui_click(act("totp-gen"))], "Gerar Segredo"),
+            ui_input([ui_id("totp-code"), ui_width(120)], "000000", st.totp_code_draft, fn(s) => inp("totp-code", s)),
+            ui_button_main([ui_click(act("totp-enable"))], "Validar & Ativar"),
+            ui_button_quiet([ui_click(act("totp-disable"))], "Desativar")
+          ]),
+          if count(st.totp_uri) > 0 then ui_code_numbered([ui_self("stretch"), ui_height(55)], "text", st.totp_uri) else ui_none(),
+          if count(st.totp_status) > 0 then ui_quiet(st.totp_status) else ui_none()
+        ]),
+        lc_ui_section_card("Reset de Fábrica (2 cliques)", "Limpa settings temporários de conversa/UI (mantém auth e ledger)", [
+          ui_button_quiet([ui_click(act("settings-factory-reset"))], if st.factory_reset_confirm == 1 then "CONFIRMAR Reset" else "Factory Reset")
         ])
       ])
     else if st.set_tab == "sync" then
-      lc_ui_section_card("Teste Real E2EE Sync (X25519 + AES-256-GCM)", "Constrói e verifica bundle assinado via live_sync_engine.src", [
-        ui_row([ui_gap(8)], [
+      lc_ui_section_card("Sync E2EE Multi-PC (X25519 + AES-256-GCM)", "Constrói e verifica bundle assinado via live_sync_engine.src", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_input([ui_id("sync-peers"), ui_grow(1)], "Dell-G3,NOTACER,950NBK", st.set_sync_peers, fn(s) => inp("sync-peers", s)),
+          ui_button([ui_click(act("sync-peers-save"))], "Salvar Peers"),
           ui_button_main([ui_click(act("sync-e2ee-test"))], "Testar Roundtrip E2EE Agora")
         ]),
         ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.sync_test_result)
       ])
+    else if st.set_tab == "frota" then
+      lc_ui_section_card("Frota ODSI, Pacotes & Licença", "Manifesto real via lumeclaw-release.exe --manifest-all", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_button_main([ui_click(act("fleet-check"))], "Verificar Manifest Frota"),
+          ui_badge("info", "Ed25519 kid: 1494178398f756ce"),
+          ui_badge("ok", "Pacotes: " + st.mod_packs_str)
+        ]),
+        ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.fleet_status)
+      ])
+    else if st.set_tab == "diag" then
+      lc_ui_section_card("Diagnóstico & Auto-Heal", "Sondagem Win32 / SQLite / Integridade", [
+        ui_row([ui_gap(8), ui_wrap()], [
+          ui_button_main([ui_click(act("auto-heal"))], "Auto-Heal Agora"),
+          ui_button([ui_click(act("diag-export"))], "Exportar diagnostics.json"),
+          ui_button([ui_click(act("discover-clis-async"))], "Re-escanear CLIs")
+        ]),
+        ui_text("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | CPU cores: " + str(st.cores) + " | Elevado: " + (if st.elevated == 1 then "sim" else "não")),
+        ui_text("Banco SQLite: " + st.db_path + " | Áudio: " + st.audio_status),
+        ui_text("CLIs encontrados: " + str(st.providers_found) + (if st.cli_job.active == 1 then " (escaneando...)" else "")),
+        if count(st.heal_status) > 0 then ui_code_numbered([ui_self("stretch"), ui_height(90)], "text", st.heal_status) else ui_none()
+      ])
     else
       ui_col([ui_gap(10)], [
-        lc_ui_section_card("Provedor & Modelo Padrão (13 opções)", "Persistidos em SQLite; chaves lidas exclusivamente do OS Keychain", [
+        lc_ui_section_card("Provedor & Modelo Padrão (16 opções)", "Persistidos em SQLite; chaves lidas exclusivamente do OS Keychain", [
           ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
             ui_select([ui_width(185)], prov_opts, st.chat_provider, fn(v) => inp("chat-provider", v)),
             ui_input([ui_id("oll-mod"), ui_width(180)], "qwen2.5:7b", st.ollama_model, fn(s) => inp("ollama-model", s)),
@@ -264,6 +309,15 @@ fn lc_view_settings_real(st, cb) =
             ui_button([ui_click(act("prov-test:" + st.chat_provider))], "Testar Conexão Agora")
           ])
         ]),
+        lc_ui_section_card("Compaction, Swarm, Dreaming & Voz", "Parâmetros persistidos em SQLite settings", [
+          ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+            ui_field_box("Compaction msgs", ui_input([ui_id("st-cmp"), ui_width(90)], "40", st.set_compact_max, fn(s) => inp("set-compact", s))),
+            ui_field_box("Swarm workers", ui_input([ui_id("st-swm"), ui_width(90)], "4", st.set_swarm_max, fn(s) => inp("set-swarm", s))),
+            ui_field_box("Dreaming (min)", ui_input([ui_id("st-drm"), ui_width(90)], "60", st.set_dream_iv, fn(s) => inp("set-dream", s))),
+            ui_field_box("STT Voz", ui_input([ui_id("st-voz"), ui_width(110)], "openai", st.set_voice_prov, fn(s) => inp("set-voice", s))),
+            ui_button_main([ui_click(act("set-save-orq"))], "Salvar Parâmetros")
+          ])
+        ]),
         lc_ui_section_card("Teto de Gasto Diário & CLIs Detectados", "Budget Guard em centavos USD (ex.: 500 = $5.00/dia)", [
           ui_row([ui_gap(8), ui_align("center")], [
             ui_input([ui_id("cap-set"), ui_width(140)], "500", st.daily_cap_draft, fn(s) => inp("daily-cap", s)),
@@ -271,7 +325,7 @@ fn lc_view_settings_real(st, cb) =
             ui_spacer(),
             ui_badge("info", if st.cli_job.active == 1 then "Escaneando PATH..." else str(st.providers_found) + " CLIs")
           ]),
-          ui_code_numbered([ui_self("stretch"), ui_height(130)], "json", st.cli_discovery_json)
+          ui_code_numbered([ui_self("stretch"), ui_height(110)], "json", st.cli_discovery_json)
         ])
       ])
   ])

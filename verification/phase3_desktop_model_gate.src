@@ -1,5 +1,5 @@
 ## verification/phase3_desktop_model_gate.src -- Phase 3 pure-Lume desktop
-## model gate unifying layout_engine, app_state, and win32_contracts (132/132).
+## model gate unifying layout_engine, app_state, and win32_contracts.
 use std/json
 use desktop/gui/layout_engine
 use desktop/gui/app_state
@@ -14,7 +14,7 @@ fn lc_p3m_report() -> str =
     jv_field("app", jv_str("LUMECLAW")),
     jv_field("phase", jv_str("3-desktop-models")),
     jv_field("module_count", jv_int(lc_p3m_module_count())),
-    jv_field("total_verified_files", jv_int(132)),
+    jv_field("desktop_pages", jv_int(lc_ui_page_count())),
     jv_field("split_conservation_ok", jv_bool(lc_ui_main_width(1920, 260, 320) + 260 + 320 == 1920)),
     jv_field("sidebar_groups", jv_int(lc_ui_sidebar_group_count())),
     jv_field("palette_commands", jv_int(lc_ui_palette_count())),

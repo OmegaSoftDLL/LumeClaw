@@ -290,17 +290,21 @@ fn lc_aie_provider_test_json(provider: str, base_url: str, vault_key: str) -> st
             jv_field("err", jv_str(if r.status >= 200 and r.status < 300 then "" else slice(lc_redact_text(r.body), 0, 200)))
           ]))
 
-priv fn lc_aie_emit_footer(ok: int, tin: int, tout: int, reported: int, err: str) -> str =
+priv fn lc_aie_emit_footer_cid(ok: int, tin: int, tout: int, reported: int, err: str, conv_id: str) -> str =
   let j = json_write(jv_obj([
     jv_field("ok", jv_bool(ok == 1)),
     jv_field("tokens_in", jv_int(tin)),
     jv_field("tokens_out", jv_int(tout)),
     jv_field("usage_reported", jv_bool(reported == 1)),
+    jv_field("conversation_id", jv_str(conv_id)),
     jv_field("err", jv_str(lc_redact_text(err)))
   ])) in
   let e1 = emit("\n__LC_USAGE__:" + j + "\n") in
   let f1 = flush() in
   ""
+
+priv fn lc_aie_emit_footer(ok: int, tin: int, tout: int, reported: int, err: str) -> str =
+  lc_aie_emit_footer_cid(ok, tin, tout, reported, err, "")
 
 priv fn lc_aie_safe_mode(mode: str) -> str =
     if mode == "plan" then
@@ -423,17 +427,69 @@ fn lc_aie_safe_path(p: str) -> int =
     let n = count(p) in
     if n == 0 then 0 else lc_aie_safe_path_go(p, 0, n)
 
+## Parse one JSONL event line from Codex CLI (codex exec --json -).
+fn lc_aie_parse_codex_json_line(line: str) =
+  let p = json_parse(line) in
+  if not p.ok then
+    {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: "", is_result: 0}
+  else
+    let ev = json_str(json_get(p.value, "type")) in
+    if ev == "item.completed" then
+      let it = json_get(p.value, "item") in
+      let itype = json_str(json_get(it, "type")) in
+      if itype == "agent_message" then
+        {delta: json_str(json_get(it, "text")), final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: "", is_result: 0}
+      else
+        {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: "", is_result: 0}
+    else if ev == "turn.completed" then
+      let u = json_get(p.value, "usage") in
+      let tin = json_int(json_get(u, "input_tokens")) in
+      let tout = json_int(json_get(u, "output_tokens")) in
+      let rep = if tin > 0 or tout > 0 then 1 else 0 in
+      {delta: "", final_text: "", tin: tin, tout: tout, rep: rep, err: "", conv_id: "", is_result: 1}
+    else if ev == "turn.failed" or ev == "error" then
+      let m1 = json_str(json_get(p.value, "message")) in
+      let m2 = json_str(json_get(json_get(p.value, "error"), "message")) in
+      {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: if count(m2) > 0 then m2 else m1, conv_id: "", is_result: 1}
+    else
+      {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: json_str(json_get(p.value, "thread_id")), is_result: 0}
+
+## Parse one JSONL event line from Grok CLI (grok --output-format stream-json).
+fn lc_aie_parse_grok_json_line(line: str) =
+  let p = json_parse(line) in
+  if not p.ok then
+    {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: "", is_result: 0}
+  else
+    let ev = json_str(json_get(p.value, "type")) in
+    if ev == "assistant" then
+      let txt = json_str(json_get(json_at(json_get(json_get(p.value, "message"), "content"), 0), "text")) in
+      {delta: txt, final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: json_str(json_get(p.value, "session_id")), is_result: 0}
+    else if ev == "result" then
+      let u = json_get(p.value, "usage") in
+      let i1 = json_int(json_get(u, "inputTokens")) in
+      let i2 = json_int(json_get(u, "input_tokens")) in
+      let o1 = json_int(json_get(u, "outputTokens")) in
+      let o2 = json_int(json_get(u, "output_tokens")) in
+      let tin = if i1 > 0 then i1 else i2 in
+      let tout = if o1 > 0 then o1 else o2 in
+      let rep = if tin > 0 or tout > 0 then 1 else 0 in
+      let is_err = json_bool(json_get(p.value, "is_error")) in
+      let res_txt = json_str(json_get(p.value, "result")) in
+      {delta: "", final_text: if is_err then "" else res_txt, tin: tin, tout: tout, rep: rep, err: if is_err then res_txt else "", conv_id: json_str(json_get(p.value, "session_id")), is_result: 1}
+    else
+      {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: json_str(json_get(p.value, "session_id")), is_result: 0}
+
 ## Build Codex command line reading prompt from private file via stdin redirect
-## (keeps prompt body completely off argv).
+## with structured JSONL output and stderr warnings suppressed (zero prompt on argv).
 fn lc_aie_build_codex_cmdline(resolved: str, prompt_file: str) -> str =
     if os_platform() == "windows" then
-        "cmd /c \"\"" + resolved + "\" exec --skip-git-repo-check - < \"" + prompt_file + "\"\""
+        "cmd /c \"\"" + resolved + "\" exec --skip-git-repo-check --json - < \"" + prompt_file + "\" 2>nul\""
     else
-        "sh -c '\"" + resolved + "\" exec --skip-git-repo-check - < \"" + prompt_file + "\"'"
+        "sh -c '\"" + resolved + "\" exec --skip-git-repo-check --json - < \"" + prompt_file + "\" 2>/dev/null'"
 
-## Build Grok command line using native --prompt-file (keeps prompt off argv).
+## Build Grok command line using native --prompt-file + stream-json (zero prompt on argv).
 fn lc_aie_build_grok_cmdline(resolved: str, prompt_file: str) -> str =
-    lc_aie_q(resolved) + " --prompt-file " + lc_aie_q(prompt_file) + " --output-format plain"
+    lc_aie_q(resolved) + " --prompt-file " + lc_aie_q(prompt_file) + " --output-format stream-json"
 
 ## Build AGY CLI command line; omits --model/--effort for default/auto because
 ## agy 1.6.2 rejects --model "auto" and --effort on unknown/default models.
@@ -445,39 +501,73 @@ fn lc_aie_build_agy_cmdline(resolved: str, model: str, workdir: str, effort: str
     let with_mdl = if explicit_mdl then base + " --model " + lc_aie_q(model) + " --effort " + lc_aie_q(lc_aie_safe_effort(effort)) else base in
     if count(conv_id) > 0 then with_mdl + " --conversation " + lc_aie_q(conv_id) else with_mdl
 
-priv fn lc_aie_emit_agy_lines_go(xs, ftxt: str, tin: int, tout: int, rep: int, err: str, emitted: int, got_res: int) = match xs
-    Nil => {ftxt: ftxt, tin: tin, tout: tout, rep: rep, err: err, emitted: emitted, got_res: got_res}
+## Parse one JSONL event line from Kimi CLI (kimi -p ... --output-format stream-json).
+fn lc_aie_parse_kimi_json_line(line: str) =
+  let p = json_parse(line) in
+  if not p.ok then
+    {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: "", is_result: 0}
+  else
+    let role = json_str(json_get(p.value, "role")) in
+    let ev = json_str(json_get(p.value, "type")) in
+    let cid = json_str(json_get(p.value, "session_id")) in
+    if role == "meta" or ev == "system.version" then
+      {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: cid, is_result: 0}
+    else if role == "assistant" or ev == "assistant" then
+      let c1 = json_str(json_get(p.value, "content")) in
+      let c2 = json_str(json_get(p.value, "text")) in
+      let txt = if count(c1) > 0 then c1 else c2 in
+      {delta: txt, final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: cid, is_result: 0}
+    else if ev == "result" or ev == "error" then
+      let u = json_get(p.value, "usage") in
+      let tin = json_int(json_get(u, "input_tokens")) in
+      let tout = json_int(json_get(u, "output_tokens")) in
+      let rep = if tin > 0 or tout > 0 then 1 else 0 in
+      let er = if ev == "error" then json_str(json_get(p.value, "message")) else json_str(json_get(p.value, "error")) in
+      let ft = if ev == "result" then json_str(json_get(p.value, "result")) else "" in
+      {delta: "", final_text: ft, tin: tin, tout: tout, rep: rep, err: er, conv_id: cid, is_result: 1}
+    else
+      {delta: "", final_text: "", tin: 0, tout: 0, rep: 0, err: "", conv_id: cid, is_result: 0}
+
+priv fn lc_aie_parse_jsonl_by_kind(kind: str, ln: str) =
+    if kind == "codex" then lc_aie_parse_codex_json_line(ln)
+    else if kind == "grok" then lc_aie_parse_grok_json_line(ln)
+    else if kind == "kimi" then lc_aie_parse_kimi_json_line(ln)
+    else lc_aie_parse_agy_stream_line(ln)
+
+priv fn lc_aie_emit_jsonl_go(kind: str, xs, ftxt: str, tin: int, tout: int, rep: int, err: str, cid: str, emitted: int, got_res: int) = match xs
+    Nil => {ftxt: ftxt, tin: tin, tout: tout, rep: rep, err: err, cid: cid, emitted: emitted, got_res: got_res}
     Cons(ln, rest) =>
-        if count(ln) == 0 then lc_aie_emit_agy_lines_go(rest, ftxt, tin, tout, rep, err, emitted, got_res)
+        if count(ln) == 0 then lc_aie_emit_jsonl_go(kind, rest, ftxt, tin, tout, rep, err, cid, emitted, got_res)
         else
-            let r = lc_aie_parse_agy_stream_line(ln) in
+            let r = lc_aie_parse_jsonl_by_kind(kind, ln) in
             let em_now = if count(r.delta) > 0 then (let d = lc_redact_text(r.delta) in let e1 = emit(d) in let f1 = flush() in 1) else 0 in
             let n_in = if r.tin > 0 then r.tin else tin in
             let n_out = if r.tout > 0 then r.tout else tout in
             let n_rep = if r.rep == 1 then 1 else rep in
             let n_ft = if count(r.final_text) > 0 then r.final_text else ftxt in
             let n_er = if count(r.err) > 0 then r.err else err in
+            let n_cid = if count(r.conv_id) > 0 then r.conv_id else cid in
             let n_gr = if r.is_result == 1 then 1 else got_res in
-            lc_aie_emit_agy_lines_go(rest, n_ft, n_in, n_out, n_rep, n_er, emitted + em_now, n_gr)
+            lc_aie_emit_jsonl_go(kind, rest, n_ft, n_in, n_out, n_rep, n_er, n_cid, emitted + em_now, n_gr)
 
-priv fn lc_aie_pty_stream_agy(p, pending: str, ftxt: str, tin: int, tout: int, rep: int, err: str, emitted: int, tries: int) =
+priv fn lc_aie_pty_stream_jsonl(p, kind: str, pending: str, ftxt: str, tin: int, tout: int, rep: int, err: str, cid: str, emitted: int, tries: int) =
     let chunk = lc_aie_strip_ansi(pty_read_max(p, 16384)) in
     let sp = lc_aie_split_complete_lines(pending + chunk) in
-    let st = lc_aie_emit_agy_lines_go(sp.lines, ftxt, tin, tout, rep, err, emitted, 0) in
+    let st = lc_aie_emit_jsonl_go(kind, sp.lines, ftxt, tin, tout, rep, err, cid, emitted, 0) in
     let w = pty_wait(p) in
     if st.got_res == 1 or w.done == 1 or tries <= 0 then
         let tail_raw = lc_aie_strip_ansi(pty_read_max(p, 16384)) in
         let last_all = sp.rest + tail_raw in
         let sp2 = lc_aie_split_complete_lines(last_all + "\n") in
-        let st2 = lc_aie_emit_agy_lines_go(sp2.lines, st.ftxt, st.tin, st.tout, st.rep, st.err, st.emitted, st.got_res) in
+        let st2 = lc_aie_emit_jsonl_go(kind, sp2.lines, st.ftxt, st.tin, st.tout, st.rep, st.err, st.cid, st.emitted, st.got_res) in
         let cl = pty_close(p) in
         let em_fin = if st2.emitted == 0 and count(st2.ftxt) > 0 then (let d = lc_redact_text(st2.ftxt) in let e1 = emit(d) in let f1 = flush() in 1) else 0 in
         let ok = if (st2.emitted + em_fin) > 0 and count(st2.err) == 0 then 1 else 0 in
-        let tout_err = if tries <= 0 and ok == 0 and count(st2.err) == 0 then "Timeout aguardando resposta do agy CLI (120s)" else st2.err in
-        {ok: ok, tin: st2.tin, tout: st2.tout, rep: st2.rep, err: tout_err}
+        let tout_err = if tries <= 0 and ok == 0 and count(st2.err) == 0 then "Timeout aguardando resposta do CLI (120s)" else st2.err in
+        {ok: ok, tin: st2.tin, tout: st2.tout, rep: st2.rep, cid: st2.cid, err: tout_err}
     else
         let z = os_sleep_ms(25) in
-        lc_aie_pty_stream_agy(p, sp.rest, st.ftxt, st.tin, st.tout, st.rep, st.err, st.emitted, tries - 1)
+        lc_aie_pty_stream_jsonl(p, kind, sp.rest, st.ftxt, st.tin, st.tout, st.rep, st.err, st.cid, st.emitted, tries - 1)
 
 priv fn lc_aie_pty_stream_raw(p, emitted: int, tries: int) =
     let raw = pty_read_max(p, 16384) in
@@ -513,7 +603,7 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
         lc_aie_emit_footer(0, 0, 0, 0, "CLI agy (Antigravity) não encontrado no PATH")
       else
         let cmd = lc_aie_build_agy_cmdline(resolved, model, workdir, effort, mode, conv_id) in
-        let p = pty_run(cmd, 120, 30) in
+        let p = pty_run(cmd, 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar agy CLI via PTY: " + resolved)
@@ -521,8 +611,8 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
           let z0 = os_sleep_ms(150) in
           let req_j = json_write(jv_obj([jv_field("event", jv_str("user")), jv_field("message", jv_obj([jv_field("content", jv_str(prompt))]))])) + "\r\n" in
           let wr = pty_write(p, req_j) in
-          let rs = lc_aie_pty_stream_agy(p, "", "", 0, 0, 0, "", 0, 4800) in
-          lc_aie_emit_footer(rs.ok, rs.tin, rs.tout, rs.rep, rs.err)
+          let rs = lc_aie_pty_stream_jsonl(p, "agy", "", "", 0, 0, 0, "", "", 0, 4800) in
+          lc_aie_emit_footer_cid(rs.ok, rs.tin, rs.tout, rs.rep, rs.err, rs.cid)
     else if provider == "codex" then
       let resolved = lc_aie_win_path(hio_resolve("codex")) in
       let pf_w = lc_aie_win_path(prompt_file) in
@@ -531,38 +621,38 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
       else if lc_aie_safe_path(resolved) != 1 or lc_aie_safe_path(pf_w) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "Caminho inválido para codex CLI")
       else
-        let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w), 120, 30) in
+        let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w), 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar codex CLI via PTY: " + resolved)
         else
-          let rs = lc_aie_pty_stream_raw(p, 0, 4800) in
-          lc_aie_emit_footer(rs.ok, 0, 0, 0, rs.err)
+          let rs = lc_aie_pty_stream_jsonl(p, "codex", "", "", 0, 0, 0, "", "", 0, 4800) in
+          lc_aie_emit_footer_cid(rs.ok, rs.tin, rs.tout, rs.rep, rs.err, rs.cid)
     else if provider == "grok-cli" then
       let resolved = lc_aie_win_path(hio_resolve("grok")) in
       let pf_w = lc_aie_win_path(prompt_file) in
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: grok")
       else
-        let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w), 120, 30) in
+        let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w), 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: grok")
         else
-          let rs = lc_aie_pty_stream_raw(p, 0, 4800) in
-          lc_aie_emit_footer(rs.ok, 0, 0, 0, rs.err)
+          let rs = lc_aie_pty_stream_jsonl(p, "grok", "", "", 0, 0, 0, "", "", 0, 4800) in
+          lc_aie_emit_footer_cid(rs.ok, rs.tin, rs.tout, rs.rep, rs.err, rs.cid)
     else if provider == "kimi-cli" then
       let resolved = lc_aie_win_path(hio_resolve("kimi")) in
       if fs_path_exists(resolved) != 1 then
         lc_aie_emit_footer(0, 0, 0, 0, "CLI não encontrado no PATH: kimi")
       else
-        let p = pty_run(lc_aie_q(resolved) + " -p " + lc_aie_q(prompt), 120, 30) in
+        let p = pty_run(lc_aie_q(resolved) + " -p " + lc_aie_q(prompt) + " --output-format stream-json", 4096, 30) in
         if p.ok != 1 then
           let cl = pty_close(p) in
           lc_aie_emit_footer(0, 0, 0, 0, "Falha ao iniciar CLI via PTY: kimi")
         else
-          let rs = lc_aie_pty_stream_raw(p, 0, 4800) in
-          lc_aie_emit_footer(rs.ok, 0, 0, 0, rs.err)
+          let rs = lc_aie_pty_stream_jsonl(p, "kimi", "", "", 0, 0, 0, "", "", 0, 4800) in
+          lc_aie_emit_footer_cid(rs.ok, rs.tin, rs.tout, rs.rep, rs.err, rs.cid)
     else
       let vk = if count(vault_key) > 0 then vault_key else lc_aie_default_vault_key(provider) in
       let g = if count(vk) > 0 then lc_vault_get(vk) else {ok: 0, value: "", err: ""} in
@@ -598,12 +688,113 @@ fn lc_aie_chat_stream_exec(provider: str, model: str, base_url: str, vault_key: 
           let sr = lc_stream_sse_emit("POST", url, hdrs, body, lc_aie_parse_provider_for_sse(provider), allow_lan, 60000, 1500) in
           lc_aie_emit_footer(if sr.ok == 1 and count(sr.text) > 0 then 1 else 0, sr.tokens_in, sr.tokens_out, sr.usage_reported, sr.err)
 
+priv fn lc_aie_collect_jsonl_go(kind: str, xs, acc: str, ftxt: str, tin: int, tout: int, rep: int, err: str, cid: str, got_res: int) = match xs
+    Nil => {acc: acc, ftxt: ftxt, tin: tin, tout: tout, rep: rep, err: err, cid: cid, got_res: got_res}
+    Cons(ln, rest) =>
+        if count(ln) == 0 then lc_aie_collect_jsonl_go(kind, rest, acc, ftxt, tin, tout, rep, err, cid, got_res)
+        else
+            let r = lc_aie_parse_jsonl_by_kind(kind, ln) in
+            let n_acc = if count(r.delta) > 0 then acc + r.delta else acc in
+            let n_in = if r.tin > 0 then r.tin else tin in
+            let n_out = if r.tout > 0 then r.tout else tout in
+            let n_rep = if r.rep == 1 then 1 else rep in
+            let n_ft = if count(r.final_text) > 0 then r.final_text else ftxt in
+            let n_er = if count(r.err) > 0 then r.err else err in
+            let n_cid = if count(r.conv_id) > 0 then r.conv_id else cid in
+            let n_gr = if r.is_result == 1 then 1 else got_res in
+            lc_aie_collect_jsonl_go(kind, rest, n_acc, n_ft, n_in, n_out, n_rep, n_er, n_cid, n_gr)
+
+priv fn lc_aie_pty_collect_jsonl(p, kind: str, pending: str, acc: str, ftxt: str, tin: int, tout: int, rep: int, err: str, cid: str, tries: int) =
+    let chunk = lc_aie_strip_ansi(pty_read_max(p, 16384)) in
+    let sp = lc_aie_split_complete_lines(pending + chunk) in
+    let st = lc_aie_collect_jsonl_go(kind, sp.lines, acc, ftxt, tin, tout, rep, err, cid, 0) in
+    let w = pty_wait(p) in
+    if st.got_res == 1 or w.done == 1 or tries <= 0 then
+        let tail_raw = lc_aie_strip_ansi(pty_read_max(p, 16384)) in
+        let sp2 = lc_aie_split_complete_lines(sp.rest + tail_raw + "\n") in
+        let st2 = lc_aie_collect_jsonl_go(kind, sp2.lines, st.acc, st.ftxt, st.tin, st.tout, st.rep, st.err, st.cid, st.got_res) in
+        let cl = pty_close(p) in
+        let body = lc_redact_text(if count(st2.acc) > 0 then st2.acc else st2.ftxt) in
+        let ok = if count(body) > 0 and count(st2.err) == 0 then 1 else 0 in
+        let tout_err = if tries <= 0 and ok == 0 and count(st2.err) == 0 then "Timeout aguardando resposta do CLI (120s)" else st2.err in
+        {ok: ok, text: body, tin: st2.tin, tout: st2.tout, rep: st2.rep, cid: st2.cid, err: lc_redact_text(tout_err)}
+    else
+        let z = os_sleep_ms(25) in
+        lc_aie_pty_collect_jsonl(p, kind, sp.rest, st.acc, st.ftxt, st.tin, st.tout, st.rep, st.err, st.cid, tries - 1)
+
+priv fn lc_aie_cli_collect_json(provider: str, res) -> str =
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(res.ok == 1)),
+    jv_field("provider", jv_str(provider)),
+    jv_field("text", jv_str(res.text)),
+    jv_field("tokens_in", jv_int(res.tin)),
+    jv_field("tokens_out", jv_int(res.tout)),
+    jv_field("usage_reported", jv_bool(res.rep == 1)),
+    jv_field("conversation_id", jv_str(res.cid)),
+    jv_field("err", jv_str(res.err))
+  ]))
+
 ## Backwards-compatible non-streaming JSON execution (--ai-chat).
 fn lc_aie_chat_exec(provider: str, model: str, base_url: str, vault_key: str, prompt_file: str) -> str =
   if fs_path_exists(prompt_file) != 1 then
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Arquivo de prompt não encontrado: " + prompt_file))]))
   else if provider == "agy" then
-    let st = lc_aie_chat_stream_exec(provider, model, base_url, vault_key, prompt_file, ".", "medium", "auto", "") in st
+    let prompt = fs_read_file(prompt_file) in
+    let resolved = lc_aie_win_path(hio_resolve("agy")) in
+    if count(prompt) == 0 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("agy")), jv_field("err", jv_str("Prompt vazio"))]))
+    else if fs_path_exists(resolved) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("agy")), jv_field("err", jv_str("CLI agy (Antigravity) não encontrado no PATH"))]))
+    else
+      let p = pty_run(lc_aie_build_agy_cmdline(resolved, model, ".", "medium", "auto", ""), 4096, 30) in
+      if p.ok != 1 then
+        let cl = pty_close(p) in
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("agy")), jv_field("err", jv_str("Falha ao iniciar agy CLI via PTY: " + resolved))]))
+      else
+        let z0 = os_sleep_ms(150) in
+        let req_j = json_write(jv_obj([jv_field("event", jv_str("user")), jv_field("message", jv_obj([jv_field("content", jv_str(prompt))]))])) + "\r\n" in
+        let wr = pty_write(p, req_j) in
+        lc_aie_cli_collect_json("agy", lc_aie_pty_collect_jsonl(p, "agy", "", "", "", 0, 0, 0, "", "", 4800))
+  else if provider == "codex" then
+    let resolved = lc_aie_win_path(hio_resolve("codex")) in
+    let pf_w = lc_aie_win_path(prompt_file) in
+    if fs_path_exists(resolved) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("codex")), jv_field("err", jv_str("Codex CLI não encontrado no PATH"))]))
+    else if lc_aie_safe_path(resolved) != 1 or lc_aie_safe_path(pf_w) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("codex")), jv_field("err", jv_str("Caminho inválido para codex CLI"))]))
+    else
+      let p = pty_run(lc_aie_build_codex_cmdline(resolved, pf_w), 4096, 30) in
+      if p.ok != 1 then
+        let cl = pty_close(p) in
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("codex")), jv_field("err", jv_str("Falha ao iniciar codex CLI via PTY: " + resolved))]))
+      else
+        lc_aie_cli_collect_json("codex", lc_aie_pty_collect_jsonl(p, "codex", "", "", "", 0, 0, 0, "", "", 4800))
+  else if provider == "grok-cli" then
+    let resolved = lc_aie_win_path(hio_resolve("grok")) in
+    let pf_w = lc_aie_win_path(prompt_file) in
+    if fs_path_exists(resolved) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("grok-cli")), jv_field("err", jv_str("CLI não encontrado no PATH: grok"))]))
+    else
+      let p = pty_run(lc_aie_build_grok_cmdline(resolved, pf_w), 4096, 30) in
+      if p.ok != 1 then
+        let cl = pty_close(p) in
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("grok-cli")), jv_field("err", jv_str("Falha ao iniciar CLI via PTY: grok"))]))
+      else
+        lc_aie_cli_collect_json("grok-cli", lc_aie_pty_collect_jsonl(p, "grok", "", "", "", 0, 0, 0, "", "", 4800))
+  else if provider == "kimi-cli" then
+    let prompt = fs_read_file(prompt_file) in
+    let resolved = lc_aie_win_path(hio_resolve("kimi")) in
+    if count(prompt) == 0 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("kimi-cli")), jv_field("err", jv_str("Prompt vazio"))]))
+    else if fs_path_exists(resolved) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("kimi-cli")), jv_field("err", jv_str("CLI não encontrado no PATH: kimi"))]))
+    else
+      let p = pty_run(lc_aie_q(resolved) + " -p " + lc_aie_q(prompt) + " --output-format stream-json", 4096, 30) in
+      if p.ok != 1 then
+        let cl = pty_close(p) in
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str("kimi-cli")), jv_field("err", jv_str("Falha ao iniciar CLI via PTY: kimi"))]))
+      else
+        lc_aie_cli_collect_json("kimi-cli", lc_aie_pty_collect_jsonl(p, "kimi", "", "", "", 0, 0, 0, "", "", 4800))
   else
     let prompt = fs_read_file(prompt_file) in
     let vk = if count(vault_key) > 0 then vault_key else lc_aie_default_vault_key(provider) in
@@ -653,25 +844,52 @@ fn test_lc_aie_agy_provider_and_stream_parser() =
     let w_sh = fs_write_private(sh_p, "secret-token") in
     let rm_sh = lc_aie_shred_remove(sh_p) in
     let t_cli = json_parse(lc_aie_provider_test_json("agy", "", "")) in
+    let cx_msg = lc_aie_parse_codex_json_line("{\"type\":\"item.completed\",\"item\":{\"id\":\"item_3\",\"type\":\"agent_message\",\"text\":\"Oi! Tudo bem?\"}}") in
+    let cx_wrn = lc_aie_parse_codex_json_line("{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"error\",\"message\":\"ignored\",\"severity\":\"warning\"}}") in
+    let cx_use = lc_aie_parse_codex_json_line("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":20625,\"output_tokens\":9}}") in
+    let gk_msg = lc_aie_parse_grok_json_line("{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Oi! Tudo bem?\"}]}}") in
+    let gk_thk = lc_aie_parse_grok_json_line("{\"type\":\"thinking\",\"subtype\":\"delta\",\"text\":\"hidden\"}") in
+    let gk_res = lc_aie_parse_grok_json_line("{\"type\":\"result\",\"is_error\":false,\"result\":\"Oi! Tudo bem?\",\"usage\":{\"inputTokens\":63396,\"outputTokens\":64}}") in
+    let gk_txt = lc_aie_parse_grok_json_line("Hooks loaded with 1 error.") in
+    let km_meta = lc_aie_parse_kimi_json_line("{\"role\":\"meta\",\"type\":\"system.version\",\"version\":\"2.4.1\"}") in
+    let km_asst = lc_aie_parse_kimi_json_line("{\"role\":\"assistant\",\"content\":\"Oi Kimi\"}") in
+    let cx_tid = lc_aie_parse_codex_json_line("{\"type\":\"thread.started\",\"thread_id\":\"tid-99\"}") in
     let codex_cmd = lc_aie_build_codex_cmdline("C:\\bin\\codex.exe", "C:\\tmp\\lc_p.txt") in
     let grok_cmd = lc_aie_build_grok_cmdline("C:\\bin\\grok.exe", "C:\\tmp\\lc_p.txt") in
     let sp_bad1 = lc_aie_safe_path("C:\\tmp\\a&b.txt") == 0 in
     let sp_bad2 = lc_aie_safe_path("C:\\tmp\\a|b.txt") == 0 in
     let sp_ok = lc_aie_safe_path("C:\\tmp\\lc_p.txt") == 1 in
+    let col_agy = lc_aie_collect_jsonl_go("agy", [
+      "{\"event\":\"step_update\",\"step_update\":{\"text_delta\":\"Oi \"}}",
+      "{\"event\":\"step_update\",\"step_update\":{\"text_delta\":\"mundo\"}}",
+      "{\"event\":\"result\",\"conversation_id\":\"cid-agy-1\",\"result\":{\"response\":\"Oi mundo\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}}"
+    ], "", "", 0, 0, 0, "", "", 0) in
+    let col_cx = lc_aie_collect_jsonl_go("codex", [
+      "{\"type\":\"thread.started\",\"thread_id\":\"tid-cx-2\"}",
+      "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Pronto\"}}",
+      "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":55,\"output_tokens\":7}}"
+    ], "", "", 0, 0, 0, "", "", 0) in
     lc_aie_needs_key("agy") == 0 and lc_aie_is_process_cli("agy") == 1 and
     lc_aie_needs_key("kimi-cli") == 0 and lc_aie_needs_key("grok-cli") == 0 and
     lc_aie_default_base("agy") == "" and p_delta.delta == "Oi AGY" and
     p_res.final_text == "Done" and p_res.tin == 42 and p_res.tout == 19 and
     p_res.rep == 1 and p_res.is_result == 1 and
+    cx_msg.delta == "Oi! Tudo bem?" and cx_wrn.delta == "" and cx_wrn.err == "" and
+    cx_use.tin == 20625 and cx_use.tout == 9 and cx_use.rep == 1 and cx_use.is_result == 1 and
+    gk_msg.delta == "Oi! Tudo bem?" and gk_thk.delta == "" and gk_txt.delta == "" and
+    gk_res.final_text == "Oi! Tudo bem?" and gk_res.tin == 63396 and gk_res.tout == 64 and gk_res.rep == 1 and gk_res.is_result == 1 and
+    km_meta.delta == "" and km_asst.delta == "Oi Kimi" and cx_tid.conv_id == "tid-99" and
     wp_ok and
     str_find(cmd_c, "--conversation conv-42", 0) >= 0 and
     str_find(cmd_c, "--sandbox", 0) >= 0 and
     str_find(cmd_c, "--model", 0) < 0 and
     str_find(cmd_c, "--effort", 0) < 0 and
     str_find(cmd_m, "--model \"Gemini Helium (High)\"", 0) >= 0 and
-    str_find(codex_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and str_find(codex_cmd, "exec --skip-git-repo-check -", 0) >= 0 and
-    str_find(grok_cmd, "--prompt-file", 0) >= 0 and str_find(grok_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and
+    str_find(codex_cmd, "--json -", 0) >= 0 and str_find(codex_cmd, "C:\\tmp\\lc_p.txt", 0) >= 0 and
+    str_find(grok_cmd, "--prompt-file", 0) >= 0 and str_find(grok_cmd, "stream-json", 0) >= 0 and
     sp_bad1 and sp_bad2 and sp_ok and
+    col_agy.acc == "Oi mundo" and col_agy.tin == 10 and col_agy.tout == 2 and col_agy.rep == 1 and col_agy.got_res == 1 and
+    col_cx.acc == "Pronto" and col_cx.tin == 55 and col_cx.tout == 7 and col_cx.cid == "tid-cx-2" and col_cx.got_res == 1 and
     n_lines and sp.rest == "partial" and
     w_sh == 1 and rm_sh == 1 and fs_path_exists(sh_p) == 0 and
     t_cli.ok and json_str(json_get(t_cli.value, "mode")) == "binary-version-check"

@@ -38,17 +38,21 @@ fn lc_view_cog_real(st, cb) =
       lc_ui_tab_btn(st.cog_tab, "calibration", "Frota & Calibração", act("cog-cal"))
     ]),
     if st.cog_tab == "race" then
-      lc_ui_section_card("Worktree Race (Git Worktrees Reais)", "Executa `git worktree list` real no workspace ativo", [
-        ui_row([ui_gap(8)], [
-          ui_button_main([ui_click(act("git-worktree-list"))], "Listar Worktrees Reais")
+      lc_ui_section_card("Worktree Race (Git Worktrees Reais)", "Cria worktree temporário isolado, executa verificação e limpa ao terminar", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+          ui_input([ui_id("rc-cmd"), ui_grow(1)], "lume --version", st.race_cmd_draft, fn(s) => inp("race-cmd", s)),
+          ui_button_main([ui_click(act("race-run-real"))], if st.race_job.active == 1 then "Rodando..." else "Executar Race Real"),
+          ui_button([ui_click(act("git-worktree-list"))], "Listar Worktrees")
         ]),
         ui_code_numbered([ui_self("stretch"), ui_height(165)], "text", st.race_status)
       ])
     else if st.cog_tab == "darwin" then
-      lc_ui_section_card("Darwin-Gödel Evolver (Avaliação Real)", "Compara suites SQLite reais (eval_suites) -- sem botões 80%->86% fictícios", [
-        ui_row([ui_gap(8), ui_align("center")], [
+      lc_ui_section_card("Darwin-Gödel Evolver (Avaliação & Promoção)", "Registra hipótese, avalia via eval_suites e promove/reverte status em SQLite", [
+        ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
           ui_input([ui_id("dg-cand"), ui_grow(1)], "Hipótese de melhoria de prompt/regra...", st.dg_cand_draft, fn(s) => inp("dg-cand", s)),
-          ui_button_main([ui_click(act("dg-record-cand"))], "Registrar Candidato")
+          ui_button([ui_click(act("dg-record-cand"))], "Registrar"),
+          ui_button_main([ui_click(act("dg-eval-promote"))], "Avaliar & Promover"),
+          ui_button_quiet([ui_click(act("dg-rollback"))], "Rollback")
         ]),
         ui_code_numbered([ui_self("stretch"), ui_height(150)], "text", st.proc_cand_text)
       ])
@@ -70,10 +74,21 @@ fn lc_view_cog_real(st, cb) =
         ui_code_numbered([ui_self("stretch"), ui_height(155)], "json", st.mesh_status_json)
       ])
     else if st.cog_tab == "calibration" then
-      lc_ui_section_card("Frota & Calibração Real", "Baseado na telemetria viva de hardware, DB, gastos e erros", [
-        ui_text("RAM Livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | Cores: " + str(st.cores)),
-        ui_text("Turnos gravados (Tape): " + str(st.tape_count) + " | Falhas Auth: " + str(st.auth_failures) + " | Gasto Hoje: " + lc_ui_format_usd(st.spend_today)),
-        ui_text("Kill Switch: " + (if st.ks_engaged == 1 then "ENGAGED" else "ARMED") + " | DB: " + (if st.db_ok == 1 then "OK" else "ERR"))
+      ui_col([ui_gap(10)], [
+        lc_ui_section_card("Frota & Calibração", "Telemetria viva + propostas de calibração + manifest da frota", [
+          ui_text("RAM Livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | Cores: " + str(st.cores)),
+          ui_text("Turnos (Tape): " + str(st.tape_count) + " | Falhas Auth: " + str(st.auth_failures) + " | Gasto Hoje: " + lc_ui_format_usd(st.spend_today)),
+          ui_text("Kill Switch: " + (if st.ks_engaged == 1 then "ENGAGED" else "ARMED") + " | DB: " + (if st.db_ok == 1 then "OK" else "ERR")),
+          ui_row([ui_gap(8), ui_wrap()], [
+            ui_button([ui_click(act("cal-propose"))], "Gerar Proposta"),
+            ui_input([ui_id("cal-id"), ui_width(120)], "cp-...", st.cal_target_id, fn(s) => inp("cal-id", s)),
+            ui_button_main([ui_click(act("cal-approve"))], "Aprovar"),
+            ui_button_quiet([ui_click(act("cal-reject"))], "Rejeitar"),
+            ui_button([ui_click(act("fleet-check"))], "Manifest Frota")
+          ]),
+          ui_code_numbered([ui_self("stretch"), ui_height(85)], "text", st.cal_props_text),
+          ui_code_numbered([ui_self("stretch"), ui_height(85)], "json", st.fleet_status)
+        ])
       ])
     else
       lc_ui_section_card("Night Shift -- Varredura Real Multi-Workspace", "Escaneia arquivos, funções e linhas reais via repo_scanner_engine", [

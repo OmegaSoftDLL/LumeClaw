@@ -36,9 +36,9 @@ fn lc_w26_run_json() -> str =
     jv_field("checks_passed", jv_int(passed)),
     jv_field("checks_total", jv_int(8)),
     jv_field("lume_delivery", jv_str("2d58656a")),
-    jv_field("desktop_views", jv_int(12)),
-    jv_field("cli_commands", jv_int(23)),
-    jv_field("mcp_servers_live", jv_int(10)),
+    jv_field("desktop_views", jv_int(lc_ui_page_count())),
+    jv_field("cli_commands", jv_int(40)),
+    jv_field("mcp_servers_live", jv_int(18)),
     jv_field("status", jv_str(if ok == 1 then "ok" else "fail"))
   ]))
 

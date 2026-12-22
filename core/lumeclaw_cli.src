@@ -37,9 +37,10 @@ use protocols/mcp/catalog
 use protocols/a2a/live_a2a_client
 use protocols/sync/live_sync_engine
 use intelligence/code-intel/repo_scanner_engine
+use desktop/gui/seed_agents_data
 use core/security/redactor
 
-fn lc_cli_command_count() -> int = 37
+fn lc_cli_command_count() -> int = 40
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -103,7 +104,10 @@ fn lc_cli_help_json() -> str =
       jv_str("--git-revert <dir> <rel_path>"),
       jv_str("--git-worktrees <dir>"),
       jv_str("--ambient-snapshot"),
-      jv_str("--otlp-push <db_path> <url>")
+      jv_str("--otlp-push <db_path> <url>"),
+      jv_str("--audio-transcribe <audio_path> [provider]"),
+      jv_str("--race-worktree <repo_dir> <tag> <verify_cmd>"),
+      jv_str("--seed-agents <db_path>")
     ]))
   ]))
 
@@ -360,6 +364,65 @@ fn lc_cli_otlp_push_json(db_path: str, url: str) -> str =
         jv_field("err", jv_str(lc_redact_text(r.err)))
       ]))
 
+fn lc_cli_audio_transcribe_json(audio_path: str, provider: str) -> str =
+  if fs_path_exists(audio_path) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("Arquivo de áudio não encontrado: " + audio_path))]))
+  else
+    let pv = if provider == "groq" then "groq" else "openai" in
+    let vk = if pv == "groq" then "GROQ_API_KEY" else "OPENAI_API_KEY" in
+    let g = lc_vault_get(vk) in
+    if g.ok != 1 or count(g.value) == 0 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str(pv)), jv_field("err", jv_str("Configure " + vk + " no Vault antes de transcrever áudio."))]))
+    else
+      let url = if pv == "groq" then "https://api.groq.com/openai/v1/audio/transcriptions" else "https://api.openai.com/v1/audio/transcriptions" in
+      let sr = lc_ssrf_check_url(url, PublicOnly) in
+      if sr.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("SSRF: " + sr.reason))]))
+      else
+        let mdl = if pv == "groq" then "whisper-large-v3-turbo" else "whisper-1" in
+        let bnd = "----LumeClawAudioBoundary7" in
+        let raw_b = fs_read_file(audio_path) in
+        let body = "--" + bnd + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + mdl + "\r\n--" + bnd + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: application/octet-stream\r\n\r\n" + raw_b + "\r\n--" + bnd + "--\r\n" in
+        let hdrs = [{k: "Authorization", v: "Bearer " + g.value}, {k: "Content-Type", v: "multipart/form-data; boundary=" + bnd}] in
+        let r = http_request_policy("POST", url, hdrs, body, http_policy(45000, 1048576, "https")) in
+        if r.ok != 1 or r.status < 200 or r.status >= 300 then
+          json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("provider", jv_str(pv)), jv_field("status", jv_int(r.status)), jv_field("err", jv_str(lc_redact_text(if count(r.err) > 0 then r.err else slice(r.body, 0, 200))))]))
+        else
+          let p = json_parse(r.body) in
+          let txt = if p.ok then json_str(json_get(p.value, "text")) else r.body in
+          json_write(jv_obj([jv_field("ok", jv_bool(count(txt) > 0)), jv_field("provider", jv_str(pv)), jv_field("text", jv_str(lc_redact_text(txt)))]))
+
+fn lc_cli_race_worktree_json(repo_dir: str, tag: str, verify_cmd: str) -> str =
+  let safe_tag = if count(tag) > 0 then tag else "cand1" in
+  let vcmd = if count(verify_cmd) > 0 then verify_cmd else "lume --version" in
+  if lc_pol_is_dangerous_cmd(vcmd) == 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("policy blocked dangerous verify command"))]))
+  else
+    let tmp_root = let t = os_getenv("TEMP") in if count(t) > 0 then t else "." in
+    let wt_dir = lc_ajob_win_path_cli(tmp_root + "\\lc_race_" + safe_tag + "_" + str(os_getpid())) in
+    let rd = lc_ajob_win_path_cli(repo_dir) in
+    let t0 = os_monotonic_ns() / 1000000 in
+    let add = os_run_capture_limit("git", ["-C", rd, "worktree", "add", "--detach", wt_dir, "HEAD"], 8192, 15000) in
+    if add.exit_code != 0 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("exit_code", jv_int(add.exit_code)), jv_field("dur_ms", jv_int((os_monotonic_ns() / 1000000) - t0)), jv_field("err", jv_str(add.err))]))
+    else
+      let vr = if os_platform() == "windows" then
+        os_run_capture_limit("cmd", ["/c", "cd /d \"" + wt_dir + "\" && " + vcmd], 16384, 30000)
+      else
+        os_run_capture_limit("sh", ["-c", "cd \"" + wt_dir + "\" && " + vcmd], 16384, 30000) in
+      let rm = os_run_capture_limit("git", ["-C", rd, "worktree", "remove", "--force", wt_dir], 8192, 10000) in
+      let dur = (os_monotonic_ns() / 1000000) - t0 in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(vr.exit_code == 0)),
+        jv_field("tag", jv_str(safe_tag)),
+        jv_field("exit_code", jv_int(vr.exit_code)),
+        jv_field("dur_ms", jv_int(dur)),
+        jv_field("out", jv_str(slice(lc_redact_text(vr.out), 0, 500))),
+        jv_field("err", jv_str(slice(lc_redact_text(vr.err), 0, 300)))
+      ]))
+
+priv fn lc_ajob_win_path_cli(p: str) -> str = lc_aie_win_path(p)
+
 fn lc_cli_dispatch() -> str =
   let argc = os_arg_count() in
   if argc <= 1 then lc_cli_health_json()
@@ -469,6 +532,24 @@ fn lc_cli_dispatch() -> str =
       json_write(jv_obj([jv_field("ok", jv_bool(ps.exit_code == 0)), jv_field("text", jv_str(clean))]))
     else if cmd == "--otlp-push" and argc >= 4 then
       lc_cli_otlp_push_json(os_arg_at(2), os_arg_at(3))
+    else if cmd == "--audio-transcribe" and argc >= 3 then
+      lc_cli_audio_transcribe_json(os_arg_at(2), if argc >= 4 then os_arg_at(3) else "openai")
+    else if cmd == "--race-worktree" and argc >= 4 then
+      lc_cli_race_worktree_json(os_arg_at(2), os_arg_at(3), if argc >= 5 then os_arg_at(4) else "lume --version")
+    else if cmd == "--seed-agents" and argc >= 3 then
+      let o = lc_db_open(os_arg_at(2)) in
+      if o.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
+      else
+        let sch = lc_db_apply_schema(o.db) in
+        let seeded = if sch.ok == 1 then lc_sa_ensure_all(o.db) else 0 in
+        let q = if sch.ok == 1 then sqlite_query(o.db, "SELECT COUNT(*) FROM agents;", Nil) else {ok: 0, rows: Nil} in
+        let tot = if q.ok == 1 then match q.rows
+          Cons(Cons(c, _), _) => toint(c)
+          _ => 0
+        else 0 in
+        let cl = sqlite_close(o.db) in
+        json_write(jv_obj([jv_field("ok", jv_bool(sch.ok == 1 and cl == 1)), jv_field("seeded", jv_int(seeded)), jv_field("total_agents", jv_int(tot))]))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -501,7 +582,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 37 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 40 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

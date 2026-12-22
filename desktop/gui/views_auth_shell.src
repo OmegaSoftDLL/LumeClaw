@@ -44,6 +44,9 @@ fn lc_view_auth_gate(st, cb) =
         ui_col([ui_gap(8)], [
           ui_text("Digite sua senha mestra para desbloquear o LUMECLAW."),
           ui_field_box("Senha", ui_input([ui_id("auth-pw"), ui_self("stretch"), ui_submit(act("auth-login"))], "Sua senha mestra...", st.auth_pw_draft, fn(s) => inp("auth-pw", s))),
+          if st.totp_enabled == 1 then
+            ui_field_box("Código TOTP (6 dígitos)", ui_input([ui_id("auth-totp"), ui_self("stretch"), ui_submit(act("auth-login"))], "000000", st.totp_code_draft, fn(s) => inp("auth-totp", s)))
+          else ui_none(),
           if count(st.auth_err) > 0 then ui_badge("danger", st.auth_err) else ui_none(),
           ui_button_main([ui_self("stretch"), ui_click(act("auth-login"))], "Entrar")
         ]),

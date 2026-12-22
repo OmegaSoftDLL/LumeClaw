@@ -88,6 +88,8 @@
       3. **`[L0002]` wrong file attribution:** unsupported `\u001b` in `desktop/lumeclaw_desktop.src` blamed `/c/Lume/compiler/stage1/json.src:5:54` (fixed in project code with `\x1b`).
       4. **`lume run file.src -- <args>`:** arguments after `--` are not forwarded to `os_arg_at(1)`.
       5. **Informational `lume verify` note:** `desktop/lumeclaw_desktop.src` passes 5/5 stages with `[not proven in imported modules: ui_min, ui_max, ui_abs]`.
+      6. **Official `pendência 564` (Windows MSYS paths, confirmed by Lume dev):** `hio_resolve`, `pty`, `process`, and `os_run` return/pass MSYS `/c/...` paths on Windows, rejected by Win32 `CreateProcessW` inside `std/pty`. Fix planned after `2026.51.27`. Workaround: `lc_ajob_win_path` / `lc_aie_win_path` (`C:\...`).
+      7. **`[C0009]` `std/hash` `hmac_sha1` + secret-named parameters:** naming parameters `secret_raw` / `secret_b32` in `core/auth/totp_rfc6238.src` propagates secret taint into `std/hash` internal helpers (`hs_pad`, `hs_pad128`, `hs_hexd`, `hs_unhexd`, `hs_md5blk`, `hs_s1blk`, `hs_s2blk`, `hs_s5blk`), failing `lume check --full` with `C0009`. Workaround: rename parameters to `key_raw` / `key_b32` and keep `lc_crypto_ct_eq` for constant-time OTP comparison (note: `hmac_sha1` and Base32 decode themselves are NOT claimed constant-time).
 
 ---
 

@@ -154,8 +154,8 @@ fn lc_dmn_self_test_json() -> str =
       jv_field("halted_when_engaged", jv_bool(p2.ok and not json_bool(json_get(p2.value, "executed"))))
     ]))
 
-priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, ran: int) =
-    if left <= 0 then
+priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, unlimited: int, ran: int) =
+    if unlimited != 1 and left <= 0 then
         {executed: ran, halted: 0}
     else
         let ks = lc_srepo_kill_switch_get(db) in
@@ -164,28 +164,30 @@ priv fn lc_dmn_loop_go(db, interval_ms: int, left: int, ran: int) =
         else
             let tr = lc_dmn_tick_db(db) in
             let au = lc_repo_audit_append(db, "daemon", "loop-tick", "lumeclaw-daemon", "tick=" + str(ran + 1)) in
-            let z = if left > 1 then os_sleep_ms(interval_ms) else 0 in
+            let z = if unlimited == 1 or left > 1 then os_sleep_ms(interval_ms) else 0 in
             if au == 1 then
-                lc_dmn_loop_go(db, interval_ms, left - 1, ran + 1)
+                lc_dmn_loop_go(db, interval_ms, if unlimited == 1 then 1 else left - 1, unlimited, ran + 1)
             else
                 {executed: ran, halted: 1}
 
 fn lc_dmn_loop_path_json(db_path: str, interval_ms: int, max_ticks: int) -> str =
   let safe_iv = if interval_ms < 10 then 10 else if interval_ms > 60000 then 60000 else interval_ms in
-  let safe_n = if max_ticks < 1 then 1 else if max_ticks > 1000 then 1000 else max_ticks in
+  let unlimited = if max_ticks == 0 then 1 else 0 in
+  let safe_n = if unlimited == 1 then 0 else if max_ticks < 1 then 1 else if max_ticks > 10000 then 10000 else max_ticks in
   let o = lc_db_open(db_path) in
   if o.ok != 1 then
     json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(o.err))]))
   else
     let sch = lc_db_apply_schema(o.db) in
-    let lr = if sch.ok == 1 then lc_dmn_loop_go(o.db, safe_iv, safe_n, 0) else {executed: 0, halted: 1} in
+    let lr = if sch.ok == 1 then lc_dmn_loop_go(o.db, safe_iv, safe_n, unlimited, 0) else {executed: 0, halted: 1} in
     let cl = sqlite_close(o.db) in
     json_write(jv_obj([
       jv_field("ok", jv_bool(sch.ok == 1 and cl == 1)),
       jv_field("ticks_executed", jv_int(lr.executed)),
       jv_field("halted_by_kill_switch", jv_bool(lr.halted == 1)),
       jv_field("interval_ms", jv_int(safe_iv)),
-      jv_field("max_ticks", jv_int(safe_n))
+      jv_field("max_ticks", jv_int(safe_n)),
+      jv_field("continuous", jv_bool(unlimited == 1))
     ]))
 
 fn lc_dmn_help_json() -> str =
@@ -197,7 +199,7 @@ fn lc_dmn_help_json() -> str =
       jv_str("--self-test"),
       jv_str("--cron-check <expr>"),
       jv_str("--tick <db_path>"),
-      jv_str("--loop <db_path> <interval_ms> <max_ticks>")
+      jv_str("--loop <db_path> <interval_ms> <max_ticks (0=continuous)>")
     ]))
   ]))
 

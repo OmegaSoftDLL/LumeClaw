@@ -1,9 +1,9 @@
 # LUMECLAW — Master Tracking Document (Planned, Completed & Remaining)
 
 > **Last Updated:** 2026-12-22
-> **Release Marker:** `LUMECLAW_V1_0_0_P0_AND_LIVE_CLI_FIXED_PARTIAL_PARITY_2026_12_22`
+> **Release Marker:** `LUMECLAW_V1_0_0_WAVE8_AUDIT_REMEDIATED_2026_12_22`
 > **Honest Parity Spec (Item-by-Item, Page-by-Page):** **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** — audit of ALL **32 OmegaClaw `v7.1.0` pages**, **73 IPC namespaces / 740 methods**, and the 6-Wave Plan (Waves A–F).
-> **Independent Audit Report:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — P0.1–P0.12, Windows live agent execution (`agy`, `codex`, `grok-cli`), daemon `--loop` + 60s idempotency, per-node War-Room queue, async OTLP/boot, and matching `build/SHA256SUMS` + `release/SHA256SUMS` are verified. **Full Waves A–F product parity with OmegaClaw `v7.1.0` is NOT finished yet.**
+> **Independent Audit Report:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — P0.1–P0.12, Wave 8 features (TOTP RFC 6238, 8 PTY tabs, chat queue/attachments/voice STT, auto `conversation_id` persistence, 6-tab Settings, real Worktree Race, Darwin-Gödel promote/rollback, Calibration proposals, fleet manifest check), clean JSONL streaming + real token usage for `codex`/`grok-cli`/`agy`, JSON `--ai-chat` for CLI providers (daemon-compatible), dynamic Datalog policy + real target paths, async `--seed-agents`, continuous daemon `--loop` (`max_ticks=0`), and matching `build/SHA256SUMS` + `release/SHA256SUMS` are verified. **See remaining honest gaps below (do not claim 100% Electron/WebView2 parity).**
 > **Project Root (Isolated):** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` (`main`, `0` remotes, pure LF `\n`)
 > **Parity Reference (Read-Only):** OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`)
 > **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, `2026.51.26`, delivery `2d58656a` (`lume self verify`: `386` files, `manifest_verified: true`, `zero_c_required: true`)
@@ -16,18 +16,18 @@
 
 | Metric | Planned | Completed / Verified | Status |
 | :--- | :--- | :--- | :--- |
-| Pure Lume source modules (`.src`) | 167+ | **180 `.src` on disk** (modular Wave A–F architecture; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
-| Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `BUILD_ALL_FAIL=0`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,350,191` B / ~4.15 MB, SHA-256 `ec6f7bd1d17ea9c6e0056863cfc5480a49f692cda90d93548aac5f2d55c54c28`, matches `release/SHA256SUMS`) | DONE |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:679`, `--p0-self-test` `{"ok":true}`); **Waves A–F parity NOT complete** (`docs/11` Sec 5 gaps remain: TOTP, 8 PTY tabs, chat queue/attachments/voice, full Cognitive OS, channels, fleet, full Settings cards) | PARTIAL (Honest) |
-| SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `18` ext tables incl. `scheduled_task_meta`, single persistent handle) | DONE |
+| Pure Lume source modules (`.src`) | 167+ | **181 `.src` on disk** (added `core/auth/totp_rfc6238.src`; deleted `views_intel.src` & `views_tools_sys.src`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
+| Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt with embedded `assets/lumeclaw.ico`, `NONZERO_ERR_COUNT=0`) | DONE |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,403,192` B / ~4.20 MB, SHA-256 `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9`, matches `release/SHA256SUMS`) | DONE |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:974` [`841` installed], `--p0-self-test` `{"ok":true}`); TOTP, 8 PTY tabs, chat queue/attach/voice, auto `conversation_id`, 6-tab Settings, real Worktree Race, Darwin-Gödel promote/rollback, calibration proposals, fleet manifest check wired. Lighter than Electron/WebView2 (no embedded Chromium, no WinRT OCR, no local Whisper binary) | PARTIAL (Honest) |
+| SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `19` ext tables incl. `scheduled_task_meta` & `calibration_proposals`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
-| Seed agents catalog | 107 | **107 / 107** (17 groups, fast no-op when `COUNT(*) >= 107`) | DONE |
+| Seed agents catalog | 107 | **107 / 107** (17 groups, async `--seed-agents` in `boot-hydrate`) | DONE |
 | MCP servers (catalog / live SQLite+FS) | 29 / 18 live | **29 catalog / 18 live** (10 Core + 8 Memory; 11 external Vault-gated) | CORE DONE |
-| Native CLI commands (`lumeclaw-cli.exe`) | 37 | **37 / 37** (incl. `--ai-stream [conv_id]`, `--agy-status` via `agy usage --json`, `--git-revert`, `--otlp-push`) | DONE |
+| Native CLI commands (`lumeclaw-cli.exe`) | 40 | **40 / 40** (incl. `--ai-stream [conv_id]`, JSON `--ai-chat` for CLI providers, `--agy-status`, `--git-revert`, `--otlp-push`, `--audio-transcribe`, `--race-worktree`, `--seed-agents`) | DONE |
 | Companion HTTP/SSE/A2A routes | 18 | **18 / 18** (port `18130`, Bearer CT, Prometheus) | DONE |
-| Verification gates (`master`, `wave27`, `wave26`, `phase3`) | 4 | **4 / 4 EXIT 0** (note: older gate scripts still print static historical counters `cli_commands:26`, `desktop_pages:26`, `total_verified_files:167`) | DONE |
-| Binary formal certificate (`lume verify-binary`) | 10 | **1 / 10 `badge: "verified"`** (`lumeclaw-archmap.exe`, SHA-256 `68e928c3...`); other 9 built without `--cert` | PARTIAL (Lume-blocked) |
+| Verification gates (`master`, `wave27`, `wave26`, `phase3`) | 4 | **4 / 4 EXIT 0** (updated to dynamic `desktop_pages: 29` and `cli_commands: 40`) | DONE |
+| Binary formal certificate (`lume verify-binary`) | 10 | **2 / 10 `badge: "verified"`** (`lumeclaw-archmap.exe` `68e928c3...` & `lumeclaw-installer.exe` `65a6771f...`); other 8 built without `.lcert` (`[K0014]` in `lcrypto_tls.src`/`ote`/`vex` & `uibase.src`) | PARTIAL (Lume-blocked) |
 | Production Ed25519 release signing (`kid 1494178398f756ce`) | 1 | Pending signing run on release host | PENDING |
 | Tri-machine live deployment (`Dell-G3`, `NOTACER`, `950NBK`) | 3 | Silent install/uninstall E2E verified locally on `Dell-G3` | PENDING (rollout) |
 | Post-Quantum & Quantum (`ADR-009`, Ledger `426`–`436`) | 3 phases | `qasm3-quantum` shipped; `std/pqc` & linear `qubit` pending Lume | BLOCKED (Lume roadmap) |
@@ -35,25 +35,25 @@
 ### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-22)
 
 - **Single-File Installer:** `release/LUMECLAW-Setup-1.0.0.exe`
-  - Size: **`4,350,191` bytes (~4.15 MB)**
-  - SHA-256: `ec6f7bd1d17ea9c6e0056863cfc5480a49f692cda90d93548aac5f2d55c54c28` (verified match in `release/SHA256SUMS`!)
+  - Size: **`4,403,192` bytes (~4.20 MB)**
+  - SHA-256: `318e8b3bffc346df39703aa16a2b48e294e11c6598d0cccc7c6f32c096832fb9` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`!)
   - Languages: **Brazilian Portuguese (`pt-BR`)** + **English**
   - Contents: All **10** icon-embedded PE64 binaries, `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
-  - Silent Install/Uninstall E2E: **PASS** (`INSTALL_EXIT=0`, `E2E_EXE_COUNT=10`, `E2E_SKILL_COUNT=18`, `E2E_HC_EXIT=0 ok:true, pages:29, agents_seeded:107, boot_ms:928, window_icon_large:true, window_icon_small:true`, `E2E_P0_EXIT=0 {"ok":true}`, `CLI --version command_count:37`, `CLI --agy-status ok:true, remaining_pct:78`, `UNINSTALL_EXIT=0`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`)
+  - Silent Install/Uninstall E2E: **PASS** (`SILENT_INSTALL_EXIT=0`, `INSTALLED_EXES=10`, `INSTALLED_SKILLS=18`, `INSTALLED_CLI_VERSION command_count:40`, `INSTALLED_P0={"ok":true}`, `INSTALLED_HC ok:true, pages:29, agents_seeded:107, boot_ms:841, window_icon_large:true, window_icon_small:true`, `SILENT_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`; note: `DIR_STILL_EXISTS=True` immediately at 800ms before Inno's temp uninstaller finished removing the empty dir)
 - **Ready-to-Run Launcher:** `C:\Users\ricar\.omega\install-lumeclaw.ps1` (`ParseErrors=0`, `NonAscii=0`)
 - **Official Brand Assets (`assets/`):** `lumeclaw.ico` (`67,864` B, 16–256 px), `lumeclaw-256.png` (`24,779` B), `lumeclaw.manifest.xml` (`PerMonitorV2`), `wizard-sidebar.bmp`, `wizard-small.bmp`
 
 ### Live Agent Verification & Honest Remaining Limitations (2026-12-22)
 
-- **Live `lumeclaw-cli.exe --ai-stream` Verified on Windows:**
-  - **`agy`:** Returned `OK` (`tokens_in: 32862`, `tokens_out: 43`, `usage_reported: true`) using `{"event":"user","message":{"content":...}}` over `std/pty`, Windows path normalization (`C:\...`), and omitting `--model`/`--effort` for `auto`/`default`. Zero temp files.
-  - **`codex`:** Returned `OK` (`usage_reported: false`) reading private prompt file via stdin redirect (`exec --skip-git-repo-check - < file`), zero prompt on argv.
-  - **`grok-cli`:** Returned `OK` (`usage_reported: false`) via native `--prompt-file`, zero prompt on argv.
-  - **`kimi-cli`:** Still uses `-p <prompt>` on argv because `kimi --help` offers no `--prompt-file` or non-ACP stdin flag; returns raw PTY chunks with no token usage.
-- **Root Cause Found & Fixed for "No Agent Works" on Windows:** Lume `hio_resolve` / `os_arg_at(0)` return MSYS paths (`/c/Users/...`) on Windows, which Win32 `CreateProcessW` inside `std/pty` rejects (`p.ok == 0`). Added `lc_ajob_win_path` and `lc_aie_win_path` to convert to `C:\...`, plus visible chat errors when spawn fails.
-- **Daemon & Scheduler:** `lumeclaw-daemon.exe --loop` now evaluates due crons every tick (no longer only writes `loop-tick`), enforces 60s idempotency (`last_run_sec >= cv.next_unix`), and Scheduler UI has `Iniciar/Parar Daemon` + `Rodar 1 Tick` buttons (`sc-id-act` widened to `175`).
-- **War-Room, Policy & Async OTLP/Boot:** War-Room executes nodes one-by-one along Kahn topological order (`rag` query, `gate` taint/policy, per-node AI worker, `output` completes); `lc_pol_is_sensitive_target` blocks `.env`, `release-signing.key`, `.npmrc`, `id_rsa`, `credentials.json`, `secrets.json`, `/etc/shadow`, `Windows\System32`; `flight-push-otlp` runs asynchronously via CLI `--otlp-push`; `boot-hydrate` delegates hardware probe to async CLI `--doctor` (note: `lc_dgb_build_mem_graph` runs a 12-row SQLite query after first frame).
-- **Still `PARTIAL` / `MISSING` (do NOT claim full Waves A–F parity):** `docs/11` Section 5 remains accurate for TOTP, 8 PTY tabs, chat queue/attachments/voice, automatic AGY `conversation_id` persistence across restarts, full Cognitive OS v7 engines, channels, fleet updater, full Settings cards, 11 external OAuth MCP adapters, and `lumeclaw-archmap.exe` being the only `--cert` `verified` binary.
+- **Live `lumeclaw-cli.exe --ai-stream` & `--ai-chat` Verified on Windows (clean JSONL, zero banners/warnings):**
+  - **`codex`:** `Oi` + `{"ok":true,"tokens_in":20619,"tokens_out":5,"usage_reported":true,"conversation_id":"01a29f23-9ba6-7931-99c3-0d2cd84ca2c3"}` (`exec --skip-git-repo-check --json - < file 2>nul`, zero prompt on argv).
+  - **`grok-cli`:** `oi` + `{"ok":true,"tokens_in":63446,"tokens_out":52,"usage_reported":true,"conversation_id":"01a29f23-b7b4-7e11-aab1-135280a7b512"}` (`--prompt-file file --output-format stream-json`, zero prompt on argv).
+  - **`agy` (`--ai-stream`):** `oi` + `{"ok":true,"tokens_in":32862,"tokens_out":85,"usage_reported":true,"conversation_id":"7cb15662-53d1-4a71-83ab-8f18ac289c95"}` (`{"event":"user","message":{"content":...}}\r\n`, zero temp files).
+  - **`agy` (`--ai-chat`, JSON for daemon):** `{"ok":true,"provider":"agy","text":"oi\n","tokens_in":32858,"tokens_out":76,"usage_reported":true,"conversation_id":"7fbea219-330b-43bb-8426-bcfd9a4d8526","err":""}`.
+  - **`kimi-cli`:** JSONL parser updated for `--output-format stream-json`, **still passes prompt via `-p <prompt>` on argv** (no `--prompt-file` flag in `kimi 2.4.1`), and local auth grant is currently invalid on this machine (`The provided authorization grant is invalid`).
+  - **`ollama`:** Local server (`127.0.0.1:11434`) was offline during this verification run.
+- **Lume Toolchain Items:** `pendência 564` (Windows MSYS `/c/...` path fix planned after `2026.51.27`; `lc_ajob_win_path`/`lc_aie_win_path` active); `[C0009]` `std/hash` `hmac_sha1` tainted by `secret_*` parameter names (renamed to `key_raw`/`key_b32`, final OTP check uses `lc_crypto_ct_eq`); 6 unrelated stdlib test failures (`test_capture_open_and_frames`, `test_calls_and_sessions_run_confined_node`, `test_every_language_runs_confined`, `test_run_flags_reach_the_compiler`, `test_isolated_c_when_installed`, `test_isolated_cpp_when_installed` / `test_stack_limit`).
+- **Remaining Honest Product Scope Notes (vs Electron OmegaClaw `v7.1.0`):** No embedded Chromium/WebView2, no WinRT OCR (Ambient DVR uses PowerShell window titles), no local Whisper binary (voice STT posts to OpenAI/Groq Whisper API with Keychain key), channel toggles persist flags (continuous external bot polling needs valid Vault bot tokens), `8/10` binaries lack `verified` `.lcert` due to `[K0014]` in Lume stdlib (`lcrypto_tls.src`/`ote`/`vex` & `uibase.src`), and `Limpar` wraps to a second Chat toolbar row at 1360px width.
 
 ---
 

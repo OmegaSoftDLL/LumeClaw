@@ -27,13 +27,13 @@ fn lc_dth_split_usage(raw: str) =
   let marker = "__LC_USAGE__:" in
   let idx = lc_dth_find_last(raw, marker, 0, 0 - 1) in
   if idx < 0 then
-    {text: raw, ok: 1, tin: 0, tout: 0, reported: 0, err: ""}
+    {text: raw, ok: 1, tin: 0, tout: 0, reported: 0, conv_id: "", err: ""}
   else
     let body = slice(raw, 0, idx) in
     let jpart = slice(raw, idx + count(marker), count(raw)) in
     let p = json_parse(jpart) in
     if not p.ok then
-      {text: body, ok: 1, tin: 0, tout: 0, reported: 0, err: ""}
+      {text: body, ok: 1, tin: 0, tout: 0, reported: 0, conv_id: "", err: ""}
     else
       {
         text: body,
@@ -41,6 +41,7 @@ fn lc_dth_split_usage(raw: str) =
         tin: json_int(json_get(p.value, "tokens_in")),
         tout: json_int(json_get(p.value, "tokens_out")),
         reported: if json_bool(json_get(p.value, "usage_reported")) then 1 else 0,
+        conv_id: json_str(json_get(p.value, "conversation_id")),
         err: json_str(json_get(p.value, "err"))
       }
 
@@ -101,9 +102,14 @@ fn lc_dth_poll_all(st) =
         let fs = if s1.db_ok == 1 then lc_dbx_flight_span_add(s1.db, "spn-" + str(seq), "fl-" + str(seq), "chat:" + s1.chat_provider, dur_ms) else 0 in
         let blk = "\n\n**LUMECLAW (" + s1.chat_provider + "):** " + final_reply in
         let unote = if sp.reported == 1 then "tokens in=" + str(tin) + " out=" + str(tout) + " (" + str(dur_ms) + "ms)" else "sem uso informado (" + str(dur_ms) + "ms)" in
+        let saved_cid = if count(sp.conv_id) > 0 then
+          let sc = if s1.db_ok == 1 then lc_pdb_set_setting(s1.db, "chat_conv_id:" + str(lane), sp.conv_id) else 0 in
+          sp.conv_id
+        else s1.chat_conv_id in
         let s2b = {
           s1 with
           chat_job: r.job,
+          chat_conv_id: if lane == s1.active_lane then saved_cid else s1.chat_conv_id,
           chat_stream_buf: "",
           chat_usage_note: unote,
           seq_counter: seq,
@@ -117,14 +123,23 @@ fn lc_dth_poll_all(st) =
           flight_spans_text: if s1.db_ok == 1 then lc_dbx_flight_spans_text(s1.db) else s1.flight_spans_text,
           status_note: "Turno concluído (" + s1.chat_provider + ") | " + unote
         } in
-        if s1.db_ok == 1 and su == 1 and wr == 1 and fs == 1 then lc_dsi_refresh_spend_fields(s2b) else s2b in
+        let s2c = if s1.db_ok == 1 and su == 1 and wr == 1 and fs == 1 then lc_dsi_refresh_spend_fields(s2b) else s2b in
+        match s2c.chat_queue
+          Nil => s2c
+          Cons(nxt_prompt, rest_q) =>
+            let nseq = s2c.seq_counter + 1 in
+            let nj = lc_dth_spawn_ai(s2c.chat_provider, s2c.ollama_model, s2c.ollama_url, nxt_prompt, "chat-q-" + str(nseq), s2c.repo_scan_dir, s2c.chat_effort, s2c.chat_mode, s2c.chat_conv_id) in
+            let ublk = "\n\n---\n\n**Você (fila):** " + nxt_prompt in
+            {s2c with seq_counter: nseq, chat_queue: rest_q, chat_job: nj, chat_job_lane: s2c.active_lane, chat_job_started_ms: os_monotonic_ns() / 1000000, chat_md: if s2c.active_lane == 1 then s2c.chat_md + ublk else s2c.chat_md, lane2_md: if s2c.active_lane == 2 then s2c.lane2_md + ublk else s2c.lane2_md, lane3_md: if s2c.active_lane == 3 then s2c.lane3_md + ublk else s2c.lane3_md, lane4_md: if s2c.active_lane == 4 then s2c.lane4_md + ublk else s2c.lane4_md, status_note: "Despachado próximo item da fila"} in
   let s3 =
-    if s2.term_job.active != 1 then s2
-    else
-      let r = lc_ajob_poll(s2.term_job) in
-      let z = if count(r.chunk) > 0 then ui_term_feed(s2.term, r.chunk) else 0 in
-      let z2 = if r.done == 1 then ui_term_feed(s2.term, "\r\nlumeclaw> ") else 0 in
-      {s2 with term_job: r.job, status_note: if r.done == 1 then "Terminal exit=" + str(r.exit_code) else s2.status_note} in
+    let t1 = if s2.term_job.active != 1 then s2 else (let r = lc_ajob_poll(s2.term_job) in let z = if count(r.chunk) > 0 then ui_term_feed(s2.term, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(s2.term, "\r\nlumeclaw> ") else 0 in {s2 with term_job: r.job, status_note: if r.done == 1 then "Terminal T1 exit=" + str(r.exit_code) else s2.status_note}) in
+    let t2 = if t1.term_job_2.active != 1 then t1 else (let r = lc_ajob_poll(t1.term_job_2) in let z = if count(r.chunk) > 0 then ui_term_feed(t1.term2, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t1.term2, "\r\nlumeclaw> ") else 0 in {t1 with term_job_2: r.job}) in
+    let t3 = if t2.term_job_3.active != 1 then t2 else (let r = lc_ajob_poll(t2.term_job_3) in let z = if count(r.chunk) > 0 then ui_term_feed(t2.term3, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t2.term3, "\r\nlumeclaw> ") else 0 in {t2 with term_job_3: r.job}) in
+    let t4 = if t3.term_job_4.active != 1 then t3 else (let r = lc_ajob_poll(t3.term_job_4) in let z = if count(r.chunk) > 0 then ui_term_feed(t3.term4, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t3.term4, "\r\nlumeclaw> ") else 0 in {t3 with term_job_4: r.job}) in
+    let t5 = if t4.term_job_5.active != 1 then t4 else (let r = lc_ajob_poll(t4.term_job_5) in let z = if count(r.chunk) > 0 then ui_term_feed(t4.term5, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t4.term5, "\r\nlumeclaw> ") else 0 in {t4 with term_job_5: r.job}) in
+    let t6 = if t5.term_job_6.active != 1 then t5 else (let r = lc_ajob_poll(t5.term_job_6) in let z = if count(r.chunk) > 0 then ui_term_feed(t5.term6, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t5.term6, "\r\nlumeclaw> ") else 0 in {t5 with term_job_6: r.job}) in
+    let t7 = if t6.term_job_7.active != 1 then t6 else (let r = lc_ajob_poll(t6.term_job_7) in let z = if count(r.chunk) > 0 then ui_term_feed(t6.term7, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t6.term7, "\r\nlumeclaw> ") else 0 in {t6 with term_job_7: r.job}) in
+    if t7.term_job_8.active != 1 then t7 else (let r = lc_ajob_poll(t7.term_job_8) in let z = if count(r.chunk) > 0 then ui_term_feed(t7.term8, r.chunk) else 0 in let z2 = if r.done == 1 then ui_term_feed(t7.term8, "\r\nlumeclaw> ") else 0 in {t7 with term_job_8: r.job}) in
   let s4 =
     if s3.arena_job_a.active != 1 then s3
     else
@@ -173,6 +188,9 @@ fn lc_dth_poll_all(st) =
         let summary = if p.ok and json_bool(json_get(p.value, "ok")) then
           "Scan '" + s9.repo_scan_dir + "': " + str(json_int(json_get(p.value, "files_scanned"))) + " arquivos, " + str(json_int(json_get(p.value, "total_lines"))) + " linhas, " + str(json_int(json_get(p.value, "total_fns"))) + " funções."
         else "Falha no scan de " + s9.repo_scan_dir in
+        let mdir = s9.repo_scan_dir + "\\memory" in
+        let mk_d = if p.ok and json_bool(json_get(p.value, "ok")) then (if fs_path_exists(mdir) == 1 then 1 else fs_mkdir(mdir)) else 0 in
+        let wd = if mk_d == 1 then fs_write_sync(mdir + "\\NIGHT_SHIFT.md", "# Night Shift Digest\n\n" + summary + "\n") else 0 in
         {s9 with scan_job: r.job, repo_scan_json: j, night_briefing: summary, arch_nodes: ag.nodes, arch_edges: ag.edges, status_note: summary} in
   let s11 =
     if s10.git_job.active != 1 then s10
@@ -246,34 +264,68 @@ fn lc_dth_poll_all(st) =
         if p.ok then
           {s17 with boot_job: r.job, total_mb: json_int(json_get(p.value, "total_mb")), avail_mb: json_int(json_get(p.value, "avail_mb")), cores: json_int(json_get(p.value, "logical_cores"))}
         else {s17 with boot_job: r.job} in
-  let s19 =
-    if s18.daemon_job.active != 1 then s18
+  let s18b =
+    if s18.seed_job.active != 1 then s18
     else
-      let r = lc_ajob_poll(s18.daemon_job) in
-      if r.done != 1 then {s18 with daemon_job: r.job}
+      let r = lc_ajob_poll(s18.seed_job) in
+      if r.done != 1 then {s18 with seed_job: r.job}
       else
-        {s18 with daemon_job: r.job, schedules_list: if s18.db_ok == 1 then lc_dbx_sched_list_full(s18.db) else s18.schedules_list, status_note: "Daemon tick finalizado (exit=" + str(r.exit_code) + ")"} in
-  if s19.wr_job.active != 1 then s19
+        {s18 with
+          seed_job: r.job,
+          agent_count: if s18.db_ok == 1 then lc_pdb_count(s18.db, "SELECT COUNT(*) FROM agents;", Nil) else s18.agent_count,
+          agent_rows: if s18.db_ok == 1 then lc_dbx_agents_rows(s18.db, s18.ag_search, s18.ag_squad_filter) else s18.agent_rows
+        } in
+  let s19 =
+    if s18b.daemon_job.active != 1 then s18b
+    else
+      let r = lc_ajob_poll(s18b.daemon_job) in
+      if r.done != 1 then {s18b with daemon_job: r.job}
+      else
+        {s18b with daemon_job: r.job, schedules_list: if s18b.db_ok == 1 then lc_dbx_sched_list_full(s18b.db) else s18b.schedules_list, status_note: "Daemon tick finalizado (exit=" + str(r.exit_code) + ")"} in
+  let s20 =
+    if s19.voice_job.active != 1 then s19
+    else
+      let r = lc_ajob_poll(s19.voice_job) in
+      if r.done != 1 then {s19 with voice_job: r.job}
+      else
+        let p = json_parse(r.job.buf) in
+        let ok_v = p.ok and json_bool(json_get(p.value, "ok")) in
+        let txt = if ok_v then json_str(json_get(p.value, "text")) else "" in
+        let er = if p.ok then json_str(json_get(p.value, "err")) else r.job.buf in
+        {s19 with voice_job: r.job, chat_draft: if ok_v then (if count(s19.chat_draft) > 0 then s19.chat_draft + " " + txt else txt) else s19.chat_draft, status_note: if ok_v then "Áudio transcrito para o chat" else "Erro transcrição: " + er} in
+  let s21 =
+    if s20.race_job.active != 1 then s20
+    else
+      let r = lc_ajob_poll(s20.race_job) in
+      if r.done != 1 then {s20 with race_job: r.job}
+      else {s20 with race_job: r.job, race_status: r.job.buf, status_note: "Worktree Race concluído"} in
+  let s22 =
+    if s21.fleet_job.active != 1 then s21
+    else
+      let r = lc_ajob_poll(s21.fleet_job) in
+      if r.done != 1 then {s21 with fleet_job: r.job}
+      else {s21 with fleet_job: r.job, fleet_status: r.job.buf, status_note: "Manifest Frota verificado"} in
+  if s22.wr_job.active != 1 then s22
   else
-    let r = lc_ajob_poll(s19.wr_job) in
+    let r = lc_ajob_poll(s22.wr_job) in
     if r.done != 1 then
       let preview = lc_redact_text(lc_dth_strip_marker_preview(r.job.buf)) in
-      {s19 with wr_job: r.job, status_note: "War-Room [" + str(s19.wr_step_idx) + "/" + str(s19.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
+      {s22 with wr_job: r.job, status_note: "War-Room [" + str(s22.wr_step_idx) + "/" + str(s22.wr_total_steps) + "]... (" + str(count(preview)) + " B)"}
     else
       let sp = lc_dth_split_usage(r.job.buf) in
       let body = lc_redact_text(sp.text) in
       let ok_w = sp.ok == 1 and count(body) > 0 in
       if ok_w then
-        let nxt_prev = slice(s19.wr_prev_out + "\n" + body, 0, 1200) in
-        let s_next = {s19 with wr_job: r.job, wr_prev_out: nxt_prev} in
+        let nxt_prev = slice(s22.wr_prev_out + "\n" + body, 0, 1200) in
+        let s_next = {s22 with wr_job: r.job, wr_prev_out: nxt_prev} in
         lc_dth_wr_advance(s_next)
       else
         let snip = slice(if count(body) > 0 then body else sp.err, 0, 120) in
-        let u = if s19.db_ok == 1 and count(s19.wr_run_id) > 0 then
-          sqlite_query(s19.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [s19.wr_run_id, snip])
+        let u = if s22.db_ok == 1 and count(s22.wr_run_id) > 0 then
+          sqlite_query(s22.db, "UPDATE swarm_runs SET status = 'failed', goal = goal || ' | err=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [s22.wr_run_id, snip])
         else {ok: 0, rows: Nil} in
-        let log_t = if s19.db_ok == 1 then lc_pdb_list_text(s19.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s19.wr_wave_log in
-        {s19 with wr_job: r.job, wr_queue: Nil, wr_wave_log: log_t, status_note: "War-Room run " + s19.wr_run_id + ": failed"}
+        let log_t = if s22.db_ok == 1 then lc_pdb_list_text(s22.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else s22.wr_wave_log in
+        {s22 with wr_job: r.job, wr_queue: Nil, wr_wave_log: log_t, status_note: "War-Room run " + s22.wr_run_id + ": failed"}
 
 fn lc_dth_find_wr_node(specs, nid: str) = match specs
   Nil => {ok: 0, id: nid, kind: "agent", label: nid, note: ""}
@@ -306,12 +358,8 @@ fn lc_dth_wr_advance(st) = match st.wr_queue
       else
         lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + "\n[gate:" + nd.id + ":ok]"})
     else if nd.kind == "output" then
-      let snip = slice(st.wr_prev_out, 0, 120) in
-      let u = if st.db_ok == 1 and count(st.wr_run_id) > 0 then
-        sqlite_query(st.db, "UPDATE swarm_runs SET status = 'completed', goal = goal || ' | out=' || ?2, finished_at = datetime('now') WHERE id = ?1;", [st.wr_run_id, snip])
-      else {ok: 0, rows: Nil} in
-      let log_t = if st.db_ok == 1 then lc_pdb_list_text(st.db, "SELECT id, goal, status, created_at FROM swarm_runs ORDER BY rowid DESC LIMIT 10;", Nil, "Sem waves.") else st.wr_wave_log in
-      {st with wr_queue: Nil, wr_step_idx: step_n, wr_wave_log: log_t, status_note: "War-Room run " + st.wr_run_id + ": completed"}
+      let out_snip = "\n[output:" + nd.id + "] " + slice(st.wr_prev_out, 0, 200) in
+      lc_dth_wr_advance({st with wr_queue: rest, wr_step_idx: step_n, wr_prev_out: st.wr_prev_out + out_snip})
     else
       let np = "War-Room node [" + nd.id + "/" + nd.kind + "]: " + nd.label + " (" + nd.note + ")" + (if count(st.wr_prev_out) > 0 then "\nPrior context:\n" + slice(st.wr_prev_out, 0, 800) else "") in
       let wj = lc_dth_spawn_ai(st.chat_provider, st.ollama_model, st.ollama_url, np, "wr-" + st.wr_run_id + "-" + nd.id, st.repo_scan_dir, st.chat_effort, st.chat_mode, "") in
