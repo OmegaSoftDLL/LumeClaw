@@ -30,8 +30,10 @@ use core/telemetry/otel_genai
 use core/telemetry/observe_bridge
 use orchestration/agents_catalog
 use protocols/mcp/catalog
+use protocols/a2a/live_a2a_client
+use protocols/sync/live_sync_engine
 
-fn lc_cli_command_count() -> int = 23
+fn lc_cli_command_count() -> int = 26
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -81,7 +83,10 @@ fn lc_cli_help_json() -> str =
       jv_str("--probe-sse <url> [bearer_token]"),
       jv_str("--chat-stream <db_path> <provider> <url> <model> <prompt> [api_key]"),
       jv_str("--conpty-exec <cmdline>"),
-      jv_str("--win32-env")
+      jv_str("--win32-env"),
+      jv_str("--a2a-discover <base_url>"),
+      jv_str("--a2a-submit <base_url> <token> <id> <skill> <prompt>"),
+      jv_str("--sync-bundle-verify <bundle_json> <receiver_seed> <nonce12>")
     ]))
   ]))
 
@@ -333,6 +338,27 @@ fn lc_cli_dispatch() -> str =
       lc_pty_exec_json(os_arg_at(2), 80, 24, 3000)
     else if cmd == "--win32-env" then
       lc_w32b_env_json()
+    else if cmd == "--a2a-discover" and argc >= 3 then
+      let r = lc_la2a_fetch_card(os_arg_at(2), 1, 5000) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(r.ok == 1)),
+        jv_field("status", jv_int(r.status)),
+        jv_field("name", jv_str(r.name)),
+        jv_field("protocol", jv_str(r.protocol)),
+        jv_field("err", jv_str(r.err))
+      ]))
+    else if cmd == "--a2a-submit" and argc >= 7 then
+      let r = lc_la2a_submit_task(os_arg_at(2), os_arg_at(3), os_arg_at(4), os_arg_at(5), os_arg_at(6), 1, 5000) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(r.ok == 1)),
+        jv_field("status", jv_int(r.status)),
+        jv_field("state", jv_str(r.state)),
+        jv_field("raw", jv_str(r.raw)),
+        jv_field("err", jv_str(r.err))
+      ]))
+    else if cmd == "--sync-bundle-verify" and argc >= 5 then
+      let rpriv = lc_crypto_sha256_raw(os_arg_at(3)) in
+      lc_lsync_verify_bundle_json(os_arg_at(2), rpriv, os_arg_at(4))
     else json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("unknown command"))]))
 
 ## --- Tests ---
@@ -365,7 +391,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 23 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 26 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

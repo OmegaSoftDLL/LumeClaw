@@ -1,0 +1,115 @@
+## protocols/sync/live_sync_engine.src -- Live E2EE peer sync bundle builder,
+## verifier, and SSRF-guarded HTTP/1.1 transport (X25519 + AES-256-GCM + Zip-Slip).
+use std/http
+use std/json
+use std/encoding
+use core/crypto/ct_primitives
+use core/security/ssrf_guard
+use protocols/sync/sync_allowlist
+use protocols/sync/sync_crypto
+
+fn lc_lsync_allow_gate(table_allowed: int, is_sensitive: int) -> int
+  requires (table_allowed == 0 or table_allowed == 1) and (is_sensitive == 0 or is_sensitive == 1)
+  ensures result == 0 or is_sensitive == 0
+=
+  if is_sensitive == 1 then 0 else table_allowed
+
+fn lc_lsync_allow_entity(table_name: str, is_sensitive: int) -> int =
+    let safe_s = if is_sensitive == 1 then 1 else 0 in
+    lc_lsync_allow_gate(lc_sync_table_allowed(table_name), safe_s)
+
+law lc_lsync_sensitive_always_blocked() = lc_lsync_allow_gate(1, 1) == 0
+
+fn lc_lsync_timeout_safe(ms: int) -> int
+  requires ms >= 0 and ms <= 600000
+  ensures result >= 200 and result <= 30000
+= if ms < 200 then 200 else if ms > 30000 then 30000 else ms
+
+fn lc_lsync_build_bundle_json(table_name: str, rel_path: str, plaintext: str, sender_priv: str, peer_pub: str, nonce12: str) -> str =
+  if lc_sync_table_allowed(table_name) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("table not allowlisted for sync"))]))
+  else
+    let pg = lc_sync_archive_entry_ok(rel_path) in
+    if pg.ok != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(pg.reason))]))
+    else
+      let sealed = lc_scry_seal_for_peer(sender_priv, peer_pub, nonce12, plaintext) in
+      if sealed.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(sealed.err))]))
+      else
+        let sender_pub = lc_crypto_x25519_public(sender_priv) in
+        json_write(jv_obj([
+          jv_field("ok", jv_bool(true)),
+          jv_field("table", jv_str(table_name)),
+          jv_field("path", jv_str(pg.normalized)),
+          jv_field("sealed_b64url", jv_str(sealed.sealed_b64url)),
+          jv_field("sha256_hex", jv_str(sealed.sha256_hex)),
+          jv_field("sender_pub_b64url", jv_str(base64url_encode(sender_pub)))
+        ]))
+
+fn lc_lsync_verify_bundle_json(bundle_json: str, receiver_priv: str, nonce12: str) -> str =
+  let p = json_parse(bundle_json) in
+  if not p.ok then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("invalid bundle json"))]))
+  else
+    let tbl = json_str(json_get(p.value, "table")) in
+    let rpath = json_str(json_get(p.value, "path")) in
+    if lc_sync_table_allowed(tbl) != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("table not allowlisted"))]))
+    else
+      let pg = lc_sync_archive_entry_ok(rpath) in
+      if pg.ok != 1 then
+        json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str(pg.reason))]))
+      else
+        let sp_dec = base64url_decode(json_str(json_get(p.value, "sender_pub_b64url"))) in
+        if not sp_dec.ok then
+          json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("invalid sender pubkey"))]))
+        else
+          let op = lc_scry_open_from_peer(receiver_priv, sp_dec.bytes, nonce12, json_str(json_get(p.value, "sealed_b64url")), json_str(json_get(p.value, "sha256_hex"))) in
+          if op.ok != 1 then
+            json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("sha256_verified", jv_bool(false)), jv_field("err", jv_str(op.err))]))
+          else
+            json_write(jv_obj([
+              jv_field("ok", jv_bool(true)),
+              jv_field("table", jv_str(tbl)),
+              jv_field("path", jv_str(pg.normalized)),
+              jv_field("plain_bytes", jv_int(count(op.plain))),
+              jv_field("sha256_verified", jv_bool(true)),
+              jv_field("err", jv_str(""))
+            ]))
+
+fn lc_lsync_push_http(url: str, bearer_token: str, bundle_json: str, allow_local: int, timeout_ms: int) =
+  let mode = if allow_local == 1 then AllowLanNoMetadata else PublicOnly in
+  let sr = lc_ssrf_check_url(url, mode) in
+  if sr.ok != 1 then
+    {ok: 0, status: 0, body: "", err: sr.reason, why: "ssrf"}
+  else
+    let safe_ms = lc_lsync_timeout_safe(if timeout_ms < 0 then 0 else if timeout_ms > 600000 then 600000 else timeout_ms) in
+    let tr = if allow_local == 1 then "https+loopback" else "https" in
+    let hdrs = if count(bearer_token) > 0 then
+      [{k: "Content-Type", v: "application/json"}, {k: "Authorization", v: "Bearer " + bearer_token}]
+    else
+      [{k: "Content-Type", v: "application/json"}] in
+    let r = http_request_policy("POST", url, hdrs, bundle_json, http_policy(safe_ms, 0, tr)) in
+    {ok: if r.ok == 1 and r.status >= 200 and r.status < 300 then 1 else 0, status: r.status, body: r.body, err: r.err, why: if r.ok == 1 then "http" else "net"}
+
+priv fn lc_lsync_rep(b: int, n: int, acc: str) -> str = if n <= 0 then acc else lc_lsync_rep(b, n - 1, acc + chr(b))
+
+## --- Tests ---
+
+fn test_lc_lsync_roundtrip_allowlist_and_ssrf() =
+  let a_priv = lc_crypto_sha256_raw("lsync-alice") in
+  let b_priv = lc_crypto_sha256_raw("lsync-bob") in
+  let b_pub = lc_crypto_x25519_public(b_priv) in
+  let nonce = lc_lsync_rep(21, 12, "") in
+  let bad_tbl = json_parse(lc_lsync_build_bundle_json("auth", "memory/SOUL.md", "secret", a_priv, b_pub, nonce)) in
+  let bad_zip = json_parse(lc_lsync_build_bundle_json("workspaces", "../../auth.db", "x", a_priv, b_pub, nonce)) in
+  let ok_b = lc_lsync_build_bundle_json("semantic_memories", "memory/SOUL.md", "sovereign sync note", a_priv, b_pub, nonce) in
+  let ok_v = json_parse(lc_lsync_verify_bundle_json(ok_b, b_priv, nonce)) in
+  let bad_v = json_parse(lc_lsync_verify_bundle_json(ok_b, a_priv, nonce)) in
+  let ssrf = lc_lsync_push_http("http://169.254.169.254/api/sync/bundle", "", ok_b, 1, 2000) in
+  bad_tbl.ok and not json_bool(json_get(bad_tbl.value, "ok")) and
+  bad_zip.ok and not json_bool(json_get(bad_zip.value, "ok")) and
+  ok_v.ok and json_bool(json_get(ok_v.value, "ok")) and json_bool(json_get(ok_v.value, "sha256_verified")) and
+  bad_v.ok and not json_bool(json_get(bad_v.value, "ok")) and
+  ssrf.ok == 0 and ssrf.why == "ssrf"

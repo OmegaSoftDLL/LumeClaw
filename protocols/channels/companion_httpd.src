@@ -7,6 +7,7 @@ use std/json
 use std/sqlite
 use core/db/schema_v178
 use core/db/state_repo
+use core/db/repos
 use protocols/channels/web_companion
 use protocols/channels/companion_html
 use core/security/kill_switch
@@ -14,11 +15,13 @@ use core/security/policy_engine
 use core/security/taint_guard
 use orchestration/agents_catalog
 use protocols/mcp/catalog
+use protocols/sync/sync_allowlist
+use protocols/a2a/a2a_tasks
 use runtime/router/hardware_fit
 use core/telemetry/doctor_and_decisions
 
 fn lc_chttp_default_port() -> int = 18130
-fn lc_chttp_route_count() -> int = 15
+fn lc_chttp_route_count() -> int = 18
 
 fn lc_chttp_port_valid(port: int) -> int
   requires port >= 0 and port <= 65535
@@ -162,6 +165,57 @@ fn lc_chttp_decision_post_json(db_path: str, dec_id: str, title: str, status: st
       jv_field("decision_count", jv_int(cnt))
     ]))
 
+fn lc_chttp_mcp_servers_json() -> str =
+  json_write(jv_obj([
+    jv_field("catalog_total", jv_int(lc_cat_server_count())),
+    jv_field("live_sqlite_servers", jv_int(18)),
+    jv_field("core_live", jv_int(10)),
+    jv_field("memory_live", jv_int(8)),
+    jv_field("integration_catalog", jv_int(lc_cat_integration_count()))
+  ]))
+
+fn lc_chttp_sync_bundle_post_json(db_path: str, table_name: str, rel_path: str, sha256_hex: str) -> str =
+  if lc_sync_table_allowed(table_name) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("accepted", jv_bool(false)), jv_field("err", jv_str("table not allowlisted"))]))
+  else
+    let pg = lc_sync_archive_entry_ok(rel_path) in
+    if pg.ok != 1 then
+      json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("accepted", jv_bool(false)), jv_field("err", jv_str(pg.reason))]))
+    else
+      let o = lc_db_open(db_path) in
+      let logged = if o.ok != 1 then 0 else
+        let sch = lc_db_apply_schema(o.db) in
+        let au = lc_repo_audit_append(o.db, "sync", "bundle-accept", "companion", table_name + ":" + pg.normalized + ":" + sha256_hex) in
+        let cl = sqlite_close(o.db) in
+        if sch.ok == 1 and au == 1 and cl == 1 then 1 else 0 in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(logged == 1)),
+        jv_field("accepted", jv_bool(true)),
+        jv_field("table", jv_str(table_name)),
+        jv_field("path", jv_str(pg.normalized)),
+        jv_field("conflict_name", jv_str(lc_sync_conflict_name(pg.normalized, 0)))
+      ]))
+
+fn lc_chttp_a2a_task_post_json(db_path: str, task_id: str, skill: str, prompt: str) -> str =
+  if count(task_id) == 0 or count(skill) == 0 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("id and skill are required"))]))
+  else if lc_a2a_can_transition(A2aSubmitted, A2aWorking) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("invalid a2a transition"))]))
+  else
+    let o = lc_db_open(db_path) in
+    let saved = if o.ok != 1 then 0 else
+      let sch = lc_db_apply_schema(o.db) in
+      let q = sqlite_query(o.db, "INSERT OR REPLACE INTO flight_runs (id, label, status, started_at) VALUES (?1, ?2, 'working', datetime('now'));", [task_id, skill + ": " + prompt]) in
+      let cl = sqlite_close(o.db) in
+      if sch.ok == 1 and q.ok == 1 and cl == 1 then 1 else 0 in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(saved == 1)),
+      jv_field("id", jv_str(task_id)),
+      jv_field("state", jv_str(lc_a2a_state_name(A2aWorking))),
+      jv_field("skill", jv_str(skill)),
+      jv_field("protocol", jv_str("a2a-v1"))
+    ]))
+
 fn lc_chttp_check_routes_json() -> str =
   json_write(jv_obj([
     jv_field("app", jv_str("lumeclaw-companion")),
@@ -182,6 +236,9 @@ fn lc_chttp_check_routes_json() -> str =
       jv_str("POST /api/tape/append"),
       jv_str("POST /api/decisions"),
       jv_str("GET /api/stream/heartbeat"),
+      jv_str("POST /api/sync/bundle"),
+      jv_str("POST /api/a2a/tasks"),
+      jv_str("GET /api/mcp/servers"),
       jv_str("GET /metrics")
     ])),
     jv_field("bearer_ct_auth", jv_bool(true)),
@@ -219,6 +276,16 @@ fn lc_chttp_build_app(bearer_token: str, db_path: str, port: int) =
       let e1 = "id: 1\nevent: heartbeat\ndata: " + json_write(jv_obj([jv_field("app", jv_str("LUMECLAW")), jv_field("status", jv_str("ok")), jv_field("seq", jv_int(1))])) + "\n\n" in
       let e2 = "id: 2\nevent: heartbeat\ndata: " + json_write(jv_obj([jv_field("app", jv_str("LUMECLAW")), jv_field("status", jv_str("ok")), jv_field("seq", jv_int(2))])) + "\n\n" in
       httpd_with(httpd_answer(200, "text/event-stream; charset=utf-8", e1 + e2), "Cache-Control", "no-cache")),
+    httpd_route("POST", "/api/sync/bundle", httpd_json_in("table:str path:str sha256_hex:str", fn(q, v) =>
+      let tbl = json_str(json_get(v, "table")) in
+      let pth = json_str(json_get(v, "path")) in
+      let sh = json_str(json_get(v, "sha256_hex")) in
+      let resp = lc_chttp_sync_bundle_post_json(db_path, tbl, pth, sh) in
+      let ok_st = if lc_sync_table_allowed(tbl) == 1 and (lc_sync_archive_entry_ok(pth)).ok == 1 then 200 else 400 in
+      httpd_json(ok_st, resp))),
+    httpd_route("POST", "/api/a2a/tasks", httpd_json_in("id:str skill:str prompt:str", fn(q, v) =>
+      httpd_json(200, lc_chttp_a2a_task_post_json(db_path, json_str(json_get(v, "id")), json_str(json_get(v, "skill")), json_str(json_get(v, "prompt")))))),
+    httpd_route("GET", "/api/mcp/servers", fn(q) => httpd_json(200, lc_chttp_mcp_servers_json())),
     httpd_metrics("/metrics", bearer_token)
   ], [mw])
 
@@ -253,7 +320,15 @@ fn test_lc_chttp_routes_and_handlers() =
   let p = json_parse(cr) in
   let pp = json_parse(pol) in
   let pt = json_parse(tnt) in
-  p.ok and json_int(json_get(p.value, "route_count")) == 15 and
+  let ms = json_parse(lc_chttp_mcp_servers_json()) in
+  let sb_bad = json_parse(lc_chttp_sync_bundle_post_json(":memory:", "auth", "memory/SOUL.md", "abc")) in
+  let sb_ok = json_parse(lc_chttp_sync_bundle_post_json(":memory:", "workspaces", "memory/SOUL.md", "abc")) in
+  let tk_ok = json_parse(lc_chttp_a2a_task_post_json(":memory:", "t-1", "code-review", "check")) in
+  p.ok and json_int(json_get(p.value, "route_count")) == 18 and
+  ms.ok and json_int(json_get(ms.value, "live_sqlite_servers")) == 18 and
+  sb_bad.ok and not json_bool(json_get(sb_bad.value, "accepted")) and
+  sb_ok.ok and json_bool(json_get(sb_ok.value, "accepted")) and
+  tk_ok.ok and json_str(json_get(tk_ok.value, "state")) == "working" and
   json_valid(ac) and str_find(ac, "18130", 0) >= 0 and
   str_find(html, "LUMECLAW", 0) >= 0 and
   pp.ok and not json_bool(json_get(pp.value, "allowed")) and
