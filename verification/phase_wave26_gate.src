@@ -35,9 +35,9 @@ fn lc_w26_run_json() -> str =
     jv_field("phase", jv_str("wave-2026-51-26-gate")),
     jv_field("checks_passed", jv_int(passed)),
     jv_field("checks_total", jv_int(8)),
-    jv_field("lume_delivery", jv_str("2d58656a")),
+    jv_field("lume_delivery", jv_str("2e4a3b63")),
     jv_field("desktop_views", jv_int(lc_ui_page_count())),
-    jv_field("cli_commands", jv_int(49)),
+    jv_field("cli_commands", jv_int(54)),
     jv_field("mcp_servers_live", jv_int(18)),
     jv_field("status", jv_str(if ok == 1 then "ok" else "fail"))
   ]))

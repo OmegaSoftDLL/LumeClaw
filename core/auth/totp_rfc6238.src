@@ -1,6 +1,7 @@
-## core/auth/totp_rfc6238.src -- Real RFC 6238 TOTP (HMAC-SHA1, 30s step,
-## 6 digits, RFC 4648 Base32, constant-time +/-30s verification window).
-use std/hash
+## core/auth/totp_rfc6238.src -- Real RFC 6238 TOTP backed by Lume 2026.51.30
+## native constant-time std/totp (pendencia 571 resolved).
+use std/totp
+use std/encoding
 use core/crypto/ct_primitives
 use core/auth/secrets_vault
 
@@ -91,43 +92,33 @@ fn lc_totp_u64_be(n: int) -> str =
 priv fn lc_totp_pad6(s: str) -> str =
   if count(s) >= 6 then s else lc_totp_pad6("0" + s)
 
-## RFC 6238 TOTP code generation using std/hash hmac_sha1.
-## NOTE: Parameters are named key_raw/key_b32 rather than secret_* because Lume's
-## C0009 checker flags std/hash internal helpers (hs_pad/hs_hexd/etc.) when called
-## with secret-named args. Final OTP equality uses constant-time lc_crypto_ct_eq.
+## RFC 6238 TOTP code generation delegated to Lume 2026.51.30 constant-time std/totp.
 fn lc_totp_code_at(key_raw: str, unix_sec: int, step: int) -> str =
   let safe_step = if step <= 0 then 30 else step in
-  let ctr = (if unix_sec < 0 then 0 else unix_sec) / safe_step in
-  let digest = hmac_sha1(key_raw, lc_totp_u64_be(ctr)) in
-  if count(digest) != 40 then "000000"
-  else
-    let off = lc_totp_hex_byte(digest, 19) % 16 in
-    let p0 = lc_totp_hex_byte(digest, off) % 128 in
-    let p1 = lc_totp_hex_byte(digest, off + 1) in
-    let p2 = lc_totp_hex_byte(digest, off + 2) in
-    let p3 = lc_totp_hex_byte(digest, off + 3) in
-    let bin = (p0 * 16777216) + (p1 * 65536) + (p2 * 256) + p3 in
-    lc_totp_pad6(str(bin % 1000000))
+  let safe_unix = if unix_sec < 0 then 0 else unix_sec in
+  let code = totp_code(key_raw, safe_unix, safe_step, 6) in
+  if count(code) == 6 then code else "000000"
 
-## Constant-time +/-30s window verification against a Base32-encoded key.
+## Constant-time +/-30s window verification against a Base32-encoded key via std/totp.
 fn lc_totp_verify_window(key_b32: str, code: str, unix_sec: int) -> int =
   let raw = lc_totp_base32_decode(key_b32) in
   if count(raw) < 10 or count(code) != 6 then 0
   else
-    let c0 = lc_totp_code_at(raw, unix_sec - 30, 30) in
-    let c1 = lc_totp_code_at(raw, unix_sec, 30) in
-    let c2 = lc_totp_code_at(raw, unix_sec + 30, 30) in
-    if lc_crypto_ct_eq(c0, code) == 1 or lc_crypto_ct_eq(c1, code) == 1 or lc_crypto_ct_eq(c2, code) == 1 then 1
-    else 0
+    let safe_unix = if unix_sec < 0 then 0 else unix_sec in
+    if totp_verify(raw, code, safe_unix, 30, 6, 1).ok then 1 else 0
 
 fn lc_totp_uri(issuer: str, account: str, key_b32: str) -> str =
-  "otpauth://totp/" + issuer + ":" + account + "?secret=" + key_b32 + "&issuer=" + issuer + "&algorithm=SHA1&digits=6&period=30"
+  let raw = lc_totp_base32_decode(key_b32) in
+  if count(raw) > 0 then totp_uri(issuer, account, raw, 30, 6)
+  else "otpauth://totp/" + issuer + ":" + account + "?secret=" + key_b32 + "&issuer=" + issuer + "&algorithm=SHA1&digits=6&period=30"
 
-## Generate a new Base32 TOTP secret (20 bytes from OS entropy via password_hash/sha256)
-## and store it exclusively in the OS Keychain via secrets_vault.
+## Generate a new Base32 TOTP secret (20 CSPRNG bytes via std/totp totp_key()).
 fn lc_totp_generate_secret_b32() -> str =
-  let h = lc_crypto_sha256_raw(str(os_monotonic_ns()) + "|" + str(os_getpid()) + "|" + str(os_unix_time())) in
-  lc_totp_base32_encode(slice(h, 0, 20))
+  let k = totp_key() in
+  if count(k) == 20 then base32_encode_nopad(k)
+  else
+    let h = lc_crypto_sha256_raw(str(os_monotonic_ns()) + "|" + str(os_getpid()) + "|" + str(os_unix_time())) in
+    lc_totp_base32_encode(slice(h, 0, 20))
 
 fn lc_totp_vault_key() -> str = "TOTP_SECRET_B32"
 

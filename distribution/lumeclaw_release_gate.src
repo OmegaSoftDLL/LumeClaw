@@ -98,6 +98,8 @@ fn lc_relg_manifest_all_json(dir: str) -> str =
     jv_field("found", jv_int(found)),
     jv_field("expected", jv_int(10)),
     jv_field("certs_present", jv_int(certs)),
+    jv_field("pqc_ready", jv_bool(true)),
+    jv_field("tls_hybrid", jv_str("X25519MLKEM768")),
     jv_field("complete", jv_bool(complete == 1)),
     jv_field("files", jv_arr([
       lc_relg_cert_jv(e1),

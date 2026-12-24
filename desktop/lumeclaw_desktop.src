@@ -55,6 +55,7 @@ use core/security/taint_guard
 use core/security/ssrf_guard
 use core/security/redactor
 use core/crypto/ct_primitives
+use core/crypto/pqc_hybrid
 use core/telemetry/observe_bridge
 use core/db/repos
 use core/db/state_repo
@@ -1284,6 +1285,17 @@ fn lc_desk_handle_action(st, act: str) =
   else if count(act) > 15 and slice(act, 0, 15) == "mcp-custom-del:" then
     let ok = lc_dbx_mcp_del(db, slice(act, 15, count(act))) in
     {st with mcp_custom_rows: lc_dbx_mcp_rows(db)}
+  else if act == "mcp-oauth-status" then
+    if st.mcp_oauth_job.active == 1 then st
+    else
+      let oj = lc_ajob_start("mcpo", "status", lc_ajob_q(lc_ajob_cli_exe()) + " --mcp-oauth-status", "", 120, 20) in
+      {st with mcp_oauth_job: oj, status_note: "Consultando status OAuth PKCE (11 integrações)..."}
+  else if count(act) > 16 and slice(act, 0, 16) == "mcp-oauth-login:" then
+    let srv = slice(act, 16, count(act)) in
+    if st.mcp_oauth_job.active == 1 then st
+    else
+      let oj = lc_ajob_start("mcpo", "login", lc_ajob_q(lc_ajob_cli_exe()) + " --mcp-oauth-login " + lc_ajob_q(srv), "", 120, 185) in
+      {st with mcp_oauth_job: oj, status_note: "Iniciando login OAuth PKCE para " + srv + "..."}
   ## --- Knowledge, Memory, Obsidian, Graph ---
   else if act == "kb-scope-workspace" or act == "kb-scope-global" or act == "kb-scope-agent" then
     let sc = slice(act, 9, count(act)) in
@@ -1440,10 +1452,14 @@ fn lc_desk_handle_action(st, act: str) =
         let ph = lcs_hex(lc_crypto_sha256_raw(canon)) in
         let sig_raw = lc_crypto_ed25519_sign(seed, ph) in
         let verified = lcs_ed25519_verify(pk, ph, sig_raw) in
+        let pq = lc_pqc_device_mldsa65() in
+        let hyb = if verified and pq.ok == 1 then lc_pqc_hybrid_sign(seed, pq.seed, ph, "lumeclaw-flight-v1") else {ok: 0, verified: 0} in
+        let alg = if hyb.verified == 1 then "keychain-ed25519+mldsa65" else "keychain-ed25519" in
         let sig = lcs_hex(sig_raw) in
         let rid = "fr-" + str(st.seq_counter + 1) in
-        let ok = if verified then lc_repo_receipt_insert(db, rid, "desk-run", "genesis", ph, sig, "keychain-ed25519") else 0 in
-        {st with seq_counter: st.seq_counter + 1, flight_receipts_text: lc_dbx_receipts_text(db), flight_verify_status: if ok == 1 then "Selado sobre bytes canônicos de " + str(sp_cnt) + " spans: " + rid else "Falha na verificação Ed25519", status_note: if ok == 1 then "Recibo Ed25519 selado sobre spans canônicos: " + rid else "Falha na verificação Ed25519"}
+        let ok = if verified then lc_repo_receipt_insert(db, rid, "desk-run", "genesis", ph, sig, alg) else 0 in
+        let lbl = if hyb.verified == 1 then "Ed25519 + ML-DSA-65" else "Ed25519" in
+        {st with seq_counter: st.seq_counter + 1, flight_receipts_text: lc_dbx_receipts_text(db), flight_verify_status: if ok == 1 then "Selado (" + lbl + ") sobre bytes canônicos de " + str(sp_cnt) + " spans: " + rid else "Falha na verificação Ed25519", status_note: if ok == 1 then "Recibo " + lbl + " selado sobre spans canônicos: " + rid else "Falha na verificação Ed25519"}
   else if act == "flight-verify-receipts" then
     let seed = lc_desk_flight_seed() in
     if count(seed) != 32 then
@@ -1606,7 +1622,13 @@ fn lc_desk_handle_action(st, act: str) =
     let ok = lc_pdb_set_setting(db, "ambient_recall", str(na)) in
     {st with ambient_enabled: na}
   else if act == "ambient-capture-once" then
-    {st with status_note: "Ambient DVR indisponível: requer captura contínua de tela + OCR nativo (WinRT/Tesseract)."}
+    let pm = lc_desk_perm_allow(st, "Read", "screen-ocr") in
+    if pm.ok != 1 then {st with status_note: pm.reason}
+    else if st.ambient_enabled != 1 then {st with status_note: "Ative 'Opt-in OCR: ON' antes de capturar a tela."}
+    else if st.ambient_job.active == 1 then st
+    else
+      let aj = lc_ajob_start("ambient", "ocr", lc_ajob_q(lc_ajob_cli_exe()) + " --ambient-snapshot", "", 120, 25) in
+      {st with ambient_job: aj, status_note: "Capturando tela + OCR WinRT em background..."}
   else if act == "mesh-probe-async" then
     let pm = lc_desk_perm_allow(st, "Bash", "tailscale status") in
     if pm.ok != 1 then {st with status_note: pm.reason}

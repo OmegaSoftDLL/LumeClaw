@@ -48,12 +48,12 @@ fn lc_mg_run_json() -> str =
     jv_field("native_executables", jv_int(10)),
     jv_field("desktop_pages", jv_int(lc_ui_page_count())),
     jv_field("mcp_servers_live", jv_int(18)),
-    jv_field("cli_commands", jv_int(49)),
+    jv_field("cli_commands", jv_int(54)),
     jv_field("companion_routes", jv_int(18)),
     jv_field("seed_agents", jv_int(107)),
     jv_field("builtin_skills", jv_int(18)),
     jv_field("schema_version", jv_int(178)),
-    jv_field("lume_delivery", jv_str("2d58656a")),
+    jv_field("lume_delivery", jv_str("2e4a3b63")),
     jv_field("platform", jv_str(os_platform())),
     jv_field("status", jv_str(if ok == 1 then "ok" else "fail"))
   ]))

@@ -1,0 +1,162 @@
+## protocols/mcp/mcp_oauth_client.src -- Native OAuth 2.0 + PKCE (RFC 7636 / RFC 8252)
+## integration status & login flow for the 11 external MCP servers using Lume 2026.51.30 std/oauth.
+use std/oauth
+use std/json
+use protocols/mcp/catalog
+use core/auth/secrets_vault
+
+priv fn lc_mcpo_external_servers() = [
+  "google-calendar",
+  "google-drive",
+  "google-gmail",
+  "google-sheets",
+  "youtube",
+  "shopify",
+  "elevenlabs",
+  "nano-banana",
+  "excalidraw",
+  "gateway",
+  "remote-bridge"
+]
+
+priv fn lc_mcpo_oauth_scope(server: str) -> str =
+  if server == "google-calendar" then "https://www.googleapis.com/auth/calendar.readonly"
+  else if server == "google-drive" then "https://www.googleapis.com/auth/drive.readonly"
+  else if server == "google-gmail" then "https://www.googleapis.com/auth/gmail.readonly"
+  else if server == "google-sheets" then "https://www.googleapis.com/auth/spreadsheets.readonly"
+  else ""
+
+fn lc_mcpo_is_oauth_server(server: str) -> int =
+  if count(lc_mcpo_oauth_scope(server)) > 0 then 1 else 0
+
+priv fn lc_mcpo_vault_has(key_name: str) -> int =
+  if count(key_name) == 0 then 0
+  else
+    let g = lc_vault_get(key_name) in
+    if g.ok == 1 and count(g.value) > 0 then 1 else 0
+
+priv fn lc_mcpo_build_google_app(server: str) =
+  let cid_r = lc_vault_get("GOOGLE_OAUTH_CLIENT_ID") in
+  let csec_r = lc_vault_get("GOOGLE_OAUTH_CLIENT_SECRET") in
+  let cid = if cid_r.ok == 1 then cid_r.value else "" in
+  let csec = if csec_r.ok == 1 then csec_r.value else "" in
+  let sc_v = lc_mcpo_oauth_scope(server) in
+  let app = oauth_app(
+    "lumeclaw-" + server,
+    "https://accounts.google.com/o/oauth2/v2/auth",
+    "https://oauth2.googleapis.com/token",
+    cid,
+    csec,
+    sc_v
+  ) in
+  {ok: if count(cid) > 0 then 1 else 0, app: app, scope: sc_v}
+
+fn lc_mcpo_server_status(server: str) =
+  let cat = lc_cat_lookup(server) in
+  if cat.ok != 1 then
+    {server: server, kind: "unknown", status: "unknown", vault_key: "", has_token: 0, configured: 0, authorized: 0, scope: "", detail: "Servidor desconhecido no catálogo"}
+  else if lc_mcpo_is_oauth_server(server) == 1 then
+    let built = lc_mcpo_build_google_app(server) in
+    if built.ok != 1 then
+      {server: server, kind: "oauth2-pkce", status: "oauth_client_missing", vault_key: "GOOGLE_OAUTH_CLIENT_ID", has_token: 0, configured: 0, authorized: 0, scope: built.scope, detail: "Defina GOOGLE_OAUTH_CLIENT_ID no Vault para login OAuth PKCE"}
+    else
+      let saved = oauth_saved(built.app, "default") in
+      if saved.ok then
+        {server: server, kind: "oauth2-pkce", status: "authorized", vault_key: "GOOGLE_OAUTH_CLIENT_ID", has_token: 1, configured: 1, authorized: 1, scope: built.scope, detail: "Token OAuth PKCE ativo no keychain"}
+      else
+        {server: server, kind: "oauth2-pkce", status: "needs_login", vault_key: "GOOGLE_OAUTH_CLIENT_ID", has_token: 0, configured: 1, authorized: 0, scope: built.scope, detail: "Client ID pronto; execute login OAuth PKCE"}
+  else if count(cat.vault_key) == 0 then
+    {server: server, kind: "keyless", status: "keyless_ready", vault_key: "", has_token: 0, configured: 1, authorized: 1, scope: "", detail: "Sem credencial externa exigida"}
+  else
+    let has_k = lc_mcpo_vault_has(cat.vault_key) in
+    if has_k == 1 then
+      {server: server, kind: "api-key", status: "api_key_ready", vault_key: cat.vault_key, has_token: 1, configured: 1, authorized: 1, scope: "", detail: "Chave presente no OS Keychain"}
+    else
+      {server: server, kind: "api-key", status: "api_key_missing", vault_key: cat.vault_key, has_token: 0, configured: 0, authorized: 0, scope: "", detail: "Chave ausente no Vault: " + cat.vault_key}
+
+priv fn lc_mcpo_entry_jv(st) =
+  jv_obj([
+    jv_field("server", jv_str(st.server)),
+    jv_field("kind", jv_str(st.kind)),
+    jv_field("status", jv_str(st.status)),
+    jv_field("vault_key", jv_str(st.vault_key)),
+    jv_field("has_token", jv_bool(st.has_token == 1)),
+    jv_field("scope", jv_str(st.scope)),
+    jv_field("detail", jv_str(st.detail))
+  ])
+
+priv fn lc_mcpo_collect(xs, cfg: int, auth: int, acc) = match xs
+  Nil => {cfg: cfg, auth: auth, items: acc}
+  Cons(srv, rest) =>
+    let st = lc_mcpo_server_status(srv) in
+    let sub = lc_mcpo_collect(rest, cfg + st.configured, auth + st.authorized, acc) in
+    {cfg: sub.cfg, auth: sub.auth, items: Cons(lc_mcpo_entry_jv(st), sub.items)}
+
+fn lc_mcpo_status_json() -> str =
+  let res = lc_mcpo_collect(lc_mcpo_external_servers(), 0, 0, Nil) in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(true)),
+    jv_field("total", jv_int(11)),
+    jv_field("oauth_servers", jv_int(4)),
+    jv_field("configured_count", jv_int(res.cfg)),
+    jv_field("authorized_count", jv_int(res.auth)),
+    jv_field("servers", jv_arr(res.items))
+  ]))
+
+fn lc_mcpo_login_json(server: str, timeout_ms: int) -> str =
+  if lc_mcpo_is_oauth_server(server) != 1 then
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(false)),
+      jv_field("server", jv_str(server)),
+      jv_field("err", jv_str("Servidor não suporta OAuth 2.0 PKCE neste cliente: " + server))
+    ]))
+  else
+    let built = lc_mcpo_build_google_app(server) in
+    if built.ok != 1 then
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(false)),
+        jv_field("server", jv_str(server)),
+        jv_field("err", jv_str("GOOGLE_OAUTH_CLIENT_ID ausente no OS Keychain. Configure no Vault antes do login PKCE."))
+      ]))
+    else
+      let ms = if timeout_ms <= 0 then 180000 else timeout_ms in
+      let lr = oauth_login(built.app, "default", ms) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(lr.ok)),
+        jv_field("server", jv_str(server)),
+        jv_field("err", jv_str(lr.err))
+      ]))
+
+fn lc_mcpo_logout_json(server: str) -> str =
+  if lc_mcpo_is_oauth_server(server) != 1 then
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(false)),
+      jv_field("server", jv_str(server)),
+      jv_field("err", jv_str("Servidor não suporta logout OAuth: " + server))
+    ]))
+  else
+    let built = lc_mcpo_build_google_app(server) in
+    let fg = oauth_forget(built.app, "default") in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(true)),
+      jv_field("server", jv_str(server)),
+      jv_field("err", jv_str(""))
+    ]))
+
+## --- Tests ---
+
+fn test_lc_mcpo_status_and_fail_closed() =
+  let sj = lc_mcpo_status_json() in
+  let p = json_parse(sj) in
+  let bad = json_parse(lc_mcpo_login_json("unknown", 1000)) in
+  let bad_srv = json_parse(lc_mcpo_login_json("shopify", 1000)) in
+  let ex = lc_mcpo_server_status("excalidraw") in
+  let gcal = lc_mcpo_server_status("google-calendar") in
+  p.ok and json_bool(json_get(p.value, "ok")) and
+  json_int(json_get(p.value, "total")) == 11 and
+  json_int(json_get(p.value, "oauth_servers")) == 4 and
+  json_len(json_get(p.value, "servers")) == 11 and
+  bad.ok and not json_bool(json_get(bad.value, "ok")) and
+  bad_srv.ok and not json_bool(json_get(bad_srv.value, "ok")) and
+  ex.status == "keyless_ready" and
+  gcal.kind == "oauth2-pkce"

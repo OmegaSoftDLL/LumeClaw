@@ -15,6 +15,8 @@ use std/http
 use std/pty
 use std/encoding
 use std/lcrypto_tls
+use std/ocr
+use std/winsys
 use core/db/schema_v178
 use core/db/repos
 use core/db/omegaclaw_importer
@@ -46,10 +48,12 @@ use orchestration/workflows/recipes
 use runtime/local-ai/embeddings
 use core/auth/secrets_vault
 use core/crypto/ct_primitives
+use core/crypto/pqc_hybrid
+use protocols/mcp/mcp_oauth_client
 use desktop/gui/seed_agents_data
 use core/security/redactor
 
-fn lc_cli_command_count() -> int = 49
+fn lc_cli_command_count() -> int = 54
 
 fn lc_cli_min_argc_ok(argc: int, needed: int) -> int
   requires argc >= 0 and argc <= 1024
@@ -125,7 +129,12 @@ fn lc_cli_help_json() -> str =
       jv_str("--race-discard <db_path> <race_id>"),
       jv_str("--workflow-run <db_path> <run_id> <def_id>"),
       jv_str("--kb-search <db_path> <scope> <query>"),
-      jv_str("--mesh-dispatch <peer_url> <model> <prompt_file>")
+      jv_str("--mesh-dispatch <peer_url> <model> <prompt_file>"),
+      jv_str("--ocr-file <image_path> [lang]"),
+      jv_str("--pqc-status"),
+      jv_str("--mcp-oauth-status"),
+      jv_str("--mcp-oauth-login <server>"),
+      jv_str("--mcp-oauth-logout <server>")
     ]))
   ]))
 
@@ -1125,14 +1134,87 @@ fn lc_cli_mesh_dispatch_json(peer_url: str, model: str, prompt_file: str) -> str
       else
         let dev_pk_hex = lcs_hex(lc_crypto_ed25519_public(ds.seed)) in
         let rcpt = lc_mesh_seal_receipt(ds.seed, "genesis", "mesh-dispatch", resp_txt) in
+        let pq = lc_pqc_device_mldsa65() in
+        let hyb = if pq.ok == 1 then lc_pqc_hybrid_sign(ds.seed, pq.seed, resp_txt, "lumeclaw-mesh-v1") else {ok: 0, verified: 0, mldsa_pk_sha256: "", mldsa_sig_bytes: 0} in
         json_write(jv_obj([
           jv_field("ok", jv_bool(true)),
           jv_field("peer", jv_str(url)),
           jv_field("model", jv_str(mdl)),
           jv_field("response", jv_str(slice(lc_redact_text(resp_txt), 0, 1200))),
           jv_field("device_pubkey_hex", jv_str(dev_pk_hex)),
-          jv_field("receipt_sig", jv_str(rcpt.sig_b64url))
+          jv_field("receipt_sig", jv_str(rcpt.sig_b64url)),
+          jv_field("pqc_alg", jv_str(if hyb.verified == 1 then "Ed25519+ML-DSA-65" else "Ed25519")),
+          jv_field("device_pqc_pk_sha256", jv_str(hyb.mldsa_pk_sha256)),
+          jv_field("pqc_sig_bytes", jv_int(hyb.mldsa_sig_bytes)),
+          jv_field("pqc_verified", jv_bool(hyb.verified == 1))
         ]))
+
+fn lc_cli_ambient_ocr_json() -> str =
+  let ps = os_run_capture_limit(lc_cli_resolve_bin("powershell"), ["-NoProfile", "-Command", "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 5 -ExpandProperty MainWindowTitle"], 4096, 5000) in
+  let wt = lc_redact_text(if count(ps.out) > 0 then ps.out else "Sem janela ativa") in
+  let langs = ocr_languages() in
+  let cap = win_capture_open(0) in
+  if cap.ok != 1 then
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(ps.exit_code == 0)),
+      jv_field("mode", jv_str("window-title-fallback")),
+      jv_field("width", jv_int(0)),
+      jv_field("height", jv_int(0)),
+      jv_field("languages_count", jv_int(count(langs))),
+      jv_field("ocr_ok", jv_bool(false)),
+      jv_field("ocr_err", jv_str("capture-open-failed")),
+      jv_field("window_title", jv_str(wt)),
+      jv_field("text", jv_str(wt)),
+      jv_field("sha256", jv_str(lcs_hex(lc_crypto_sha256_raw(wt))))
+    ]))
+  else
+    let fr = win_capture_first(cap, 500) in
+    let cl = win_capture_close(cap) in
+    if fr.ok != 1 or fr.width <= 0 or fr.height <= 0 then
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(ps.exit_code == 0)),
+        jv_field("mode", jv_str("window-title-fallback")),
+        jv_field("width", jv_int(0)),
+        jv_field("height", jv_int(0)),
+        jv_field("languages_count", jv_int(count(langs))),
+        jv_field("ocr_ok", jv_bool(false)),
+        jv_field("ocr_err", jv_str("no-frame")),
+        jv_field("window_title", jv_str(wt)),
+        jv_field("text", jv_str(wt)),
+        jv_field("sha256", jv_str(lcs_hex(lc_crypto_sha256_raw(wt))))
+      ]))
+    else
+      let r = ocr_pixels(fr.data, fr.width, fr.height, "") in
+      let clean = lc_redact_text(if r.ok then r.text else wt) in
+      let h = lcs_hex(lc_crypto_sha256_raw(clean)) in
+      json_write(jv_obj([
+        jv_field("ok", jv_bool(true)),
+        jv_field("mode", jv_str("winrt-ocr")),
+        jv_field("width", jv_int(fr.width)),
+        jv_field("height", jv_int(fr.height)),
+        jv_field("languages_count", jv_int(count(langs))),
+        jv_field("ocr_ok", jv_bool(r.ok)),
+        jv_field("ocr_err", jv_str(r.err)),
+        jv_field("window_title", jv_str(wt)),
+        jv_field("text", jv_str(slice(clean, 0, 2000))),
+        jv_field("sha256", jv_str(h))
+      ]))
+
+fn lc_cli_ocr_file_json(path: str, lang: str) -> str =
+  if lc_pol_is_sensitive_target(path) == 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("policy blocked sensitive target"))]))
+  else if fs_path_exists(path) != 1 then
+    json_write(jv_obj([jv_field("ok", jv_bool(false)), jv_field("err", jv_str("file not found: " + path))]))
+  else
+    let r = ocr_file(lc_ajob_win_path_cli(path), lang) in
+    let clean = lc_redact_text(r.text) in
+    json_write(jv_obj([
+      jv_field("ok", jv_bool(r.ok)),
+      jv_field("err", jv_str(r.err)),
+      jv_field("path", jv_str(path)),
+      jv_field("lines_count", jv_int(count(r.lines))),
+      jv_field("text", jv_str(slice(clean, 0, 4000)))
+    ]))
 
 priv fn lc_cli_kb_chunk_go(db, scope_v: str, fpath: str, txt: str, pos: int, n: int, sz: int, seq: int, done_n: int) -> int =
   if pos >= n or done_n >= 40 then done_n
@@ -1287,9 +1369,17 @@ fn lc_cli_dispatch() -> str =
       let r = os_run_capture_limit(lc_cli_resolve_bin("git"), ["-C", lc_ajob_win_path_cli(os_arg_at(2)), "worktree", "list"], 16384, 5000) in
       json_write(jv_obj([jv_field("ok", jv_bool(r.exit_code == 0)), jv_field("out", jv_str(r.out)), jv_field("err", jv_str(r.err))]))
     else if cmd == "--ambient-snapshot" then
-      let ps = os_run_capture_limit(lc_cli_resolve_bin("powershell"), ["-NoProfile", "-Command", "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 5 -ExpandProperty MainWindowTitle"], 4096, 5000) in
-      let clean = lc_redact_text(if count(ps.out) > 0 then ps.out else "Sem janela ativa") in
-      json_write(jv_obj([jv_field("ok", jv_bool(ps.exit_code == 0)), jv_field("text", jv_str(clean))]))
+      lc_cli_ambient_ocr_json()
+    else if cmd == "--ocr-file" and argc >= 3 then
+      lc_cli_ocr_file_json(os_arg_at(2), if argc >= 4 then os_arg_at(3) else "")
+    else if cmd == "--pqc-status" then
+      lc_pqc_status_json()
+    else if cmd == "--mcp-oauth-status" then
+      lc_mcpo_status_json()
+    else if cmd == "--mcp-oauth-login" and argc >= 3 then
+      lc_mcpo_login_json(os_arg_at(2), 180000)
+    else if cmd == "--mcp-oauth-logout" and argc >= 3 then
+      lc_mcpo_logout_json(os_arg_at(2))
     else if cmd == "--otlp-push" and argc >= 4 then
       lc_cli_otlp_push_json(os_arg_at(2), os_arg_at(3))
     else if cmd == "--audio-transcribe" and argc >= 3 then
@@ -1377,7 +1467,7 @@ fn test_lc_cli_version_and_health() =
     pv.ok and json_str(json_get(pv.value, "app")) == "LUMECLAW" and
     ph.ok and json_str(json_get(ph.value, "status")) == "ok" and
     json_int(json_get(ph.value, "schema_version")) == 178 and
-    php.ok and json_int(json_get(php.value, "command_count")) == 49 and
+    php.ok and json_int(json_get(php.value, "command_count")) == 54 and
     json_valid(lc_w32b_env_json()) and
     pd.ok and json_bool(json_get(pd.value, "ok")) and
     json_valid(hw) and json_valid(ks0) and json_valid(ks1) and

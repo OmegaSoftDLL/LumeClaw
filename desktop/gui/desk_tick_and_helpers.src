@@ -522,9 +522,19 @@ fn lc_dth_poll_all(st) =
       if r.done != 1 then {s12 with ambient_job: r.job}
       else
         let p = json_parse(r.job.buf) in
-        let clean = lc_redact_text(if p.ok then json_str(json_get(p.value, "text")) else r.job.buf) in
-        let ok = if s12.db_ok == 1 then lc_dbx_ambient_add(s12.db, "af-" + str(s12.seq_counter + 1), "windows", clean, clean, "") else 0 in
-        {s12 with ambient_job: r.job, seq_counter: s12.seq_counter + 1, ambient_text: if s12.db_ok == 1 then lc_dbx_ambient_text(s12.db) else clean, status_note: if ok == 1 then "Snapshot salvo" else "Snapshot capturado"} in
+        let mode = if p.ok then json_str(json_get(p.value, "mode")) else "fallback" in
+        let wt = if p.ok then json_str(json_get(p.value, "window_title")) else "" in
+        let raw_t = if p.ok then json_str(json_get(p.value, "text")) else r.job.buf in
+        let sha = if p.ok then json_str(json_get(p.value, "sha256")) else "" in
+        let fw = if p.ok then json_int(json_get(p.value, "width")) else 0 in
+        let fh = if p.ok then json_int(json_get(p.value, "height")) else 0 in
+        let ocr_ok = p.ok and json_bool(json_get(p.value, "ocr_ok")) in
+        let clean = lc_redact_text(if count(raw_t) > 0 then raw_t else wt) in
+        let title_tag = "[" + mode + (if fw > 0 then " " + str(fw) + "x" + str(fh) else "") + "] " + slice(wt, 0, 80) in
+        let ok = if s12.db_ok == 1 then lc_dbx_ambient_add(s12.db, "af-" + str(s12.seq_counter + 1), if ocr_ok then "winrt-ocr" else "windows", title_tag, slice(clean, 0, 400), sha) else 0 in
+        let hdr = if ocr_ok then "OCR WinRT OK (" + str(fw) + "x" + str(fh) + ", sha256=" + slice(sha, 0, 12) + ")\n" else "Fallback título de janela\n" in
+        let preview = hdr + "Janela: " + slice(wt, 0, 120) + "\nTexto:\n" + slice(clean, 0, 800) + "\n\nHistórico:\n" + (if s12.db_ok == 1 then lc_dbx_ambient_text(s12.db) else "") in
+        {s12 with ambient_job: r.job, seq_counter: s12.seq_counter + 1, ambient_text: preview, status_note: if ocr_ok then "OCR WinRT salvo (" + str(fw) + "x" + str(fh) + ")" else if ok == 1 then "Snapshot salvo" else "Snapshot capturado"} in
   let s14 =
     if s13.a2a_job.active != 1 then s13
     else
@@ -722,7 +732,42 @@ fn lc_dth_poll_all(st) =
         let wo = if s27.db_ok == 1 and next_mdl != s27.ollama_model then lc_pdb_set_setting(s27.db, "ollama_model", next_mdl) else 0 in
         {s27 with models_job: r.job, models_cache_json: mg.map_json, models_sync_note: mg.summary, ollama_model: next_mdl, status_note: mg.summary} in
   let s29 = lc_dth_poll_wr_wave(s28) in
-  s29
+  let s30 =
+    if s29.mcp_oauth_job.active != 1 then s29
+    else
+      let r = lc_ajob_poll(s29.mcp_oauth_job) in
+      if r.done != 1 then {s29 with mcp_oauth_job: r.job}
+      else
+        let msg = if r.job.tag == "login" then lc_dth_fmt_mcp_oauth_login(r.job.buf) else lc_dth_fmt_mcp_oauth_status(r.job.buf) in
+        {s29 with mcp_oauth_job: r.job, mcp_test_result: msg, status_note: if r.job.tag == "login" then "Login OAuth PKCE finalizado" else "Status OAuth MCP atualizado"} in
+  s30
+
+priv fn lc_dth_fmt_mcp_oauth_rows(arr, i: int, n: int, acc: str) -> str =
+  if i >= n then acc
+  else
+    let it = json_at(arr, i) in
+    let ln = "[" + json_str(json_get(it, "status")) + "] " + json_str(json_get(it, "server")) + " (" + json_str(json_get(it, "kind")) + ") — " + json_str(json_get(it, "detail")) in
+    lc_dth_fmt_mcp_oauth_rows(arr, i + 1, n, if count(acc) > 0 then acc + "\n" + ln else ln)
+
+fn lc_dth_fmt_mcp_oauth_status(raw: str) -> str =
+  let p = json_parse(raw) in
+  if not p.ok then "Erro ao ler status OAuth MCP:\n" + slice(raw, 0, 300)
+  else
+    let arr = json_get(p.value, "servers") in
+    let n = json_len(arr) in
+    let cfg = json_int(json_get(p.value, "configured_count")) in
+    let auth = json_int(json_get(p.value, "authorized_count")) in
+    "Integrações Externas (std/oauth PKCE): " + str(cfg) + "/" + str(n) + " configuradas | " + str(auth) + "/" + str(n) + " autorizadas\n" + lc_dth_fmt_mcp_oauth_rows(arr, 0, n, "")
+
+fn lc_dth_fmt_mcp_oauth_login(raw: str) -> str =
+  let p = json_parse(raw) in
+  if not p.ok then "Erro no login OAuth PKCE:\n" + slice(raw, 0, 300)
+  else
+    let ok = json_bool(json_get(p.value, "ok")) in
+    let srv = json_str(json_get(p.value, "server")) in
+    let er = json_str(json_get(p.value, "err")) in
+    if ok then "OAuth PKCE autorizado para " + srv + " (token salvo no OS Keychain)."
+    else "OAuth PKCE recusado/falhou para " + srv + ": " + er
 
 priv fn lc_dth_last_seg(xs, fallback: str) -> str = match xs
   Nil => fallback

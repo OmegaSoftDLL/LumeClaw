@@ -1,0 +1,142 @@
+## core/crypto/pqc_hybrid.src -- Post-Quantum Hybrid Cryptography (ADR-009 Phase 1)
+## Built on Lume 2026.51.30 native std/pq (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA)
+## paired with constant-time Ed25519 (std/lcrypto_tls).
+use std/pq
+use std/json
+use std/lcrypto_tls
+use core/crypto/ct_primitives
+use core/auth/secrets_vault
+
+priv fn lc_pqc_bytes_to_str(bs, acc: str) -> str = match bs
+  Nil => acc
+  Cons(b, rest) => lc_pqc_bytes_to_str(rest, acc + chr(b))
+
+priv fn lc_pqc_flip_mid(s: str) -> str =
+  let n = count(s) in
+  if n < 2 then s
+  else
+    let m = n / 2 in
+    slice(s, 0, m) + chr(bit_xor(ord_at(s, m), 1)) + slice(s, m + 1, n)
+
+## Load or generate the per-device ML-DSA-65 seed stored in OS Keychain.
+fn lc_pqc_device_mldsa65() =
+  let seed_key = "PQC_DEVICE_MLDSA65_SEED_HEX" in
+  let vg = lc_vault_get(seed_key) in
+  let sd_res =
+    if vg.ok == 1 and count(vg.value) == 64 then
+      let sd = lcs_unhex(vg.value) in
+      if count(sd) == 32 then {ok: 1, seed: sd, err: ""}
+      else {ok: 0, seed: "", err: "corrupt PQC device seed in vault"}
+    else
+      let rnd = lct_os_random(32) in
+      if rnd.ok != 1 then {ok: 0, seed: "", err: "kernel CSPRNG (lct_os_random) failed"}
+      else
+        let sd = lc_pqc_bytes_to_str(rnd.bytes, "") in
+        if count(sd) != 32 then {ok: 0, seed: "", err: "short CSPRNG read"}
+        else
+          let sv = lc_vault_set(seed_key, lcs_hex(sd)) in
+          if sv.ok == 1 then {ok: 1, seed: sd, err: ""}
+          else {ok: 0, seed: "", err: "vault save failed: " + sv.err} in
+  if sd_res.ok != 1 then
+    {ok: 0, seed: "", pk: "", sk: "", pk_sha256: "", err: sd_res.err}
+  else
+    let kp = mldsa_from_seed(65, sd_res.seed) in
+    if not kp.ok then
+      {ok: 0, seed: "", pk: "", sk: "", pk_sha256: "", err: "mldsa_from_seed(65) failed"}
+    else
+      let pk_hash = lcs_hex(lc_crypto_sha256_raw(kp.pk)) in
+      {ok: 1, seed: sd_res.seed, pk: kp.pk, sk: kp.sk, pk_sha256: pk_hash, err: ""}
+
+## Hybrid dual signature: Ed25519 + ML-DSA-65 (both must verify).
+fn lc_pqc_hybrid_sign(ed_seed32: str, mldsa_seed32: str, msg: str, ctx: str) =
+  if count(ed_seed32) != 32 or count(mldsa_seed32) != 32 then
+    {ok: 0, alg: "Ed25519+ML-DSA-65", ed_pk_hex: "", ed_sig_hex: "", mldsa_pk_sha256: "", mldsa_sig_bytes: 0, mldsa_sig_hex: "", verified: 0, err: "invalid seed length"}
+  else
+    let ed_pk = lc_crypto_ed25519_public(ed_seed32) in
+    let ed_sig = lc_crypto_ed25519_sign(ed_seed32, msg) in
+    let kp = mldsa_from_seed(65, mldsa_seed32) in
+    if not kp.ok then
+      {ok: 0, alg: "Ed25519+ML-DSA-65", ed_pk_hex: "", ed_sig_hex: "", mldsa_pk_sha256: "", mldsa_sig_bytes: 0, mldsa_sig_hex: "", verified: 0, err: "mldsa keygen failed"}
+    else
+      let pq_sig = mldsa_sign(65, kp.sk, msg, ctx) in
+      let ok_ed = lcs_ed25519_verify(ed_pk, msg, ed_sig) in
+      let ok_pq = mldsa_verify(65, kp.pk, msg, ctx, pq_sig) in
+      let ver = if ok_ed and ok_pq then 1 else 0 in
+      {
+        ok: ver,
+        alg: "Ed25519+ML-DSA-65",
+        ed_pk_hex: lcs_hex(ed_pk),
+        ed_sig_hex: lcs_hex(ed_sig),
+        mldsa_pk_sha256: lcs_hex(lc_crypto_sha256_raw(kp.pk)),
+        mldsa_sig_bytes: count(pq_sig),
+        mldsa_sig_hex: lcs_hex(pq_sig),
+        verified: ver,
+        err: if ver == 1 then "" else "hybrid self-verify failed"
+      }
+
+## Verify BOTH Ed25519 and ML-DSA-65 signatures (fail-closed if either fails).
+fn lc_pqc_hybrid_verify(ed_pk: str, mldsa_pk: str, msg: str, ctx: str, ed_sig: str, mldsa_sig: str) -> int =
+  if count(ed_pk) != 32 or count(ed_sig) != 64 then 0
+  else
+    let ok_ed = lcs_ed25519_verify(ed_pk, msg, ed_sig) in
+    let ok_pq = mldsa_verify(65, mldsa_pk, msg, ctx, mldsa_sig) in
+    if ok_ed and ok_pq then 1 else 0
+
+## Real ML-KEM-768 encaps/decaps roundtrip + tampered ciphertext rejection check.
+fn lc_pqc_kem768_roundtrip_ok() -> int =
+  let k = mlkem_keygen(768) in
+  if not k.ok then 0
+  else
+    let e = mlkem_encaps(768, k.ek) in
+    if not e.ok then 0
+    else
+      let d = mlkem_decaps(768, k.dk, e.ct) in
+      let bad = mlkem_decaps(768, k.dk, lc_pqc_flip_mid(e.ct)) in
+      if d.ok and d.key == e.key and count(e.key) == 32 and bad.ok and bad.key != e.key then 1 else 0
+
+## Run live NIST KAT suite, ML-KEM-768 roundtrip, and ephemeral Ed25519+ML-DSA-65 sign/verify.
+fn lc_pqc_status_json() -> str =
+  let kat = pq_kat() in
+  let kem_ok = lc_pqc_kem768_roundtrip_ok() in
+  let r1 = lct_random_bytes_checked(32) in
+  let r2 = lct_random_bytes_checked(32) in
+  let ed_sd = if r1.ok == 1 then lc_pqc_bytes_to_str(r1.bytes, "") else "" in
+  let pq_sd = if r2.ok == 1 then lc_pqc_bytes_to_str(r2.bytes, "") else "" in
+  let hyb = if count(ed_sd) == 32 and count(pq_sd) == 32 then lc_pqc_hybrid_sign(ed_sd, pq_sd, "LUMECLAW-PQC-SELF-TEST", "lumeclaw-v1") else {ok: 0, verified: 0, mldsa_sig_bytes: 0} in
+  let all_ok = kat.fail == 0 and kat.pass >= 26 and kem_ok == 1 and hyb.verified == 1 in
+  json_write(jv_obj([
+    jv_field("ok", jv_bool(all_ok)),
+    jv_field("kat_pass", jv_int(kat.pass)),
+    jv_field("kat_fail", jv_int(kat.fail)),
+    jv_field("kem768_ok", jv_bool(kem_ok == 1)),
+    jv_field("hybrid_sign_ok", jv_bool(hyb.verified == 1)),
+    jv_field("mldsa_sig_bytes", jv_int(hyb.mldsa_sig_bytes)),
+    jv_field("mlkem", jv_str("ML-KEM-768")),
+    jv_field("mldsa", jv_str("ML-DSA-65")),
+    jv_field("slhdsa", jv_str("SLH-DSA-SHA2-128f")),
+    jv_field("tls_hybrid", jv_str("X25519MLKEM768"))
+  ]))
+
+## --- Tests ---
+
+fn test_lc_pqc_hybrid_and_kat() =
+  let ed_sd = lcs_unhex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20") in
+  let pq_sd = lcs_unhex("2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40") in
+  let ed_pk = lc_crypto_ed25519_public(ed_sd) in
+  let kp = mldsa_from_seed(65, pq_sd) in
+  let s = lc_pqc_hybrid_sign(ed_sd, pq_sd, "hello-pqc", "lumeclaw-ctx") in
+  let ed_sig = lcs_unhex(s.ed_sig_hex) in
+  let pq_sig = lcs_unhex(s.mldsa_sig_hex) in
+  let v_ok = lc_pqc_hybrid_verify(ed_pk, kp.pk, "hello-pqc", "lumeclaw-ctx", ed_sig, pq_sig) in
+  let v_bad_msg = lc_pqc_hybrid_verify(ed_pk, kp.pk, "hello-pqd", "lumeclaw-ctx", ed_sig, pq_sig) in
+  let v_bad_ctx = lc_pqc_hybrid_verify(ed_pk, kp.pk, "hello-pqc", "wrong-ctx", ed_sig, pq_sig) in
+  let v_bad_pq = lc_pqc_hybrid_verify(ed_pk, kp.pk, "hello-pqc", "lumeclaw-ctx", ed_sig, lc_pqc_flip_mid(pq_sig)) in
+  let v_bad_ed = lc_pqc_hybrid_verify(ed_pk, kp.pk, "hello-pqc", "lumeclaw-ctx", lc_pqc_flip_mid(ed_sig), pq_sig) in
+  let st = json_parse(lc_pqc_status_json()) in
+  kp.ok and s.ok == 1 and s.verified == 1 and s.mldsa_sig_bytes == 3309 and
+  v_ok == 1 and v_bad_msg == 0 and v_bad_ctx == 0 and v_bad_pq == 0 and v_bad_ed == 0 and
+  st.ok and json_bool(json_get(st.value, "ok")) and
+  json_int(json_get(st.value, "kat_fail")) == 0 and
+  json_int(json_get(st.value, "kat_pass")) >= 26 and
+  json_bool(json_get(st.value, "kem768_ok")) and
+  json_bool(json_get(st.value, "hybrid_sign_ok"))

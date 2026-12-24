@@ -95,6 +95,12 @@
       10. **Kernel CSPRNG name (`std/lcrypto_tls`):** Use `lct_os_random(32)` (calls `BCryptGenRandom` on Windows, returns `{ok, bytes}`); `lcs_random_bytes` does not exist.
       11. **Missing `os_clock_ms`:** `os_clock_ms` does not exist in Lume stdlib (`lume explain`); use `os_getpid()` for unique temp filenames and `os_time_unix()` for timestamps.
       12. **Reinforced `[W0006]` brace escaping in string literals:** Literal `"}}}"` in Lume string literals triggers `[W0006]` and emits fewer closing braces, corrupting concatenated JSON. Always use `chr(123)` / `chr(125)` or `json_write(jv_obj(...))`.
+      13. **Lume `2026.51.30 (2e4a3b63)` — Verified Fixes & New Modules (2026-12-24):**
+          - **`lume self verify`:** `431` verified files, `manifest_verified: true`, `zero_c_required: true`.
+          - **Fixed:** `pendência 564` (`pty_run("/c/Windows/system32/cmd.exe ...")` works directly), `pendência 571` (`hmac_sha1` + `[C0009]` clean + native CT **`std/totp`**), incremental `lume check` `[R0200]` `_tyann_` (`6/6` exit `0` without `--full`), all 6–7 stdlib test failures (`cli` `80/80`, `daemon` `60/60`, `totp` `12/12`), all 5 `embed.src` failures (`12/12`), and `[K0014]` in `lcrypto_tls.src`/`uibase.src`.
+          - **New Modules Used:** `std/pq` (`ML-KEM`, `ML-DSA`, `SLH-DSA`, `pq_kat()` `26/26`), `std/tlskx` (TLS 1.3 `X25519MLKEM768` default), `std/totp` (CT RFC 6238/4226), `std/ocr` (WinRT `Windows.Media.Ocr` via `ocr_pixels`/`ocr_file`), `std/oauth` (OAuth 2.0 PKCE RFC 8252/7636).
+          - **Note (`[K0025]`):** Certificates moved to **`hash_version: 2`** covering `assumed`; old v1 `.lcert` files are rejected until rebuilt. `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`, and `lumeclaw-release.exe` all pass `verify-binary` (`badge: "verified"`).
+          - **Remaining Observations for Lume Dev:** `lume build --cert` on `cli`/`desktop` exits `0`, but `verify-binary` rejects due to 10 `runtime_checked` obligations inside `std/deflate` (`inflate_buf_max`, `inflate_gives_the_bytes_of_the_stream`, `deflate_stands_for_its_input`, `lbase_*`, `lext_*`, `dbase_*`, `dext_*`, `length_index_in_range`); `uitext.src:153` still uses `•` which renders as `□` in `uisoft`; reserved word `scope` (`[P0002]`) cannot be used as a local variable name.
 
 ---
 

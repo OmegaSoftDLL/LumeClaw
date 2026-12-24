@@ -1,5 +1,20 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-24 (Lume `2026.51.30` Upgrade — `std/totp`, `std/pq`, `std/ocr`, `std/oauth`, `hash_version: 2` Certs & Release `1.0.0`)
+
+- **Toolchain Verified (`C:\Lume`, delivery `2026.51.30` / `2e4a3b63`):** `lume self verify` PASS (`431` files, `manifest_verified: true`, `zero_c_required: true`). Confirmed fixed: `pendência 564` (`/c/...` in `std/pty`), `pendência 571` (`hmac_sha1` `[C0009]` + native CT `std/totp`), incremental `lume check` `[R0200]` `_tyann_` (`6/6` exit `0`), all 6–7 stdlib test failures + 5 `embed.src` failures (`12/12`), and `[K0014]` in `lcrypto_tls.src`/`uibase.src`. Remaining: 10 `runtime_checked` obligations in `std/deflate` blocking `verify-binary` on CLI/Desktop, and `•` glyph rendering as `□` in `uisoft`.
+- **New/Upgraded Modules (`182` `.src`, `54` CLI cmds):**
+  - `core/auth/totp_rfc6238.src`: migrated to constant-time native `std/totp` (`12/12` PASS).
+  - `core/crypto/pqc_hybrid.src` (**new**): `ADR-009` Phase 1 hybrid `Ed25519 + ML-DSA-65`, `ML-KEM-768`, `SLH-DSA`, TLS 1.3 `X25519MLKEM768` (`12/12` PASS, `26/26` NIST KATs). Wired into `--pqc-status`, `--mesh-dispatch`, Flight Recorder seal (`keychain-ed25519+mldsa65`), and `lumeclaw-release.exe --manifest-all` (`pqc_ready: true`).
+  - `protocols/mcp/mcp_oauth_client.src` (**new**): native `std/oauth` OAuth 2.0 PKCE client & status for all 11 external MCPs (`5/5` PASS). Wired into `--mcp-oauth-{status,login,logout}` and MCP UI.
+  - `std/ocr` WinRT: upgraded `--ambient-snapshot` to live `win_capture_open(0)` + `ocr_pixels` (verified `1920x1080, languages_count:3, ocr_ok:true`), added `--ocr-file`, and enabled opt-in on-demand Ambient OCR buttons in `views_cog_fed.src` (honest continuous DVR 24/7 stays disabled).
+- **Tests, Gates, All 10 Binaries & Silent E2E:**
+  - Zero failures across entire active suite: `totp` `12/12`, `pqc_hybrid` `12/12`, `mcp_oauth` `5/5`, `release_gate` `5/5`, `cli` `80/80`, `daemon` `60/60`, `wave26` `39/39` (`8/8`), `wave27` `32/32` (`7/7`), `master` `44/44` (`10/10`), `embed.src --own` `12/12`.
+  - All 10 binaries rebuilt on `2026.51.30` (`BUILD_EXIT=0`): **`3/10` `hash_version: 2` `badge: "verified"` `.lcert`** (`archmap` `34c57ea4...`, `installer` `93a31495...`, `release` `56570f03...`); `cli` `3,561,984` B (`a88e5c5b...`), `daemon` `2,839,552` B (`f7c53ba7...`), `desktop` `8,083,456` B (`fe97a847...`), `companion` `2,952,704` B (`72a308c7...`), `mcp` `1,129,984` B (`80bd304a...`), `orchestrator` `939,520` B (`4f10c2ee...`), `rag` `968,704` B (`e69faa80...`).
+  - `BUILD_HASH_ALL_MATCH=True`, `SUMS_CRLF=0`, `MANIFEST-ALL` `found:10, expected:10, certs_present:3, pqc_ready:true, tls_hybrid:"X25519MLKEM768", complete:true`.
+  - `release/LUMECLAW-Setup-1.0.0.exe`: **`4,893,595` B**, SHA-256 `9ea754281c92e57d01c379820b6e02b70d9944d77b9eea761b5aeb63af191ac6` (`RELEASE_HASH_MATCH=True`, `RELEASE_SUMS_CRLF=0`).
+  - Isolated silent E2E PASS (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, 6 SHA-256 matches, `--version` `54`, `--pqc-status` `26/26`, `--ambient-snapshot` `winrt-ocr`, `--mcp-oauth-status` `11`, `--discover-models claude-cli` `14`, daemon `--self-test` `ok:true`, `ISO_P0={"ok":true}`, `ISO_HL boot_ms:1283`, `ISO_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`, `DIR_STILL_EXISTS=False`).
+
 ## 2026-12-22 (Commit `02c5796` — First-Class `claude-cli` + `agy`, `cf57c81` Audit Items 1–9 & Release `1.0.0` Sync)
 
 - **First-Class `claude-cli` & `agy` + Zero-Token Discovery:**

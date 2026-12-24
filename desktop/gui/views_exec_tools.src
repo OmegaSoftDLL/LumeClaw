@@ -261,6 +261,12 @@ fn lc_view_mcp_real(st, cb) =
       ]),
       ui_code_numbered([ui_self("stretch"), ui_height(115)], "text", st.mcp_test_result)
     ]),
+    lc_ui_section_card("Integrações Externas & OAuth 2.0 PKCE (11/29 — std/oauth)", "Requer GOOGLE_OAUTH_CLIENT_ID no Vault para login OAuth PKCE; tokens ficam no OS Keychain", [
+      ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
+        ui_button([ui_click(act("mcp-oauth-status")), ui_disabled(st.mcp_oauth_job.active == 1)], if st.mcp_oauth_job.active == 1 then "Consultando..." else "Status OAuth (11)"),
+        ui_button_main([ui_click(act("mcp-oauth-login:google-calendar")), ui_disabled(st.mcp_oauth_job.active == 1)], "Login OAuth PKCE (Google)")
+      ])
+    ]),
     lc_ui_section_card("Adicionar Servidor MCP Customizado (stdio / http)", "Salvo em SQLite mcp_custom_servers", [
       ui_row([ui_gap(8), ui_align("center"), ui_wrap()], [
         ui_input([ui_id("mc-nm"), ui_width(150)], "Nome...", st.mcp_new_name, fn(s) => inp("mcp-new-name", s)),
