@@ -8,6 +8,8 @@ Reference product to copy behavior from: OmegaClaw `v7.1.0` at `D:\00 - ODSI - O
 Spec already in this repo: `docs/01-OMEGACLAW-REFERENCE-INVENTORY.md`, `docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md`
 Language of LUMECLAW: 100% Lume. Toolchain: `C:\Lume`, delivery `2d58656a` (2026.51.26). Do not edit `C:\Lume`.
 
+Verdade atual: seção 8, lida em 2026-12-22 sobre o commit `fd70bbe` mais a árvore suja de descoberta de modelos. As seções 1 a 6 descrevem a árvore de `1607a53`. Não reabra aqueles P0 a partir do texto antigo.
+
 ## 1. What was checked, and what was not
 
 Checked on disk:
@@ -203,3 +205,89 @@ After the last wave: rebuild all 10 binaries, `lume` certificates, Inno Setup in
 - Do not call `claude.exe` from the product or from a skill you add.
 - Design skills that forbid violet are web skills. The product brand in `docs/06` stays the sovereign violet palette.
 - A file header is not evidence. If a feature is absent, the button is disabled and the label says what is missing.
+
+## 8. Diferença contra o OmegaClaw em `fd70bbe` (2026-12-22)
+
+Leitura desta seção: código do OmegaClaw v7.1.0 em `55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main` e o fonte do LUMECLAW. O commit `fd70bbe` (`fix(audit-8760130)`, 2026-12-22 18:26 -0300) está limpo no que ele próprio alterou. Por cima dele há seis arquivos ainda não commitados: `core/lumeclaw_cli.src`, `runtime/providers/ai_live_exec.src`, `runtime/providers/model_discovery.src` e três gates que só trocam a contagem de comandos de 42 para 43. Não rodei `lume check`, não cliquei a janela e não medi o hash dos `.exe`. Um cabeçalho de módulo não conta como a função da tela.
+
+`docs/10` continua com uma matriz antiga (Tasks, Graph e Permissions marcados como ausentes). Essa matriz não descreve este HEAD. O inventário de `docs/01` (32 páginas, 36 IPC, 644+ handlers, 30 pastas MCP, 14 módulos `electron/main/v7`) é a lista de contrato. A paridade abaixo é o que o código faz.
+
+### 8.1 O que o commit `fd70bbe` já fechou no fonte
+
+- Export CSS e a auditoria de contraste usam os mesmos hex (`#1C1630`, `#6D28D9`) em `desktop/gui/theme_tokens.src`. O cadeado de design recusa `design-export`.
+- Padrão vazio de gatilho devolve 0 em `lc_dmn_pat_match`. `folder_watch` e `git_commit` disparam na mudança de assinatura, não enquanto o arquivo continua existindo.
+- Envio imediato do chat redige o texto. A fila guarda o texto cru e, na saída, torna a checar kill switch, teto e taint antes de redigir e enviar.
+- O filtro de shell também recusa `%` e `^`. Worktree cujo caminho tem espaço passa por `Set-Location -LiteralPath` com aspas simples.
+- `wr-run-waves` recusa a topologia quando o número de nós de agente passa de `swarm_max_workers`.
+- `dreaming_interval_min` no daemon copia os últimos 400 caracteres da memória semântica para `procedural_candidates`.
+
+### 8.2 Inversões: a tela diz que fez, o efeito é outro
+
+1. Compactar a conversa apaga o trecho recente. `lc_pdb_rewind_session` (`desktop/gui/desk_db_persist.src`) executa `DELETE ... rowid NOT IN (SELECT rowid ... ORDER BY rowid ASC LIMIT N)`. Ficam as N mensagens mais antigas. O envio em `lumeclaw_desktop.src` chama isso quando a contagem passa de `compact_max_msgs` e escreve "compactado p/ N msgs". O OmegaClaw, em `electron/main/chat-compaction-inplace.ts`, monta um resumo rolante (`buildChatCompactionSeed`) e conserva o fim da conversa até o teto de tokens. O botão "chat-rewind" usa a mesma SQL e o rótulo "mantidos N turnos" descreve esse corte; o rótulo "compactado" descreve o outro produto.
+
+2. Cron que falha dispara de novo em todo tick. `lc_dmn_eval_due_task` grava `last_run_at` só quando `lc_aie_chat_exec` volta `ok`. Na falha grava `updated_at` e o status `failed` na meta. O próximo tick ainda vê `last_run_sec` anterior a `next_unix` e chama o modelo outra vez. Cron inválido também não carimba `last_run_at`; só regrava a meta, sem modelo.
+
+3. O prompt do Kimi vai na linha de comando. `lc_aie_chat_stream_exec` monta `kimi -m <modelo> -p "<prompt inteiro>" --output-format stream-json`. O OmegaClaw fala com o Kimi por sessão ACP (`electron/main/kimi-acp/`, `kimi-sdk/session.ts`), com o texto no stdin da sessão, não no argv.
+
+4. O botão Night Shift varre diretório. `act == "night-shift"` e `act == "repo-scan"` chamam o mesmo `--repo-scan`. `night_shift_live_context.src` só decide se a CPU permite e concatena três strings num JSON. O OmegaClaw, em `electron/main/v7/night-shift-engine.ts` `runNightShiftNow`, percorre os workspaces e produz um briefing com quatro tarefas: `todo-scan`, `repo-audit` (confiança do diretório e `git status --porcelain`), `worktree-drafts` (worktrees ainda não mesclados) e `memory-consolidate` (falhas do Flight Recorder escritas em `night-shift-memory-digest.md` e no vault). `startNightShiftScheduler` arma o horário. Nada disso roda no clique do LUMECLAW.
+
+5. A corrida de worktree anuncia um vencedor e apaga as árvores. O CLI corre o candidato 1 e depois o candidato 2, filtra `& | ; < > \` $ % ^` e quebras, e devolve o tag que saiu 0 primeiro. O OmegaClaw, em `v7/worktree-race-engine.ts`, cria até 4 worktrees em série, executa os candidatos em paralelo, roda o comando de verificação dentro da árvore, mede o diff e pontua. `adoptRaceWinner` faz o merge do worktree vencedor (`mergeSubagentWorktree`) e descarta os outros. Recusa uma segunda adoção.
+
+6. Checkpoint de chat grava a string `HEAD`. O insert em `chat-checkpoint` usa `git_ref = 'HEAD'` fixo. Não cria commit, não guarda o SHA e o rewind não restaura a árvore git.
+
+7. Custo é uma tabela fixa. `lc_dth_estimate_cost_micro` multiplica tokens por micro-USD hardcoded (Anthropic/Grok 3000/15000 por mil, Gemini/agy 1250/5000, OpenAI/Codex 250/1000, o resto 500/1500). Ollama e LM Studio ficam em 0. Sem `usage_reported`, o custo fica 0. O OmegaClaw tem `electron/main/pricing.ts` e o ledger do turno com o uso que o provedor devolveu.
+
+### 8.3 Motores do OmegaClaw que o LUMECLAW ainda aproxima com um prompt ou uma linha
+
+Chat e orquestradores. O desktop dispara `lumeclaw-cli --ai-stream`. Agy, Codex e Grok saem por PTY em JSONL. Gemini faz um POST e um `emit`. Ollama e o compatível OpenAI passam por NDJSON/SSE. Agy recebe `--input-format stream-json --output-format stream-json --add-dir --sandbox --mode`, e `--model`/`--effort` só quando o modelo é explícito; `--conversation` entra quando há id. Não há `--dangerously-skip-permissions`. Não há o driver ACP de `electron/main/agy-acp/` (no OmegaClaw o ACP é o caminho primário e o stream-json é o fallback). Não há sidecar Cursor (`cursor-sdk/`, `cursor-sidecar/`), nem `omega-sdk/`, nem o executor Claude. Continuar sem chamar `claude.exe` está certo. Quando o modelo está em `auto`/`default`, o caminho HTTP chama `lc_aie_discover_one_rec` antes de abrir o stream.
+
+Gatilhos. O OmegaClaw (`event-triggers.ts`) tem cooldown, e a ação muda o produto: `autopilot_goal` chama `planAutopilotGoal` e `executeAutopilotPlan`; `recipe` chama `runWorkflowRecipe` e conta as etapas; `kanban_card` cria card no quadro escolhido; `omnichannel_keyword` escuta o barramento `omnichannel-inbound` do gateway ao vivo; `meeting_finalized` escuta o evento da reunião. No LUMECLAW, `log_pattern` consulta `audit_log` (fora `heartbeat-tick` e `loop-tick`) e, só se o padrão contém o texto `.log`, compara uma assinatura de um nível `nome:tamanho`. Não lê o conteúdo do arquivo. `meeting_finalized` e `omnichannel_keyword` leem linhas SQLite. `autopilot_goal` chama `lc_aie_chat_exec` dentro do processo do daemon e guarda 400 caracteres em `activity_log`. `recipe` enfileira e, no mesmo tick, `lc_dmn_drain_wf_go` manda os primeiros 1200 caracteres de `raw_source` para o mesmo chat bloqueante. `notify` insere `activity_log`.
+
+Pipeline. O registry do OmegaClaw (`pipeline-engine/registry.ts`) escolhe fases reais para `security`, `feature`, `architecture-review`, `development-v2`, `bug` e o pipeline de desenvolvimento, com agente, artefato e wipe de sprint por fase (`src/types/pipeline`). O desktop do LUMECLAW tem os kinds `dev-v2`, `security`, `refactor`, `migration`, `research`, `incident`. `pipe-create` insere `harness_projects`. `pipe-advance` insere `harness_rounds` com status `advanced`. `pipe-run-phase` manda um prompt de até 800 caracteres de contexto para `--ai-stream`.
+
+Workflow. O OmegaClaw tem `electron/main/dynamic-workflows/` (47 arquivos) e o MCP `omegaclaw-dynamic-workflows`, com execução de receita por etapas. `wf-run` no LUMECLAW grava `dynamic_workflow_runs` em `running` e manda um prompt com no máximo 1200 caracteres da receita.
+
+War Room. `computeTopologicalWaves` no OmegaClaw rejeita ciclo e auto-ciclo e devolve ondas. `executeWarRoomTopology` roda cada onda com `Promise.all`. Nó `prompt` repassa o texto. Nó `gate` exige o critério na saída anterior e, se um upstream falhou, o nó seguinte fica `skipped`. Há nós `repo` e despacho remoto com recibo. No LUMECLAW, depois do teto de workers, `lc_dth_wr_advance` avança um nó por vez, em processo separado, carregando os 1200 caracteres anteriores. `swarm_max_workers` é um teto de recusa, não um pool.
+
+Kanban. Os dois têm vários quadros. O OmegaClaw (`kanban-engine.ts`) ainda faz `deliverCard`, `attachFile` e `resolveAttachment` com ator e arquivo. O LUMECLAW lista anexos como texto (`cm_atts_text`). Card criado por gatilho continua no quadro `main`, coluna `backlog`.
+
+Conhecimento e memória. `hybridKnowledgeSearch` no OmegaClaw (`knowledge-engine.ts`) gera embedding por OpenAI, Gemini, Ollama ou o vetor local e consulta `sqlite-vec` por cosseno, com fallback estrutural. A busca da tela do LUMECLAW é `LIKE` em `knowledge_chunks.text` e `semantic_memories.content` (`desk_state_init.src`). `runtime/local-ai/embeddings.src` é um hash de 16 baldes (`lume-local-hash-v1`). O desktop não chama `lc_emb_similarity`.
+
+ArchMap. O OmegaClaw parseia o fonte com tree-sitter WASM (`archmap/core/languages/configs/`, por exemplo `tree-sitter-go.wasm`, `tree-sitter-java.wasm`, `tree-sitter-c_sharp.wasm`, `tree-sitter-dart.wasm`, plugin `tree-sitter-plugin.ts`). `lc_dgb_build_arch` monta o grafo a partir do JSON do scan de arquivos.
+
+Sonho, Darwin e calibração. `runTurnDreaming` no OmegaClaw é um turno de modelo sobre os turns recentes, com relatório salvo. O daemon do LUMECLAW copia 400 caracteres. `runEvolutionCycle` muta o prompt do assistente, avalia e promove ou faz rollback. `dg-eval-promote` roda a suíte `builtin-security-5` e troca o status da linha `procedural_candidates` de `pending` para `promoted`. `darwin_godel.src` só compara dois percentuais. `cal-approve` lê a proposta e grava `compact_max_msgs` `25` ou `40`. O OmegaClaw (`auto-calibration.ts`) calcula um snapshot de calibração da frota e aplica o ajuste aprovado sobre o score.
+
+### 8.4 Superfícies que o OmegaClaw executa e o LUMECLAW ainda não hospeda
+
+Browser e WebMCP. `visual-browser-agent.ts` abre um `WebContents`, navega, tira snapshot, executa passos e roda um goal visual. `webmcp-bridge.ts` injeta script na página aberta, lê `window.__omegaclawWebMcpTools` e executa adaptadores com `click`, `fill` e `extract` no DOM, inclusive setter de React. `protocols/mcp/webmcp.src` valida nome, URL (SSRF) e contagem de passos entre 1 e 50. `browser-fetch` faz um GET saneado e corta em 400 caracteres sem tags. Não há viewport.
+
+Voz e reunião. `voice-engine.ts` transcreve buffer ou arquivo (com tentativa de Whisper local) e `generateSpeech` chama ElevenLabs TTS com a chave do vault. A reunião (`meeting-recorder.ts`) transcreve base64, extrai insights, grava a ata markdown e publica em alvos. O LUMECLAW transcreve um caminho de arquivo via `--audio-transcribe` (OpenAI `whisper-1` ou Groq `whisper-large-v3-turbo`). Não há microfone. `whisper-small` e `piper-pt-br` em `models_manager.src` são fichas de catálogo. `modular_packs.src` só autoriza o id e a URL do pacote. Salvar reunião insere `meeting_notes`. Publicar escreve um markdown, um card e um recorte de 120 caracteres na memória.
+
+Canais. `startOmnichannelWebhookServer` e `handleInboundOmnichannelMessage` recebem a mensagem e emitem o barramento que o gatilho escuta. Telegram tem bridge e MCP próprios. No LUMECLAW os toggles de Telegram, Discord, Slack e WhatsApp são settings. Não há poller.
+
+Ambient e malha. `captureAmbientFrameNow` lê a janela da frente, aplica escudo de privacidade, faz OCR e grava o frame com hash, dedupe e retenção. O clique do LUMECLAW roda PowerShell e fica com os 5 primeiros `MainWindowTitle`. `dispatchMeshInference` escolhe um peer Tailscale com Ollama ou Exo e envia o completion para o IP validado. O clique do LUMECLAW roda `tailscale status --json`. `tailscale_mesh.src` valida URL e sela um recibo; não despacha inferência.
+
+Design. `electron/main/open-design/` tem 24 módulos: installer, webview, runner pnpm, lock, snapshot, validator, prompt e sessão. O LUMECLAW exporta variáveis CSS e um JSON dos tokens, audita seis pares de cor e o cadeado é um inteiro que bloqueia o export.
+
+Frota e licença. `fleet-updater.ts` baixa `manifest.json` e `manifest.sig`, verifica Ed25519 e procura o `.blockmap`, aceitando HTTP 200 ou 206 num `Range: bytes=0-1`, e então baixa o delta. `assertLicenseExecutionAllowed` é chamado em `a2a-protocol.ts`, `e2ee-sync.ts` e `mcp-apps-service.ts`. Nesta leitura eu não vi essa chamada no envio do chat. `licensing.src` verifica uma assinatura Ed25519 de teste. Não há servidor de update.
+
+MCP externo. O OmegaClaw sobe processo MCP (`mcp-manager.ts`, `mcp-spawn.ts`, `mcp-invoke.ts`) para as 29 pastas de `mcp-servers/` mais `_shared`: Google Calendar, Drive, Gmail, Sheets, YouTube, Shopify, ElevenLabs, Excalidraw, gateway, remote-bridge, jev-files, kanban, pipeline, swarm, telegram, skills, preview, repo-graph, knowledge, memory-search, graph-search, local-agents, local-llm, nano-banana. O teste de MCP no desktop do LUMECLAW continua in-process, com ferramenta escolhida pelo nome do servidor. `integrations_hub.src` guarda URL default e um predicado `lc_ihub_connector_safe`. Isso não chama a API.
+
+Memória de grafo na thread da janela. `mem-save` chama `lc_dgb_build_mem_graph` no clique. Abrir a página Graph com banco `:memory:` também constrói o grafo no mesmo passo. Com arquivo, o rebuild vai para `--mem-graph-json` em background.
+
+Eval. A suíte embutida continua nos cinco kinds `policy_deny`, `policy_allow`, `taint_detect`, `ssrf_block`, `redact_secret`. O OmegaClaw (`eval-lab.ts`, `harness-evaluator.ts`, `darwin-godel-engine.ts` `gradeAssertion`) avalia asserções sobre a saída e a latência do modelo.
+
+Descoberta de modelos, ainda suja. O botão "Atualizar Modelos" já pede `--discover-models`. Esse braço do CLI só existe na árvore não commitada. `lc_aie_discover_one_rec` lê `~\.codex\models_cache.json` ou `config.toml`, roda `agy models` (teto 10 s) e `grok models` (teto 8 s), lê `~\.kimi\config.toml`, e para o resto faz GET com SSRF (LAN só em Ollama e LM Studio). Não chama `claude.exe`. O JSON casa com `lc_dth_merge_models_map`, que grava `discovered_models_map`. A varredura `all` é sequencial, no mesmo processo, sobre 16 provedores. `lc_disc_save_cache` e o TTL de 1800 s existem e esse caminho não os usa. Commitar os seis arquivos fecha o botão. Não substitui o catálogo com disponibilidade por orquestrador do OmegaClaw (`provider-model-discovery.ts`, `orchestrator-selection-matrix.ts`).
+
+### 8.5 O que não precisa ser refeito
+
+Tema unificado, padrão vazio de gatilho, borda de pasta e de git, redação do envio e da fila, filtro `%`/`^`, LiteralPath quando o worktree tem espaço, teto do war room, e o sonho que copia memória. Schema ADR-004, sem PQC, sem `claude.exe`, sem Electron, sem Node dentro do produto. As seções 1 a 6 deste arquivo ficam como histórico.
+
+### 8.6 Ordem que aproxima o produto, sem copiar TypeScript
+
+1. Corrigir o compacto para resumir o passado e conservar o fim. Carimbar `last_run_at` também na falha do cron, senão o daemon repete o modelo. Tirar o prompt do argv do Kimi.
+2. Fazer o botão Night Shift executar as quatro tarefas de `runNightShiftNow` num processo, e a corrida adotar o worktree vencedor com merge.
+3. Trocar o prompt único de pipeline, workflow, receita de gatilho e autopilot pelas fases, etapas e plano. War room em ondas, com gate de verdade.
+4. Ligar a busca de conhecimento a embedding de provedor, com o hash de 16 baldes só como fallback offline. ArchMap por parse de linguagem, no limite do que a Lume consegue sem WASM do tree-sitter.
+5. Browser, voz, canais, ambient, malha, Open Design e frota: ou o processo faz o verbo (viewport, microfone, webhook, OCR, dispatch, sidecar, blockmap) ou o botão fica desligado com a frase do que falta. Não pintar o rótulo do OmegaClaw em cima de um GET de 400 caracteres, de cinco títulos de janela ou de `tailscale status`.
+6. Commitar `--discover-models` junto com o parser que o desktop já tem. Rebuild dos binários e o hash só depois disso. Esta seção não mediu os `.exe`.
