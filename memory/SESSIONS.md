@@ -1,5 +1,11 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-25 (Private GitHub Repo `OmegaSoftDLL/LumeClaw` + Release `v1.0.0`)
+
+- Committed `docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md` verbatim (`a6df019`), passed secret hygiene scan (`BAD_FILENAMES=0`, `SECRET_CONTENT_HITS=0`).
+- Created private repository **`https://github.com/OmegaSoftDLL/LumeClaw`** (`origin`), pushed `main` and annotated tag **`v1.0.0`**.
+- Published GitHub Release **`https://github.com/OmegaSoftDLL/LumeClaw/releases/tag/v1.0.0`** with 4 verified assets: `LUMECLAW-Setup-1.0.0.exe` (`4,964,026` B, `sha256:42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff`), `LUMECLAW-1.0.0-win64-binaries-and-lcerts.zip` (`10,497,326` B, `sha256:15ceb8028d7d01c84c1e45b67ba020cd1add351fe29bcba36e472110c1442067`), `SHA256SUMS-v1.0.0.txt` (`1,154` B), and `SHA256SUMS` (`952` B, label `build-SHA256SUMS.txt`).
+
 ## 2026-12-25 (Lume `2026.51.32` / `9991786f` — `10/10` `.lcert` Certified + Round Password Dots Verified)
 
 - **Toolchain (`C:\Lume`, delivery `2026.51.32` / `9991786f`):** `lume self verify` PASS (`435` files, `manifest_verified: true`, `zero_c_required: true`).
