@@ -9,12 +9,12 @@ Contributors and maintainers of **LUMECLAW** (`OMEGA DEEPTECH SYSTEMS INC`) pled
 - Communicate clearly, respectfully, and constructively.
 - Ground technical feedback in reproducible evidence, code, and test output.
 - Report limitations, security concerns, and bugs honestly — never conceal defects or fabricate results.
-- Respect confidentiality and proprietary boundaries of this private repository.
+- Respect security boundaries, responsible disclosure, and contributor attribution.
 
 ## Unacceptable Behavior
 
 - Harassment, personal attacks, discrimination, or abusive language.
-- Publishing private information, credentials, tokens, or proprietary source outside authorized channels.
+- Publishing private information, credentials, secrets, or unredacted user data.
 - Deliberately introducing backdoors, unreviewed mocks, or misleading verification claims.
 
 ## Enforcement

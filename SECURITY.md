@@ -29,4 +29,4 @@
 
 ## Secret Hygiene Rule
 
-Never commit `.env`, `.key`, `.pem`, `.pfx`, `.p12`, `credentials*`, `release-signing*`, API tokens, or real user data. The repository ships local hooks in `.githooks/` (`git config core.hooksPath .githooks`) to block accidental secret commits.
+Never commit `.env`, `.key`, `.pem`, `.pfx`, `.p12`, `credentials*`, `release-signing*`, API tokens, or real user data. GitHub **Secret Scanning** and **Push Protection** are enabled on this public repository alongside the local hooks in `.githooks/` (`git config core.hooksPath .githooks`) to block accidental secret commits.

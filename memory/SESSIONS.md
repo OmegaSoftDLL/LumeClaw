@@ -1,5 +1,11 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-25 (Public Open-Source Release — Apache License 2.0 + Server-Side Protections)
+
+- Replaced proprietary `LICENSE` with canonical **Apache License, Version 2.0** (`Copyright 2026 OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)`) and added `NOTICE`.
+- Updated `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `MEMORY.md`, `memory/AGENT_MEMORY.md`, and Release `v1.0.0` notes to reflect **public open-source Apache-2.0** status.
+- Switched **`https://github.com/OmegaSoftDLL/LumeClaw`** visibility to **`public`**, enabling server-side **Branch Protection on `main`** (PR required, `@OmegaSoftDLL` CODEOWNERS approval, dismiss stale reviews, conversation resolution, no force-push/deletion) plus **Secret Scanning & Push Protection**.
+
 ## 2026-12-25 (Private GitHub Repo `OmegaSoftDLL/LumeClaw` + Release `v1.0.0`)
 
 - Committed `docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md` verbatim (`a6df019`), passed secret hygiene scan (`BAD_FILENAMES=0`, `SECRET_CONTENT_HITS=0`).

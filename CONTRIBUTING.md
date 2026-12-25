@@ -7,7 +7,7 @@ Thank you for contributing to **LUMECLAW** (`OMEGA DEEPTECH SYSTEMS INC`). Pleas
 1. Create a focused branch from `main` (for example: `feat/pqc-key-rotation`, `fix/winrt-ocr-crop`, `docs/roadmap-sync`).
 2. Never force-push to or delete `main`.
 3. Open a Pull Request targeting `main` using `.github/PULL_REQUEST_TEMPLATE.md`.
-4. Pull Requests require review by `@OmegaSoftDLL` (enforced by `.github/CODEOWNERS`) and are merged via **Squash and merge** with automatic branch deletion.
+4. `main` is protected server-side on GitHub: Pull Requests are required, review by `@OmegaSoftDLL` (enforced by `.github/CODEOWNERS`) is mandatory, stale reviews are dismissed on new commits, conversations must be resolved before merging, and force-pushes/deletions are blocked. Approved PRs are merged via **Squash and merge** with automatic branch deletion.
 
 ## Commit Conventions
 
@@ -49,3 +49,7 @@ lume run verification/lumeclaw_master_gate.src
 ```
 
 For release binary updates, also rebuild with `--cert` and verify using `lume verify-binary` (or `lume verify-binary --except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input` for binaries that depend on `std/deflate`).
+
+## License
+
+**LUMECLAW** is licensed under the **[Apache License, Version 2.0](LICENSE)**. In accordance with Clause 5 of the Apache License 2.0, any contribution intentionally submitted for inclusion in this repository is licensed under the same terms, without any additional terms or conditions.

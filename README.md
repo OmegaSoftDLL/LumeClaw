@@ -11,7 +11,7 @@
   ![Certificates](https://img.shields.io/badge/.lcert%20v2-10%2F10-10B981?style=flat-square)
   ![PQC](https://img.shields.io/badge/PQC-ML--KEM--768%20%2B%20ML--DSA--65-7C3AED?style=flat-square)
   ![Tests](https://img.shields.io/badge/tests-0%20failures-10B981?style=flat-square)
-  ![License](https://img.shields.io/badge/license-Proprietary%20%C2%B7%20ODSI-27272A?style=flat-square)
+  ![License](https://img.shields.io/badge/license-Apache--2.0-10B981?style=flat-square)
 </div>
 
 ---
@@ -135,12 +135,13 @@ LUMECLAW/
 | [SECURITY.md](SECURITY.md) | Security model, cryptographic guarantees & private vulnerability reporting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Branch workflow, Conventional Commits, pure-Lume rules & local checks |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community & contributor standards |
-| [LICENSE](LICENSE) | Proprietary license — All Rights Reserved (ODSI) |
+| [LICENSE](LICENSE) | Apache License, Version 2.0 |
+| [NOTICE](NOTICE) | Apache-2.0 copyright and attribution notice |
 | [memory/DECISIONS.md](memory/DECISIONS.md) | Architecture Decision Records (`ADR-001` through `ADR-011`) |
 | [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) | Lume `1.2.0` (`2026.51.25`–`.32`) technical knowledge base |
 
 ---
 
 <div align="center">
-  <sub>Copyright © 2026 <strong>OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)</strong>. All rights reserved.</sub>
+  <sub>Copyright © 2026 <strong>OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)</strong>. Licensed under the <a href="LICENSE">Apache License, Version 2.0</a>.</sub>
 </div>
