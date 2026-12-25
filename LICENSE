@@ -1,0 +1,26 @@
+PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED
+
+Copyright (c) 2026 OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs).
+All rights reserved.
+
+This repository, including all source code, compiled binaries, formal proof
+certificates, documentation, icons, artwork, and configuration files (the
+"Software"), is the confidential and proprietary property of OMEGA DEEPTECH
+SYSTEMS INC ("ODSI").
+
+No permission is granted to any person or organization to copy, modify,
+merge, publish, distribute, sublicense, sell, reverse-engineer, or create
+derivative works from the Software, in whole or in part, without prior
+express written authorization from ODSI.
+
+Third-party tools invoked strictly as external user-installed processes
+(such as Git, AI CLIs, or the operating system's SQLite library) remain
+subject to their respective owners' licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL ODSI
+OR ITS CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY
+ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+For licensing inquiries, contact OMEGA DEEPTECH SYSTEMS INC (ODSI).

@@ -1,0 +1,51 @@
+#!/bin/sh
+# LUMECLAW pre-commit guard: blocks secret files, live token prefixes, and CRLF line endings.
+set -eu
+
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+[ -z "$staged" ] && exit 0
+
+fail=0
+
+# 1. Forbidden secret filenames
+for f in $staged; do
+  case "$f" in
+    *.env|*/.env|.env|*.key|*.pem|*.pfx|*.p12|*credentials*|*release-signing*)
+      echo "[pre-commit] BLOCKED forbidden secret filename: $f" >&2
+      fail=1
+      ;;
+  esac
+done
+
+# 2. Live token / private key pattern scan on staged text files
+pem_hdr="BEGIN"
+pattern='gho_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|sk-ant-api[0-9A-Za-z_-]{16,}|AIzaSy[0-9A-Za-z_-]{20,}|'"${pem_hdr}"' (OPENSSH|RSA) PRIVATE KEY'
+for f in $staged; do
+  case "$f" in
+    *.ico|*.png|*.bmp|*.jpg|*.jpeg|*.zip|*.exe|*.lcert)
+      continue
+      ;;
+  esac
+  if git show ":$f" 2>/dev/null | grep -Eq "$pattern"; then
+    echo "[pre-commit] BLOCKED potential real secret/token in staged file: $f" >&2
+    fail=1
+  fi
+done
+
+# 3. Pure LF line endings on text source & doc files
+for f in $staged; do
+  case "$f" in
+    *.src|*.lume|*.md|*.toml|*.yml|*.yaml|*.sh)
+      if git show ":$f" 2>/dev/null | LC_ALL=C grep -q "$(printf '\r')"; then
+        echo "[pre-commit] BLOCKED CRLF line endings in: $f (use LF only)" >&2
+        fail=1
+      fi
+      ;;
+  esac
+done
+
+if [ "$fail" -ne 0 ]; then
+  echo "[pre-commit] Commit rejected. Fix the issues above and try again." >&2
+  exit 1
+fi
+exit 0

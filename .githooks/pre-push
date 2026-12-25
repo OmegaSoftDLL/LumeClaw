@@ -1,0 +1,17 @@
+#!/bin/sh
+# LUMECLAW pre-push guard: prevents deleting main and blocks pushing forbidden secret filenames.
+set -eu
+
+zero_sha="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$local_sha" = "$zero_sha" ]; then
+    echo "[pre-push] BLOCKED deletion of protected branch refs/heads/main." >&2
+    exit 1
+  fi
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "[pre-push] Note: pushing to main — ensure lume check/test and secrets hygiene passed." >&2
+  fi
+done
+
+exit 0

@@ -1,0 +1,13 @@
+# Default owner for the entire LUMECLAW repository
+* @OmegaSoftDLL
+
+# Security-critical, cryptographic, release & governance paths
+/core/crypto/ @OmegaSoftDLL
+/core/security/ @OmegaSoftDLL
+/core/auth/ @OmegaSoftDLL
+/distribution/ @OmegaSoftDLL
+/verification/ @OmegaSoftDLL
+/.github/ @OmegaSoftDLL
+/.githooks/ @OmegaSoftDLL
+/SECURITY.md @OmegaSoftDLL
+/LICENSE @OmegaSoftDLL

@@ -1,107 +1,146 @@
-# LUMECLAW
+<div align="center">
+  <img src="assets/lumeclaw-256.png" alt="LUMECLAW Logo" width="128" />
 
-> **Status: `v1.0.0` Lume `2026.51.32 (9991786f)` — `10/10` `.lcert` Certified (`6` `verified` + `4` `verified-except`).**
-> Built 100% natively with **Lume `1.2.0`** (`C:\Lume\bin\lume.exe`, `lume self verify`: `435` files). Includes `182` `.src` files, `10` native PE64 binaries (**`6/10` `badge: "verified"`**: `archmap`, `installer`, `release`, `orchestrator`, `rag`, `mcp`; **`4/10` `badge: "verified-except"`**: `companion`, `cli`, `daemon`, `desktop` accepting only `inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`), `29` Desktop routes (round password dots visually verified in `std/uisoft`, constant-time `std/totp`, `Ed25519+ML-DSA-65` hybrid PQC Flight/Mesh seals, `ML-KEM-768` + TLS 1.3 `X25519MLKEM768` [`26/26` NIST KATs], live on-demand WinRT Screen OCR via `std/ocr`, native OAuth 2.0 PKCE client for external MCPs via `std/oauth`, first-class `claude-cli` + `agy` w/ **`54` live models across 5 CLIs**), **`54` CLI commands**, `18` built-in skills, **0 test failures**, and `release/LUMECLAW-Setup-1.0.0.exe` (**`4,964,026` B**, SHA-256 `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff`, `RELEASE_HASH_MATCH=True`, `ALL_10_HASH_MATCH=True`, silent E2E PASS `boot_ms:1539`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`).
-> **Honest status (NOT 100% parity):** Continuous 24/7 Ambient DVR, visual Chromium/WebMCP DOM, mic/local Whisper, omnichannel polling bots, Open Design visual canvas, and signed OTA blockmap remain honestly disabled (`ui_disabled(true)`). Tracked in **[MASTER_TRACKING.md](MASTER_TRACKING.md#known-limitations--open-pendencies-not-completed)** and **[ROADMAP.md](ROADMAP.md#open-pendencies--known-limitations-not-done)**.
+  # LUMECLAW
 
-**LUMECLAW** is a **100% Pure Lume** Sovereign Personal AI Operating System by **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**. It is engineered as a 1:1 functional clone of **OmegaClaw `v7.1.0`** ("Sovereign Fleet & Self-Calibrating OS"), rebuilt from first principles in **Lume** with formal compile-time verification (`OmniProof-v4`: `QF_LIA` / `QF_NIA` / `lcert` / `ltv` / `lsmt`), constant-time cryptography (`[C0011]`), the 4-Tier Atomic Memory Compactor, and a native desktop GUI — **with zero Electron, zero Chromium/WebView2, zero React, zero TypeScript/JavaScript, zero Node.js, zero Python, zero SQLite C DLL, and zero OpenSSL**.
+  **100% Pure Lume Sovereign Personal AI Operating System**  
+  *OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)*
+
+  ![Version](https://img.shields.io/badge/release-v1.0.0-6D28D9?style=flat-square)
+  ![Language](https://img.shields.io/badge/Lume-1.2.0%20(2026.51.32)-10B981?style=flat-square)
+  ![Certificates](https://img.shields.io/badge/.lcert%20v2-10%2F10-10B981?style=flat-square)
+  ![PQC](https://img.shields.io/badge/PQC-ML--KEM--768%20%2B%20ML--DSA--65-7C3AED?style=flat-square)
+  ![Tests](https://img.shields.io/badge/tests-0%20failures-10B981?style=flat-square)
+  ![License](https://img.shields.io/badge/license-Proprietary%20%C2%B7%20ODSI-27272A?style=flat-square)
+</div>
 
 ---
 
-## Reference Sources (Read-Only)
+**LUMECLAW** is a native, sovereign Personal AI Operating System written **100% in Lume** (`edition 2026`, delivery `9991786f`). It targets functional parity with **OmegaClaw `v7.1.0`** while eliminating heavy web/runtime stacks: **zero Electron, zero Chromium/WebView2, zero React, zero TypeScript/JavaScript, zero Node.js, zero Python, zero bundled SQLite C DLL, and zero OpenSSL**.
 
-| Reference | Path | Role |
+> [!NOTE]
+> **Honest Scope (`v1.0.0`):** Core backend, CLI, daemon, cryptography, persistence, and desktop workflows run natively and pass **0 test failures**. Several surfaces without a hosted runtime remain explicitly **disabled in the UI (`ui_disabled(true)`)** with clear explanations rather than mocked: continuous 24/7 Ambient DVR (on-demand WinRT OCR is live), visual Chromium/WebMCP DOM, live microphone / local Whisper, continuous omnichannel polling bots, Open Design visual canvas, and signed OTA blockmap rollout. Production Ed25519 release signing and tri-machine rollout remain pending. See **[MASTER_TRACKING.md](MASTER_TRACKING.md#known-limitations--open-pendencies-not-completed)** for the full status matrix.
+
+---
+
+## Release `v1.0.0` Highlights
+
+| Capability | Status | Details |
 | :--- | :--- | :--- |
-| **OmegaClaw `v7.1.0`** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main` | Functional specification baseline (32 UI pages, 36 IPC domains / 644+ handlers, 30 MCP servers, schema `v178`, 112+ tables, 6 pipelines, v6/v7 Cognitive OS, Ed25519 signing) |
-| **Installed Lume (`1.2.0`)** | `C:\Lume\bin\lume.exe` (`C:\Lume\DELIVERY.txt = 2d58656a`, User `PATH = C:\Lume\bin`) | Authoritative installed toolchain (`lume 1.2.0 (edition 2026)`) — **do NOT touch or use** the outdated folder `53 - LUME` |
+| **Native Desktop Shell** | Live (`29` routes) | Built with `std/uikit` + `std/uidraw` (`--subsystem windows`), `PerMonitorV2` manifest, embedded icon, round password dots verified in `std/uisoft`, non-blocking 60 ms async job poller |
+| **Headless CLI** | Live (`54` commands) | `--discover-models`, `--ai-stream`, `--pqc-status`, `--ambient-snapshot`, `--ocr-file`, `--mcp-oauth-*`, `--race-worktree`, `--night-shift`, `--kb-search`, `--mesh-dispatch`, and more |
+| **Multi-Provider AI & Discovery** | Live (`54` models / `5` CLIs) | First-class **`claude-cli`** (`14` models via zero-token `control_request` `initialize`), **`agy`** (`23`), **`codex`** (`9`), **`grok-cli`** (`4`), **`kimi-cli`** (`4`), plus HTTP/SSE/NDJSON providers |
+| **Post-Quantum Cryptography** | Live (`26/26` NIST KATs) | Native `std/pq`: **`ML-KEM-768`** (FIPS 203), hybrid **`Ed25519 + ML-DSA-65`** (FIPS 204) seals in Flight Recorder & Mesh receipts, **`SLH-DSA`** (FIPS 205), TLS 1.3 **`X25519MLKEM768`** (`std/tlskx`) |
+| **Auth Gate & Secrets Vault** | Live | Argon2id (`std/password`) with persistent lockout, native constant-time **`std/totp`** (RFC 6238), OS Keychain (`std/keychain`) with masked inputs & eye toggles |
+| **Ambient Screen OCR** | Live (on-demand) | Native WinRT `Windows.Media.Ocr` (`std/ocr`) + `std/winsys` screen capture (`1920x1080`), secret redaction, SHA-256 hash stored in SQLite |
+| **MCP Ecosystem & OAuth 2.0** | Partial (`18` live + `11` OAuth/key) | `18/29` local SQLite/FS MCP servers live + native `std/oauth` PKCE client for the 11 external integrations (Google OAuth2+PKCE awaits `GOOGLE_OAUTH_CLIENT_ID` in Vault) |
+| **Persistence & Catalogs** | Live (`schema v178`) | OS `System32\winsqlite3.dll` (zero bundled DLL), single persistent handle, `107` seed agents, `18` built-in `SKILL.md` skills, `18` Companion HTTP/SSE routes |
+| **Verification & Assurance** | Live (`0` failures) | `totp` `12/12`, `pqc_hybrid` `12/12`, `mcp_oauth` `5/5`, `cli` `80/80`, `daemon` `60/60`, `wave26` `8/8`, `wave27` `7/7`, `master` `10/10`, isolated silent E2E PASS (`boot_ms: 1539`) |
 
 ---
 
-## Why 100% Pure Lume? (Parity & Advantages Over OmegaClaw `v7.1.0`)
+## Certified Native Binaries (`10/10` `.lcert` `hash_version: 2`)
 
-| Dimension | OmegaClaw `v7.1.0` (Reference) | **LUMECLAW (100% Pure Lume Target)** |
-| :--- | :--- | :--- |
-| **Language & Runtime** | TypeScript + React 19 + Electron 33 + Node 24/22 | **100% Pure Lume** (`.src` / `.lume`) compiled to native machine code (`Zero-C`) |
-| **Third-Party Runtimes** | Electron/Chromium, Node 24/22, `better-sqlite3` ABI-130, `node-pty`, `keytar`, `pnpm` | **NONE** — single native binary + direct OS kernel syscalls (`desktop/os-bridge/`) and user-installed external AI/Git CLIs via `std.process` |
-| **Installer Footprint** | ~744 MB NSIS installer (`823.95 MB` unpacked) | Target: compact native PE32+ GUI / ELF64 / Mach-O binary with optional modular assets |
-| **Desktop UI** | React 19 + Tailwind + XTerm + Sigma/Graphology in Chromium | Native `std/winsys` + `std/gui` / `std/gfx` / `@ui-layout` (`lume build --subsystem windows --manifest --icon --version-info`) |
-| **Memory Architecture** | V8 garbage collector (hundreds of MB idle) | **4-Tier Atomic Memory Compactor** (`.rodata`, 63-bit unboxed ints, 7-byte SSO strings, `24 B` `Cons`, `32 B` records, demand-paged `LZ1` cold arenas) + affine ownership & Perceus reuse |
-| **Persistence Engine** | SQLite 3 (`better-sqlite3` C++ addon) + `sqlite-vec` | Lume `1.2.0` `std/sqlite` (native OS `System32\winsqlite3.dll`, zero bundled DLL) + `std/persist` (`persist table[T]`) + `std/kv` + native inverted FTS + SIMD vector index |
-| **Cryptography & TLS** | Node OpenSSL + Electron `safeStorage` | **`118` `@secret @no_alloc` `[C0011]` constant-time kernels** (`lcrypto_tls`, `lx509`, `std/tls`, `std/keychain`, `std/redact`, `std/webhook`, `std/oidc`) |
-| **Financial & Budget Safety** | IEEE-754 JS `number` | Exact base-10 `decimal(p, s)` and currency-tagged `money[USD]` with `QF_LIA` bounds |
-| **Concurrency Safety** | Async event loop + mutexes | Structured actors, `std/supervise`, `std/lane`, linear channels `chan[T]` (`[E0305]`), ranked locks (`[E0306]`), `/ pure` isolation (`[E0200]`) |
-| **Verification & Assurance** | Vitest + Playwright + TypeScript `tsc` | `lume verify` (`check` + `test` + `prove` + `fmt`), `lume certify`, `lume tv`, `lume stack`, `lume mcdc`, `lume audit unsafe`, `lume fuzz`, and proof-carrying binaries (`--cert` / `--cert-thin`) |
-| **Targets** | Win64 / macOS / Linux (Electron builds) | Native PE32+ GUI (`--subsystem windows`), ELF64 (`x86_64`/`aarch64`/`riscv64`), Mach-O 64 (`aarch64`/`x86_64`), WASM |
+All 10 Windows PE64 executables are built with **Lume `1.2.0 (edition 2026)` — `2026.51.32 (9991786f)`** and include embedded `assets/lumeclaw.ico` and proof-carrying `.lcert` (`hash_version: 2`) certificates:
 
-> **Identity & Namespace Mapping:** `OmegaClaw` -> **`LUMECLAW`**, `~/.omegaclaw/` -> **`~/.lumeclaw/`**, `omegaclaw-asset://` -> **`lumeclaw-asset://`**, `omegaclaw-*` MCPs -> **`lumeclaw-*`**, `OmegaDesign Studio` -> **`LumeDesign Studio`**, `omega-sdk` -> **`lume-sdk`**.
+| Binary | Role | Size | SHA-256 | Certificate (`lume verify-binary`) |
+| :--- | :--- | ---: | :--- | :--- |
+| `lumeclaw-archmap.exe` | 15-lang repo scanner & architecture graph | `343,040` B | `34c57ea4...c851d7` | **`verified`** |
+| `lumeclaw-installer.exe` | Native installation & integrity checker | `774,656` B | `4dfb540b...fd2c9` | **`verified`** |
+| `lumeclaw-release.exe` | Manifest builder (`--manifest-all`) & fleet gate | `784,896` B | `56570f03...b2ac8d` | **`verified`** |
+| `lumeclaw-orchestrator.exe` | Pipeline & orchestration runner | `939,520` B | `c9168587...195dd0` | **`verified`** |
+| `lumeclaw-rag.exe` | Local RAG chunking & retrieval CLI | `968,704` B | `cafbd159...05586` | **`verified`** |
+| `lumeclaw-mcp.exe` | JSON-RPC 2.0 MCP server bridge | `1,130,496` B | `3dd5936c...0ae6e25` | **`verified`** |
+| `lumeclaw-companion.exe` | HTTP/SSE/A2A Companion (`18` routes) | `3,042,816` B | `88d2a5c8...61ef73` | **`verified-except`** * |
+| `lumeclaw-cli.exe` | Headless CLI (`54` commands) | `3,720,704` B | `124ecad1...3cd82a` | **`verified-except`** * |
+| `lumeclaw-daemon.exe` | Cron, triggers & Night Shift daemon | `2,989,568` B | `43afbf1d...58315` | **`verified-except`** * |
+| `lumeclaw-desktop.exe` | Native Win64 Desktop GUI (`29` routes) | `8,199,168` B | `d7a0c541...f59c0` | **`verified-except`** * |
 
----
-
-## Documentation Index
-
-| Document | Description |
-| :--- | :--- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 6-layer 100% Pure Lume architecture, concurrency/memory model, OS-bridge boundaries, and `~/.lumeclaw/` layout |
-| [ROADMAP.md](ROADMAP.md) | 9-phase delivery plan (Phase 0 -> Phase 8) with concrete deliverables, Lume gates, and exit criteria |
-| [MEMORY.md](MEMORY.md) | Top-level persistent handoff pointer (full memory in [memory/](memory/README.md)) |
-| [memory/README.md](memory/README.md) | Project & AI engineer memory (`AGENT_MEMORY`, `LUME_1_2_0_KNOWLEDGE`, `DECISIONS`, `SESSIONS`) |
-| [agents/README.md](agents/README.md) | LUMECLAW seed agent roster (`roster/`) and runtime Markdown memory templates (`memories/`) |
-| [docs/01-OMEGACLAW-REFERENCE-INVENTORY.md](docs/01-OMEGACLAW-REFERENCE-INVENTORY.md) | Complete verified inventory of OmegaClaw `v7.1.0` (32 pages, 22 stores, 36 IPC files, 30 MCPs, 6 pipelines, 14 v7 modules, 112+ tables) |
-| [docs/02-LUME-LANGUAGE-MAPPING.md](docs/02-LUME-LANGUAGE-MAPPING.md) | TypeScript/Electron/Node -> 100% Pure Lume translation guide, stdlib reuse map, and `[I0003]` OS-syscall policy |
-| [docs/03-DATABASE-AND-PERSISTENCE.md](docs/03-DATABASE-AND-PERSISTENCE.md) | Pure-Lume B+Tree/MVCC/WAL/FTS/SIMD vector store, all 112+ `v178` tables across 12 domains, and `omegaclaw.db` importer |
-| [docs/04-IPC-AND-PROTOCOL-CONTRACTS.md](docs/04-IPC-AND-PROTOCOL-CONTRACTS.md) | Typed internal command/event bus (36 domains, 644+ ops), MCP (stdio + Streamable HTTP + OAuth 2.1 PKCE + `ui://`), A2A/Mesh, WebMCP, A2UI, Web Companion 2.0 |
-| [docs/05-SECURITY-CRYPTO-AND-VERIFICATION.md](docs/05-SECURITY-CRYPTO-AND-VERIFICATION.md) | `[C0011]` crypto, Vault/Auth/TOTP/DPAPI, ODSI Ed25519 licensing, SSRF/Permission/Adversarial/Sandbox guards, formal certification pipeline |
-| [docs/06-DESKTOP-UI-AND-EXPERIENCE.md](docs/06-DESKTOP-UI-AND-EXPERIENCE.md) | 100% native Lume desktop GUI (`std.gui`/`@ui-layout`), widget toolkit, 32-page route map, Tray/Quick-Ask/Lock/Panic, theme & `pt-BR` parity |
-| [docs/07-RUNTIMES-ORCHESTRATOR-AND-AI.md](docs/07-RUNTIMES-ORCHESTRATOR-AND-AI.md) | 8 orchestrator SDKs, 10 sub-agent runtimes, Auto-Router, Budget Guard, Arena 2x-4x, Local Sovereign AI, Closed-Loop Auto-Calibration |
-| [docs/08-PIPELINES-SWARM-AND-COGNITIVE-OS.md](docs/08-PIPELINES-SWARM-AND-COGNITIVE-OS.md) | 6 structured pipelines, Dynamic Workflows, Recipes, Swarm, Kanban, Code Intel (Repo-Graph/Archmap/Reversa), v6/v7 Cognitive OS |
-| [docs/09-TOOLCHAIN-READINESS-CHECKLIST.md](docs/09-TOOLCHAIN-READINESS-CHECKLIST.md) | Day-1 runbook to verify the latest installed Lume toolchain and bootstrap Phase 0 |
+*\* Accepted via `--except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input` (two `std/deflate` decompression round-trip obligations; all other obligations are proven).*
 
 ---
 
-## Repository Structure
+## Quick Start
 
-```text
-59 - LUMECLAW/
-├── README.md                          # Project overview, parity table, and index
-├── ARCHITECTURE.md                    # 6-layer 100% Pure Lume architecture specification
-├── ROADMAP.md                         # 9-phase delivery plan and formal gates
-├── MEMORY.md                          # Top-level persistent handoff pointer
-├── memory/                            # Project & AI engineer memory (ADRs, Lume 1.2.0 KB, logs)
-├── agents/                            # LUMECLAW seed agent roster & runtime memory templates
-│   ├── roster/                        # Seed agents blueprint (10 runtimes, allowlists, roles)
-│   └── memories/                      # SOUL/RULES/BOOTSTRAP templates & memory tier spec
-├── docs/                              # 9 deep technical specifications (01..09)
-├── core/                              # Layer 6: Foundation, Auth, Crypto, Security, Persistence
-│   ├── auth/                          # Auth, TOTP, DPAPI/Keychain unlock, ODSI licensing
-│   ├── crypto/                        # [C0011] constant-time primitives, TLS 1.3, X.509v3, entropy
-│   ├── security/                      # SSRF, path, webhook, permission, adversarial & sandbox guards
-│   └── db/                            # Pure-Lume B+Tree/MVCC/WAL, FTS, SIMD vectors, omegaclaw.db importer
-├── runtime/                           # Layer 3a: Multi-runtime execution, routing & local AI
-│   ├── providers/                     # 8 orchestrator SDKs & 10 sub-agent runtime drivers
-│   ├── router/                        # Auto-Router, failover, decimal/money[USD] Budget Guard, Arena
-│   └── local-ai/                      # Native embeddings, reranker, lume_llm_core, OCR, STT/TTS, Voice
-├── intelligence/                      # Layer 4: Memory, Knowledge, Code Intel & Cognitive OS
-│   ├── memory/                        # Letta L0/L1/L2, Graphiti, Mem0, Dreaming, Obsidian, mgraph
-│   ├── knowledge/                     # Local RAG chunking, ingestion, benchmarks & citations
-│   ├── code-intel/                    # Repo-Graph, 15-lang Archmap + Louvain, Reversa/Ghidra
-│   └── cognitive-os/                  # Autopilot, Triggers, Flight Recorder, Eval Lab, v7 engines
-├── orchestration/                     # Layer 3b: Autonomous work execution engines
-│   ├── pipelines/                     # 6 structured pipelines (incl. dev-v2 + LumeDesign Studio) & Harness
-│   ├── workflows/                     # Conversational Dynamic Workflows & YAML/JSON Recipes
-│   ├── swarm/                         # Parallel Swarm runner, worker bridge, outbox & receipts
-│   └── kanban/                        # Native per-repo Kanban boards, cards, events & agent actor
-├── protocols/                         # Layer 2 & 5: Messaging, tools, federation & remote UX
-│   ├── ipc/                           # Typed in-process command/event bus (36 domains, 644+ ops)
-│   ├── mcp/                           # MCP Host/Client (stdio, Streamable HTTP, OAuth 2.1, ui://, WebMCP)
-│   ├── a2a/                           # A2A Protocol & Tailscale Compute Mesh + Ed25519 receipts
-│   ├── sync/                          # E2EE Multi-PC Sync (Dell-G3 <-> NOTACER <-> 950NBK)
-│   └── channels/                      # Omnichannel Gateway (Telegram/Discord/Slack/WA) & Web Companion 2.0
-├── desktop/                           # Layer 1: 100% Native Lume Desktop Shell & GUI
-│   ├── gui/                           # std.gui/@ui-layout widgets, 32 views, Tray, Quick-Ask, Panic HUD
-│   └── os-bridge/                     # Minimal fail-closed [I0003] OS syscall bridge (Win32/POSIX/Darwin)
-├── mcp-servers/                       # 30 built-in pure-Lume lumeclaw-* MCP servers
-├── verification/                      # Formal proof harnesses, LTV, MC/DC, stack bounds & qualification
-└── distribution/                      # Native packaging, Ed25519 release signing & differential updater
+### 1. Download Release `v1.0.0` (Windows x64)
+
+Download from **[Releases → `v1.0.0`](https://github.com/OmegaSoftDLL/LumeClaw/releases/tag/v1.0.0)**:
+
+| Package | Size | SHA-256 |
+| :--- | ---: | :--- |
+| **`LUMECLAW-Setup-1.0.0.exe`** (Inno Setup installer, `pt-BR` / `en`) | `4,964,026` B (~4.73 MB) | `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff` |
+| **`LUMECLAW-1.0.0-win64-binaries-and-lcerts.zip`** (10 `.exe` + 10 `.lcert` + 18 skills) | `10,497,326` B (~10.01 MB) | `15ceb8028d7d01c84c1e45b67ba020cd1add351fe29bcba36e472110c1442067` |
+| **`SHA256SUMS-v1.0.0.txt`** | `1,154` B | Combined checksum manifest |
+| **`SHA256SUMS`** (`build-SHA256SUMS.txt`) | `952` B | Individual binary & icon checksums |
+
+### 2. Verify Checksums & Formal Certificates
+
+```powershell
+# Verify installer SHA-256
+Get-FileHash .\LUMECLAW-Setup-1.0.0.exe -Algorithm SHA256
+
+# Verify strict proof-carrying binary certificate
+lume verify-binary .\lumeclaw-archmap.exe
+
+# Verify binaries using std/deflate (HTTP gzip)
+lume verify-binary --except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input .\lumeclaw-desktop.exe
 ```
 
-Each subsystem directory contains its own `README.md` detailing responsibility, OmegaClaw `v7.1.0` reference files, planned pure-Lume modules, contracts/OS-bridge boundaries, and verification gates.
+### 3. Build & Test from Source
+
+Requires **Lume `1.2.0 (edition 2026)` — `2026.51.32 (9991786f)`** on `PATH` and **Inno Setup 6** (optional, for the installer):
+
+```powershell
+git config core.hooksPath .githooks
+lume self verify
+lume test core/auth/totp_rfc6238.src
+lume test core/crypto/pqc_hybrid.src
+lume test protocols/mcp/mcp_oauth_client.src
+lume test core/lumeclaw_cli.src
+lume test orchestration/workflows/lumeclaw_daemon.src
+lume run verification/lumeclaw_master_gate.src
+lume build --cert --subsystem windows --icon assets/lumeclaw.ico desktop/lumeclaw_desktop.src -o build/lumeclaw-desktop.exe
+```
+
+---
+
+## Architecture (6 Layers, 100% Pure Lume)
+
+```text
+LUMECLAW/
+├── core/              # Layer 6: Auth (Argon2id + std/totp), PQC/CT crypto, security guards, SQLite v178
+├── runtime/           # Layer 3a: Multi-provider drivers (agy, claude-cli, codex, grok, kimi), router, local AI
+├── intelligence/      # Layer 4: L0/L1/L2 memory, local RAG, 15-lang ArchMap, Cognitive OS v7
+├── orchestration/     # Layer 3b: 6 pipelines, dynamic workflows, daemon, swarm, Kanban, 107 agents
+├── protocols/         # Layer 2 & 5: IPC bus, MCP + std/oauth PKCE, A2A/Mesh (PQC), E2EE Sync, Companion
+├── desktop/           # Layer 1: Native Win64 GUI (29 routes), ConPTY (8 tabs), Win32 OS bridge
+├── mcp-servers/       # Built-in pure-Lume lumeclaw-* MCP servers (18 live SQLite/FS)
+├── skills/            # 18 built-in SKILL.md agent skills
+├── verification/      # Formal verification gates (wave26, wave27, master_gate) & patch certifier
+├── distribution/      # Native installer, release manifest gate, Inno Setup script
+├── assets/            # Official icon, PerMonitorV2 manifest, wizard artwork
+├── docs/              # Technical specs (01–10) & external audit baseline (11)
+└── memory/            # Persistent project ADRs, Lume KB, session logs
+```
+
+---
+
+## Documentation & Governance
+
+| Document | Purpose |
+| :--- | :--- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 6-layer pure-Lume architecture & OS-bridge boundaries |
+| [MASTER_TRACKING.md](MASTER_TRACKING.md) | Live status dashboard, release hashes & honest open limitations |
+| [ROADMAP.md](ROADMAP.md) | Phase plan, gates & post-quantum roadmap (`ADR-009`–`ADR-011`) |
+| [SECURITY.md](SECURITY.md) | Security model, cryptographic guarantees & private vulnerability reporting |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Branch workflow, Conventional Commits, pure-Lume rules & local checks |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community & contributor standards |
+| [LICENSE](LICENSE) | Proprietary license — All Rights Reserved (ODSI) |
+| [memory/DECISIONS.md](memory/DECISIONS.md) | Architecture Decision Records (`ADR-001` through `ADR-011`) |
+| [memory/LUME_1_2_0_KNOWLEDGE.md](memory/LUME_1_2_0_KNOWLEDGE.md) | Lume `1.2.0` (`2026.51.25`–`.32`) technical knowledge base |
+
+---
+
+<div align="center">
+  <sub>Copyright © 2026 <strong>OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)</strong>. All rights reserved.</sub>
+</div>
