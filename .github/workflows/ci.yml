@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene-and-policy:
+    name: hygiene-and-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check pure LF line endings
+        shell: bash
+        run: |
+          set -euo pipefail
+          BAD=0
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              *.src|*.lume|*.md|*.toml|*.yml|*.yaml|*.sh|*.iss|LICENSE|NOTICE|build/SHA256SUMS|release/SHA256SUMS)
+                if [ -f "$f" ] && LC_ALL=C grep -q $'\r' "$f"; then
+                  echo "::error file=$f::CRLF line ending detected (pure LF required)"
+                  BAD=1
+                fi
+                ;;
+            esac
+          done < <(git ls-files -z)
+          if [ "$BAD" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Pure LF check passed."
+
+      - name: Enforce 100% Pure Lume mandate
+        shell: bash
+        run: |
+          set -euo pipefail
+          FORBIDDEN=$(git ls-files | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|py|dll)$|(^|/)(package\.json|package-lock\.json)$' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Forbidden non-Lume runtime/source files tracked:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+          grep -qE '^\*\.src[[:space:]]+linguist-language=Lume[[:space:]]+linguist-detectable=true' .gitattributes
+          grep -qE '^\*\.iss[[:space:]]+linguist-vendored' .gitattributes
+          grep -qE '^\*\.html[[:space:]]+linguist-vendored' .gitattributes
+          echo "Pure Lume mandate and Linguist rules check passed."
+
+      - name: Verify Apache-2.0 license and installer compliance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f LICENSE
+          test -f NOTICE
+          grep -q "Apache License" LICENSE
+          grep -q "Version 2.0" LICENSE
+          grep -q 'LicenseFile=..\\LICENSE' distribution/lumeclaw_setup.iss
+          grep -q 'Source: "..\\LICENSE"' distribution/lumeclaw_setup.iss
+          grep -q 'Source: "..\\NOTICE"' distribution/lumeclaw_setup.iss
+          grep -q 'Source: "..\\build\\\*\.lcert"' distribution/lumeclaw_setup.iss
+          echo "Apache-2.0 compliance check passed."
+
+      - name: Check secret hygiene
+        shell: bash
+        run: |
+          set -euo pipefail
+          BAD_NAMES=$(git ls-files | grep -E '(^|/)(\.env(\..+)?|release-signing\..*|credentials.*|.*\.(key|pem|pfx|p12))$' || true)
+          if [ -n "$BAD_NAMES" ]; then
+            echo "::error::Forbidden secret-like filenames tracked:"
+            echo "$BAD_NAMES"
+            exit 1
+          fi
+          PEM_HDR="-----BEGIN"
+          TOK_GH1="gho_"
+          TOK_GH2="ghp_"
+          TOK_ANT="sk-ant-api"
+          TOK_GCP="AIzaSy"
+          PATTERN="(${TOK_GH1}|${TOK_GH2}|${TOK_ANT}|${TOK_GCP}|${PEM_HDR} (OPENSSH|RSA) PRIVATE KEY)"
+          HITS=$(git grep -nE "$PATTERN" -- ':!.github/workflows/ci.yml' ':!.githooks/pre-commit' || true)
+          if [ -n "$HITS" ]; then
+            echo "::error::Potential secret token or private key header detected:"
+            echo "$HITS"
+            exit 1
+          fi
+          echo "Secret hygiene check passed."
+
+      - name: Validate manifest and release checksum format
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^version = "1.0.0"' lume.toml
+          if [ -f build/SHA256SUMS ]; then
+            BUILD_LINES=$(grep -cE '^[0-9a-fA-F]{64} [ \*].+' build/SHA256SUMS)
+            if [ "$BUILD_LINES" -ne 11 ]; then
+              echo "::error file=build/SHA256SUMS::Expected 11 valid SHA-256 entries, found $BUILD_LINES"
+              exit 1
+            fi
+          fi
+          if [ -f release/SHA256SUMS ]; then
+            REL_LINES=$(grep -cE '^[0-9a-fA-F]{64} [ \*].*LUMECLAW-Setup-1\.0\.0\.exe$' release/SHA256SUMS)
+            if [ "$REL_LINES" -ne 1 ]; then
+              echo "::error file=release/SHA256SUMS::Expected 1 valid SHA-256 entry for LUMECLAW-Setup-1.0.0.exe, found $REL_LINES"
+              exit 1
+            fi
+          fi
+          echo "Manifest validation passed (lume.toml version=1.0.0)."

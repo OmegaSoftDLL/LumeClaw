@@ -6,7 +6,7 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.0.x` | Yes | Current release line (`Lume 2026.51.32`, `10/10` `.lcert` `hash_version: 2`) |
+| `1.0.x` | Yes | Current release line (`Lume 2026.51.33 (202ffb92)`, `10/10` `.lcert` `hash_version: 2`) |
 | `< 1.0.0` | No | Pre-release milestones |
 
 ## Security Architecture

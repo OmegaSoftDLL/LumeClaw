@@ -53,7 +53,7 @@ fn lc_mg_run_json() -> str =
     jv_field("seed_agents", jv_int(107)),
     jv_field("builtin_skills", jv_int(18)),
     jv_field("schema_version", jv_int(178)),
-    jv_field("lume_delivery", jv_str("9991786f")),
+    jv_field("lume_delivery", jv_str("202ffb92")),
     jv_field("platform", jv_str(os_platform())),
     jv_field("status", jv_str(if ok == 1 then "ok" else "fail"))
   ]))

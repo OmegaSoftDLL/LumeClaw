@@ -1,5 +1,13 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-25 (Lume `2026.51.33` / `202ffb92` + UI Fixes + CI + 100% Lume Linguist + Owner-Only Merge)
+
+- Verified **`C:\Lume` `2026.51.33 (202ffb92)`** (`lume self verify` PASS: `435` files, `manifest_verified: true`, `zero_c_required: true`).
+- Fixed `desktop/gui/views_ops.src` (`CLI 54 comandos`, 2-row Chat toolbar, `Manter últimos N turnos:`), `desktop/gui/views_cog_fed.src` (`md_manual` synced to `2026.51.33 (202ffb92)`, Apache-2.0, round dots, `10/10` `.lcert`), `lume.toml` (`version = "1.0.0"`), `distribution/lumeclaw_setup.iss` (`LicenseFile=..\LICENSE`, URLs, bundles `LICENSE`, `NOTICE`, `build\*.lcert`), and gate delivery strings (`202ffb92`).
+- Rebuilt & certified **10/10** PE64 binaries on **`2026.51.33 (202ffb92)`** (`0` `[W0013]` warnings, `6` strict `verified` + `4` `verified-except`; `lumeclaw-desktop.exe` `8,199,680` B, SHA-256 `366d70f9...`). All tests (`totp` `12/12`, `pqc_hybrid` `12/12`, `mcp_oauth` `5/5`, `cli` `80/80`, `daemon` `60/60`), gates (`wave26` `8/8`, `wave27` `7/7`, `master` `10/10`), `--p0-self-test` (`{"ok":true}`), `--headless-check` (`boot_ms:1223`), and `MANIFEST-ALL` (`found:10, certs_present:10, pqc_ready:true, complete:true`) passed.
+- Repackaged Apache-2.0 `release/LUMECLAW-Setup-1.0.0.exe` (**`5,877,962` B**, `e16706e2d0504e3c658acb308bd723f5f5599d77dbffe1915073c1ff6fb2d74a`) and portable ZIP (**`10,501,087` B**, `e1e9482e6b44eaabd650630b08c9275e8a67c5b2df04fc7a447ff4bf68ebc8da`).
+- Added `.github/workflows/ci.yml` (`hygiene-and-policy`), `.github/dependabot.yml`, and updated `.gitattributes` to match `OmegaSoftDLL/Lume` (`*.src`/`*.lume`/`*.blk` -> `linguist-language=Lume`; `*.iss`/`*.html` vendored so zero non-Lume languages appear on GitHub). Documented explicit `100% Pure Lume` mandate + open collaboration with `@OmegaSoftDLL`-only merge into `main`.
+
 ## 2026-12-25 (Public Open-Source Release — Apache License 2.0 + Server-Side Protections)
 
 - Replaced proprietary `LICENSE` with canonical **Apache License, Version 2.0** (`Copyright 2026 OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)`) and added `NOTICE`.

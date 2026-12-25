@@ -59,7 +59,7 @@ fn lc_view_hoje(st, cb) =
       ui_row([ui_align("center"), ui_gap(10)], [
         ui_col([ui_grow(1), ui_gap(2)], [
           ui_text(st.night_briefing),
-          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 49 comandos")
+          ui_quiet("RAM livre: " + str(st.avail_mb) + " / " + str(st.total_mb) + " MB | " + str(st.cores) + " cores | MCP 18/29 | CLI 54 comandos")
         ]),
         ui_row([ui_gap(6), ui_shrink(0), ui_align("center")], [
           ui_button_main([ui_click(act("night-shift"))], "Rodar agora"),
@@ -133,14 +133,16 @@ fn lc_view_chat(st, cb) =
       ui_input([ui_id("chat-mdl"), ui_width(130)], "ID custom...", st.ollama_model, fn(s) => inp("ollama-model", s)),
       ui_button_quiet([ui_click(act("discover-models-prov:" + st.chat_provider))], if st.models_job.active == 1 then "Buscando..." else "Atualizar Modelos"),
       ui_select([ui_width(102)], eff_opts, st.chat_effort, fn(v) => inp("chat-effort", v)),
-      ui_button_quiet([ui_click(act("mode-cycle"))], st.chat_mode),
-      ui_spacer(),
+      ui_button_quiet([ui_click(act("mode-cycle"))], st.chat_mode)
+    ]),
+    ui_row([ui_gap(6), ui_align("center"), ui_wrap()], [
       ui_button_quiet([ui_click(act("chat-attach-toggle"))], "Anexar"),
       ui_button_quiet([ui_click(act("chat-voice-toggle"))], "Voz"),
       ui_button_quiet([ui_click(act("chat-checkpoint"))], "+ Snapshot"),
       ui_button_quiet([ui_click(act("toggle-ck-drawer"))], if st.ck_drawer_open == 1 then "Fechar CK" else "CKs"),
       ui_button_quiet([ui_click(act("toggle-diff-dock"))], if st.diff_open == 1 then "Fechar Diff" else "Diff"),
       ui_button_quiet([ui_click(act("toggle-term-dock"))], if st.term_dock_open == 1 then "Fechar Term" else "Term"),
+      ui_spacer(),
       ui_button_quiet([ui_click(act("lane-clear"))], "Limpar")
     ]),
     if count(st.chat_conv_id) > 0 or lc_vo_list_len(st.chat_queue, 0) > 0 then
@@ -169,7 +171,7 @@ fn lc_view_chat(st, cb) =
     if st.ck_drawer_open == 1 then
       lc_ui_section_card("Checkpoints & Rewind -- Lane " + str(st.active_lane), "Snapshots persistidos em SQLite chat_checkpoints", [
         ui_row([ui_gap(8), ui_align("center")], [
-          ui_quiet("Voltar para primeiros N turnos:"),
+          ui_quiet("Manter últimos N turnos:"),
           ui_input([ui_id("rw-n"), ui_width(70)], "2", st.rewind_keep_draft, fn(s) => inp("rewind-keep", s)),
           ui_button([ui_click(act("chat-rewind"))], "Restaurar (Rewind)")
         ]),

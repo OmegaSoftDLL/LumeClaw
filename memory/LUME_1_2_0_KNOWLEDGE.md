@@ -1,6 +1,6 @@
 # LUME `1.2.0` Knowledge Base (Anti-Compaction Reference)
 
-> Distilled from `lume help --all`, `lume manual ref` (all 11 sections + diagnostics table `[A0001]`–`[W0065]`), `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through `2026.51.26`, delivery `2d58656a`).
+> Distilled from `lume help --all`, `lume manual ref` (all 11 sections + diagnostics table `[A0001]`–`[W0065]`), `lume manual ai`, `lume manual web`, and `C:\Lume\docs\what-may-break.md` (through **`2026.51.33`**, delivery **`202ffb92`** — `lume self verify`: `435` files, `manifest_verified: true`, `zero_c_required: true`; adds `[W0013]` ignored-`push` warning, `std/totp` CT, `std/pq` `26/26` NIST KATs, `std/ocr` WinRT, `std/oauth` PKCE, round password dots in `std/uisoft`, and `--except=` on `lume verify-binary`).
 > **Golden Rule:** Whenever a Lume compiler, stdlib, verifier, or toolchain bug/limitation is hit, **always** give Ricardo Bueno a concise, copy-paste-ready technical message in `pt-BR` to forward to the Lume dev for the next release.
 
 ---

@@ -1,10 +1,10 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
 > **Last Updated:** 2026-12-25
-> **Phase Marker:** `LUMECLAW_V1_0_0_LUME_2026_51_32_10OF10_CERTS_2026_12_25`
+> **Phase Marker:** `LUMECLAW_V1_0_0_LUME_2026_51_33_APACHE2_PUBLIC_2026_12_25`
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
-> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (committed verbatim as `a6df019`) — rebuilt & certified all **10/10** PE64 binaries on **Lume `2026.51.32 (9991786f)`** (`6/10` `verified` + `4/10` `verified-except` via `--except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`), round password dots visually verified in `std/uisoft`, `54` CLI cmds, **0 test failures**, published to public open-source GitHub repo (Apache License 2.0) **`https://github.com/OmegaSoftDLL/LumeClaw`** (Release `v1.0.0`: Setup `4,964,026` B + portable ZIP `10,497,326` B + checksums).
+> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (committed verbatim as `a6df019`) — rebuilt & certified all **10/10** PE64 binaries on **Lume `2026.51.33 (202ffb92)`** (`6/10` `verified` + `4/10` `verified-except` via `--except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`), `0` `[W0013]` warnings, round password dots verified in `std/uisoft`, 2-row Chat toolbar, `54` CLI cmds, **0 test failures**, published to public open-source GitHub repo (**Apache License 2.0**, `100% Pure Lume`, CI `hygiene-and-policy`, owner-only `@OmegaSoftDLL` merges into `main`) **`https://github.com/OmegaSoftDLL/LumeClaw`** (Release `v1.0.0`: Setup `5,877,962` B + portable ZIP `10,501,087` B + checksums).
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -15,7 +15,7 @@
 | Resource | Path / Value | Policy |
 | :--- | :--- | :--- |
 | **LUMECLAW Repo** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` | Active workspace |
-| **Lume `1.2.0` Toolchain** | `C:\Lume\bin\lume.exe` (`2026.51.32`, `C:\Lume\DELIVERY.txt = 9991786f`, User `PATH = C:\Lume\bin`) | **Authoritative** — `lume self verify` PASS (`435` files, `manifest_verified: true`, `zero_c_required: true`) |
+| **Lume `1.2.0` Toolchain** | `C:\Lume\bin\lume.exe` (`2026.51.33`, `C:\Lume\DELIVERY.txt = 202ffb92`, User `PATH = C:\Lume\bin`) | **Authoritative** — `lume self verify` PASS (`435` files, `manifest_verified: true`, `zero_c_required: true`) |
 | **OmegaClaw `v7.1.0` Reference** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main` | **Read-only** functional parity baseline |
 | **Outdated Lume Folder** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\53 - LUME` | **OFF-LIMITS — NEVER touch, read, or use** |
 | **Legacy `1.1.0` Installs** | `C:\Users\ricar\.lume` / WSL `/root/.lume` | Superseded on Windows by `C:\Lume` (`1.2.0`) |
@@ -39,7 +39,7 @@
 2. **100% Pure Lume:** Zero Electron, Chromium/WebView2, React, TS/JS, Node.js, Python, bundled SQLite DLL, or OpenSSL.
 3. **Pure LF (`\n`) everywhere** (`.gitattributes` enforced).
 4. **Claude Token Rule vs Product Provider Distinction:** The builder agent (AGY) must **NEVER** send inference/chat prompts to `claude.exe` or call `ask_claude.py` during automated verification (token exhaustion rule). Inside the **LUMECLAW product**, however, both `claude-cli` (`claude.exe`) and `agy` ARE first-class LLM/orchestrator providers per Ricardo's 2026-12-22 directive (with zero-token `control_request` `subtype: "initialize"` discovery live-verified at `14` models).
-5. **Git Policy — Public Apache-2.0 Remote `origin` (`OmegaSoftDLL/LumeClaw`):** Always `git commit` verified changes locally on `main` automatically; `origin` (`https://github.com/OmegaSoftDLL/LumeClaw.git`, **public, Apache License 2.0**, server-side branch protection + secret scanning/push protection) was authorized by Ricardo Bueno on 2026-12-25. Only `git push` when Ricardo authorizes it.
+5. **Git Policy — Public Apache-2.0 Remote `origin` (`OmegaSoftDLL/LumeClaw`):** Open collaboration under Apache License 2.0 (`100% Pure Lume` enforced by CI `hygiene-and-policy` + `.gitattributes` Linguist); merges into `main` restricted **exclusively to `@OmegaSoftDLL`** (`allow_auto_merge: false`). Only `git push` when Ricardo authorizes it.
 6. **Zero secrets or signing keys** in files, logs, or memory.
 7. **Zero mocks/stubs/placeholders** in production source.
 8. **Lume Language Bug Reporting Rule (Golden Rule):** Whenever any Lume compiler, stdlib, verifier, or toolchain bug/limitation is found, **ALWAYS** proactively give Ricardo a concise, technical, ready-to-send message in **Portuguese (`pt-BR`)** for the Lume dev so the fix comes in the next version.

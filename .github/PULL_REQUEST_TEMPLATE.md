@@ -22,9 +22,10 @@
 
 ## Checklist
 
-- [ ] 100% Pure Lume (no Electron, Chromium, Node, TS/JS, Python, bundled SQLite DLL, or OpenSSL)
+- [ ] **100% Pure Lume language (`.src` / `.lume`)** — no JS/TS/Python/Node/Electron/Chromium/WebView2/C-DLL files (enforced by CI `hygiene-and-policy`)
 - [ ] Pure LF (`\n`) line endings on all modified files
 - [ ] Zero secrets, tokens, private keys, or real user data added
 - [ ] No fake mocks/stubs or overstated completion claims
 - [ ] Conventional Commit PR title & English description
+- [ ] Contribution submitted under **Apache License, Version 2.0** (Clause 5)
 - [ ] Relevant docs updated (`MASTER_TRACKING.md`, `ROADMAP.md`, `MEMORY.md` if applicable)

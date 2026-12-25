@@ -5,6 +5,7 @@
 #define MyAppName "LUMECLAW"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Omega Deeptech Systems Inc."
+#define MyAppURL "https://github.com/OmegaSoftDLL/LumeClaw"
 #define MyAppExeName "lumeclaw-desktop.exe"
 
 [Setup]
@@ -13,6 +14,10 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
+LicenseFile=..\LICENSE
 DefaultDirName={localappdata}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -53,6 +58,9 @@ Source: "..\build\lumeclaw-archmap.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\lumeclaw-release.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\lumeclaw-installer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\SHA256SUMS"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\*.lcert"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\lumeclaw.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\lumeclaw-256.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
