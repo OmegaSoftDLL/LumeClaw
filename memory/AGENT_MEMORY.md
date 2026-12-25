@@ -1,10 +1,10 @@
 # AGENT_MEMORY — LUMECLAW Engineering Handoff
 
-> **Last Updated:** 2026-12-24
-> **Phase Marker:** `LUMECLAW_V1_0_0_LUME_2026_51_30_PQC_OCR_OAUTH_TOTP_2026_12_24`
+> **Last Updated:** 2026-12-25
+> **Phase Marker:** `LUMECLAW_V1_0_0_LUME_2026_51_32_10OF10_CERTS_2026_12_25`
 > **Master Tracking Document:** [../MASTER_TRACKING.md](../MASTER_TRACKING.md)
 > **Forensic Item-by-Item Spec (32 Pages / 740 IPC):** [../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](../docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)
-> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline) — upgraded to **Lume `2026.51.30 (2e4a3b63)`** with native `std/totp` (CT), `std/pq` (`core/crypto/pqc_hybrid.src`, `26/26` NIST KATs), WinRT `std/ocr` (on-demand), and `std/oauth` (`protocols/mcp/mcp_oauth_client.src`, 11 MCPs). Rebuilt all 10 PE64 binaries (`3/10` `hash_version: 2` `badge: "verified"`: `archmap`, `installer`, `release`), `54` CLI cmds, `release/LUMECLAW-Setup-1.0.0.exe` (`4,893,595` B, SHA-256 `9ea754281c92e57d01c379820b6e02b70d9944d77b9eea761b5aeb63af191ac6`, silent E2E PASS `boot_ms:1283`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`), **0 test failures** across all active suites/gates.
+> **Audit Remediation:** [../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](../docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md) (untouched baseline) — rebuilt & certified all **10/10** PE64 binaries on **Lume `2026.51.32 (9991786f)`** (`6/10` `verified` + `4/10` `verified-except` via `--except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`), round password dots visually verified in `std/uisoft`, `54` CLI cmds, `release/LUMECLAW-Setup-1.0.0.exe` (`4,964,026` B, SHA-256 `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff`, `ALL_10_HASH_MATCH=True`, silent E2E PASS `boot_ms:1539`, `DIR_STILL_EXISTS=False`, `LEFTOVER_COMPANION=0`), **0 test failures**.
 > **Official Name:** **LUMECLAW** (`LUMECLAW` / `LumeClaw` / `lumeclaw`)
 > **Owner:** Ricardo Bueno / **OMEGA DEEPTECH SYSTEMS INC (ODSI / OmegaLabs)**
 
@@ -15,7 +15,7 @@
 | Resource | Path / Value | Policy |
 | :--- | :--- | :--- |
 | **LUMECLAW Repo** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` | Active workspace |
-| **Lume `1.2.0` Toolchain** | `C:\Lume\bin\lume.exe` (`2026.51.30`, `C:\Lume\DELIVERY.txt = 2e4a3b63`, User `PATH = C:\Lume\bin`) | **Authoritative** — `lume self verify` PASS (`431` files, `manifest_verified: true`, `zero_c_required: true`) |
+| **Lume `1.2.0` Toolchain** | `C:\Lume\bin\lume.exe` (`2026.51.32`, `C:\Lume\DELIVERY.txt = 9991786f`, User `PATH = C:\Lume\bin`) | **Authoritative** — `lume self verify` PASS (`435` files, `manifest_verified: true`, `zero_c_required: true`) |
 | **OmegaClaw `v7.1.0` Reference** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main` | **Read-only** functional parity baseline |
 | **Outdated Lume Folder** | `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\53 - LUME` | **OFF-LIMITS — NEVER touch, read, or use** |
 | **Legacy `1.1.0` Installs** | `C:\Users\ricar\.lume` / WSL `/root/.lume` | Superseded on Windows by `C:\Lume` (`1.2.0`) |

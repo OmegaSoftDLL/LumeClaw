@@ -1,12 +1,12 @@
 # LUMECLAW — Master Tracking Document (Planned, Completed & Remaining)
 
-> **Last Updated:** 2026-12-24
-> **Release Marker:** `LUMECLAW_V1_0_0_LUME_2026_51_30_PQC_OCR_OAUTH_TOTP_2026_12_24`
+> **Last Updated:** 2026-12-25
+> **Release Marker:** `LUMECLAW_V1_0_0_LUME_2026_51_32_10OF10_CERTS_2026_12_25`
 > **Honest Parity Spec (Item-by-Item, Page-by-Page):** **[docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md](docs/10-OMEGACLAW-PAGE-BY-PAGE-FORENSIC-SPEC.md)** — audit of ALL **32 OmegaClaw `v7.1.0` pages**, **73 IPC namespaces / 740 methods**, and the 6-Wave Plan (Waves A–F).
-> **Independent Audit Baseline:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — **NOT edited or staged here**. Upgraded to **Lume `2026.51.30 (2e4a3b63)`** with native **`std/totp`** (constant-time, `pendência 571` resolved), **`std/pq`** (`core/crypto/pqc_hybrid.src`: `ML-KEM-768`, `Ed25519 + ML-DSA-65`, `SLH-DSA`, TLS 1.3 `X25519MLKEM768`, `26/26` NIST KATs), **`std/ocr`** (live WinRT `Windows.Media.Ocr` on-demand screen capture + `--ocr-file`), and **`std/oauth`** (`protocols/mcp/mcp_oauth_client.src`: native OAuth 2.0 + PKCE for the 11 external MCPs), built into `build/` and `release/LUMECLAW-Setup-1.0.0.exe` (**`4,893,595` B**, SHA-256 `9ea754281c92e57d01c379820b6e02b70d9944d77b9eea761b5aeb63af191ac6`). All tests pass with **0 failures** (`cli`: `80/80`, `daemon`: `60/60`, `totp`: `12/12`, `pqc_hybrid`: `12/12`, `mcp_oauth`: `5/5`, `release_gate`: `5/5`, `wave26`: `39/39` + `8/8`, `wave27`: `32/32` + `7/7`, `master`: `44/44` + `10/10`); **`3/10`** binaries carry `hash_version: 2` **`badge: "verified"`** `.lcert` (`archmap`, `installer`, `release`).
+> **Independent Audit Baseline:** **[docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md](docs/11-AUDITORIA-ANTIGRAVITY-GAP-OMEGACLAW.md)** — **NOT edited or staged here**. Rebuilt & certified on **Lume `2026.51.32 (9991786f)`**: **`10 / 10` `.lcert` (`hash_version: 2`)** — **`6/10` `badge: "verified"`** (`archmap`, `installer`, `release`, `orchestrator`, `rag`, `mcp`) + **`4/10` `badge: "verified-except"`** (`companion`, `cli`, `daemon`, `desktop` accepting only `inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`), round password dots visually verified in `std/uisoft`, 0 test failures (`totp` `12/12`, `pqc_hybrid` `12/12`, `mcp_oauth` `5/5`, `cli` `80/80`, `daemon` `60/60`, `wave26` `8/8`, `wave27` `7/7`, `master` `10/10`), packaged in `release/LUMECLAW-Setup-1.0.0.exe` (**`4,964,026` B**, SHA-256 `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff`).
 > **Project Root (Isolated):** `D:\00 - ODSI - OMEGA DEEPTECH SYSTEMS INC\59 - LUMECLAW` (`main`, `0` remotes, pure LF `\n`)
 > **Parity Reference (Read-Only):** OmegaClaw `v7.1.0` (`55 - OMEGACLAW\REFERENCIA\OMEGACLAW-main`)
-> **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, **`2026.51.30`**, delivery **`2e4a3b63`** (`lume self verify`: `431` files, `manifest_verified: true`, `zero_c_required: true`)
+> **Authoritative Toolchain:** `C:\Lume\bin\lume.exe` — `lume 1.2.0 (edition 2026)`, **`2026.51.32`**, delivery **`9991786f`** (`lume self verify`: `435` files, `manifest_verified: true`, `zero_c_required: true`)
 > **Packaging Toolchain:** Inno Setup 6 (`6.7.3`)
 > **Related Docs:** [ROADMAP.md](ROADMAP.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [MEMORY.md](MEMORY.md) · [memory/DECISIONS.md](memory/DECISIONS.md) · [memory/SESSIONS.md](memory/SESSIONS.md)
 
@@ -17,9 +17,9 @@
 | Metric | Planned | Completed / Verified | Status |
 | :--- | :--- | :--- | :--- |
 | Pure Lume source modules (`.src`) | 167+ | **182 `.src` on disk** (added `core/crypto/pqc_hybrid.src`, `protocols/mcp/mcp_oauth_client.src`; upgraded `core/auth/totp_rfc6238.src` to `std/totp`; 0 Electron/JS/TS/Node/Python/bundled DLL) | DONE |
-| Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt on Lume `2026.51.30` w/ embedded `assets/lumeclaw.ico`, `BUILD_EXIT=0`) | DONE |
-| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,893,595` B / ~4.67 MB, SHA-256 `9ea754281c92e57d01c379820b6e02b70d9944d77b9eea761b5aeb63af191ac6`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
-| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:938` build / `1283` installed, `--p0-self-test` `{"ok":true}`); adds hybrid `Ed25519+ML-DSA-65` Flight seal, on-demand WinRT Screen OCR (`std/ocr`), external MCP OAuth 2.0 PKCE (`std/oauth`), constant-time `std/totp`; honest `ui_disabled(true)` remains on continuous DVR 24/7, visual Chromium/WebMCP DOM, mic/local Whisper, omnichannel bots, Open Design canvas, and signed OTA blockmap | PARTIAL |
+| Native PE64 executables (`build/*.exe`) | 10 | **10 / 10** (all rebuilt w/ `--cert` on Lume `2026.51.32` & embedded `assets/lumeclaw.ico`, `BUILD_EXIT=0`) | DONE |
+| Single-file commercial installer (`release/`) | 1 | **`LUMECLAW-Setup-1.0.0.exe`** (`4,964,026` B / ~4.73 MB, SHA-256 `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff`, matches `release/SHA256SUMS`; unsigned — prod Ed25519 signing pending) | PARTIAL |
+| Desktop GUI pages (`std/uikit` + `std/uidraw`) | 32 (OmegaClaw `v7.1.0`) | **29 routes live** (`--headless-check` `ok:true, pages:29, agents_seeded:107, boot_ms:1384` build / `1539` installed, `--p0-self-test` `{"ok":true}`); round password dots verified in `std/uisoft`; hybrid `Ed25519+ML-DSA-65` Flight seal, on-demand WinRT Screen OCR (`std/ocr`), external MCP OAuth 2.0 PKCE (`std/oauth`), constant-time `std/totp`; honest `ui_disabled(true)` remains on continuous DVR 24/7, visual Chromium/WebMCP DOM, mic/local Whisper, omnichannel bots, Open Design canvas, and signed OTA blockmap | PARTIAL |
 | SQLite schema (`System32\winsqlite3.dll`) | v178 (37 + ext tables) | **v178** (`37` base + `19` ext tables incl. `scheduled_task_meta` & `calibration_proposals`, single persistent handle) | DONE |
 | Built-in skills (`skills/*/SKILL.md`) | 18 | **18 / 18** (rebranded to `LUMECLAW`, pure LF) | DONE |
 | Seed agents catalog | 107 | **107 / 107** (17 groups, async `--seed-agents` in `boot-hydrate`) | DONE |
@@ -27,19 +27,19 @@
 | Native CLI commands (`lumeclaw-cli.exe`) | 54 | **54 / 54** (added `--ocr-file`, `--pqc-status`, `--mcp-oauth-status`, `--mcp-oauth-login`, `--mcp-oauth-logout`; upgraded `--ambient-snapshot` to WinRT OCR & `--mesh-dispatch` to `Ed25519+ML-DSA-65`) | DONE |
 | Companion HTTP/SSE/A2A routes | 18 | **18 / 18** (port `18130`, Bearer CT, Prometheus) | DONE |
 | Verification gates (`master`, `wave27`, `wave26`, `phase3`) | 4 | **3 / 3 active gates PASS EXIT 0** (`wave26` `39/39` + `8/8`, `wave27` `32/32` + `7/7`, `master` `44/44` + `10/10`, `cli` `80/80`, `daemon` `60/60`, **0 stdlib failures** on `2026.51.30`) | DONE |
-| Binary formal certificate (`lume verify-binary`) | 10 | **3 / 10 `badge: "verified"` (`hash_version: 2`)** (`lumeclaw-archmap.exe` `34c57ea4...`, `lumeclaw-installer.exe` `93a31495...`, **`lumeclaw-release.exe` `56570f03...`**); CLI/Desktop `build --cert` ends `0`, blocked in `verify-binary` solely by 10 `runtime_checked` obligations in `std/deflate` | PARTIAL (Lume `std/deflate`) |
+| Binary formal certificate (`lume verify-binary`) | 10 | **10 / 10 certified (`hash_version: 2`)**: **`6/10` `badge: "verified"`** (`archmap`, `installer`, `release`, `orchestrator`, `rag`, `mcp`) + **`4/10` `badge: "verified-except"`** (`companion`, `cli`, `daemon`, `desktop` via `--except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`) | DONE (v2 certified) |
 | Production Ed25519 release signing (`kid 1494178398f756ce`) | 1 | Pending signing run on release host | PENDING |
 | Tri-machine live deployment (`Dell-G3`, `NOTACER`, `950NBK`) | 3 | Silent install/uninstall E2E verified locally on `Dell-G3` | PENDING (rollout) |
 | Post-Quantum & Quantum (`ADR-009`, Ledger `426`–`436`) | 3 phases | **Phase 1 SHIPPED (`std/pq` `ML-KEM-768`, `Ed25519+ML-DSA-65`, `SLH-DSA`, TLS 1.3 `X25519MLKEM768`, `26/26` NIST KATs)**; linear `qubit` & real-time QEC pending | PARTIAL (Phase 1 DONE) |
 
-### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-24 on Lume `2026.51.30`)
+### Release `1.0.0` Artifact Summary (Rebuilt 2026-12-25 on Lume `2026.51.32`)
 
 - **Single-File Installer:** `release/LUMECLAW-Setup-1.0.0.exe`
-  - Size: **`4,893,595` bytes (~4.67 MB)**
-  - SHA-256: `9ea754281c92e57d01c379820b6e02b70d9944d77b9eea761b5aeb63af191ac6` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`, `SUMS_CRLF=0`, `RELEASE_HASH_MATCH=True`, `RELEASE_SUMS_CRLF=0`)
+  - Size: **`4,964,026` bytes (~4.73 MB)**
+  - SHA-256: `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff` (verified match in `release/SHA256SUMS` and `BUILD_HASH_ALL_MATCH=True`, `SUMS_CRLF=0`, `RELEASE_HASH_MATCH=True`, `RELEASE_SUMS_CRLF=0`)
   - Languages: **Brazilian Portuguese (`pt-BR`)** + **English**
-  - Contents: All **10** icon-embedded PE64 binaries (`3` `hash_version: 2` `.lcert`: `archmap`, `installer`, `release`), `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
-  - Silent Install/Uninstall E2E: **PASS** (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ISO_CLI_VERSION command_count:54`, `--pqc-status kat_pass:26,kat_fail:0,kem768_ok:true,hybrid_sign_ok:true`, `--ambient-snapshot mode:winrt-ocr,1920x1080,ocr_ok:true`, `--mcp-oauth-status total:11`, `--discover-models claude-cli count:14`, `ISO_DAEMON_SELFTEST ok:true`, `ISO_P0_EXIT=0 {"ok":true}`, `ISO_HL_EXIT=0 ok:true, pages:29, agents_seeded:107, boot_ms:1283`, SHA-256 match on 6 binaries, `ISO_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`, `DIR_STILL_EXISTS=False`)
+  - Contents: All **10** icon-embedded PE64 binaries (`10/10` `hash_version: 2` `.lcert`: `6` `verified` + `4` `verified-except`), `assets/lumeclaw.ico`, `build/SHA256SUMS` (11 entries, pure LF), `README.md`, and all **18** nested `skills/*/SKILL.md` skills + uninstaller
+  - Silent Install/Uninstall E2E: **PASS** (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ALL_10_HASH_MATCH=True`, `ISO_CLI_VERSION command_count:54`, `--pqc-status kat_pass:26,kat_fail:0,kem768_ok:true,hybrid_sign_ok:true`, `--ambient-snapshot mode:winrt-ocr,1920x1080,ocr_ok:true`, `--discover-models claude-cli count:14`, `ISO_DAEMON_SELFTEST ok:true`, `ISO_P0_EXIT=0 {"ok":true}`, `ISO_HL_EXIT=0 ok:true, pages:29, agents_seeded:107, boot_ms:1539`, `ISO_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`, `DIR_STILL_EXISTS=False`)
 - **Ready-to-Run Launcher:** `C:\Users\ricar\.omega\install-lumeclaw.ps1` (`ParseErrors=0`, `NonAscii=0`)
 - **Official Brand Assets (`assets/`):** `lumeclaw.ico` (`67,864` B, 16–256 px), `lumeclaw-256.png` (`24,779` B), `lumeclaw.manifest.xml` (`PerMonitorV2`), `wizard-sidebar.bmp`, `wizard-small.bmp`
 

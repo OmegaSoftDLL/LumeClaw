@@ -1,5 +1,15 @@
 # LUMECLAW — Session & Milestone Log
 
+## 2026-12-25 (Lume `2026.51.32` / `9991786f` — `10/10` `.lcert` Certified + Round Password Dots Verified)
+
+- **Toolchain (`C:\Lume`, delivery `2026.51.32` / `9991786f`):** `lume self verify` PASS (`435` files, `manifest_verified: true`, `zero_c_required: true`).
+- **Round Password Dots Visually Verified:** Rendered `ui_input_with(..., password: 1)` via `std/uisoft` (`pw_dot_32.png`) — confirmed crisp round dots (`••••••••••••••`), zero `□` fallback boxes.
+- **All `10/10` Binaries Rebuilt w/ `--cert` (`BUILD_EXIT=0`, `hash_version: 2`):**
+  - **`6/10` `badge: "verified"`:** `archmap` (`343,040` B, `34c57ea4...`), `installer` (`774,656` B, `4dfb540b...`), `release` (`784,896` B, `56570f03...`), `orchestrator` (`939,520` B, `c9168587...`), `rag` (`968,704` B, `cafbd159...`), `mcp` (`1,130,496` B, `3dd5936c...`).
+  - **`4/10` `badge: "verified-except"`** (`--except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input`): `companion` (`3,042,816` B, `88d2a5c8...`), `cli` (`3,720,704` B, `124ecad1...`), `daemon` (`2,989,568` B, `43afbf1d...`), `desktop` (`8,199,168` B, `d7a0c541...`).
+- **Tests & Gates (0 failures):** `totp` `12/12`, `pqc_hybrid` `12/12`, `mcp_oauth` `5/5`, `cli` `80/80`, `daemon` `60/60`, `wave26` `8/8` (`lume_delivery:"9991786f"`), `wave27` `7/7`, `master` `10/10` (`lume_delivery:"9991786f"`).
+- **Packaging & E2E:** `BUILD_HASH_ALL_MATCH=True`, `SUMS_CRLF=0`, `MANIFEST-ALL` (`found:10, expected:10, certs_present:10, pqc_ready:true, tls_hybrid:"X25519MLKEM768", complete:true`), `release/LUMECLAW-Setup-1.0.0.exe` (**`4,964,026` B**, SHA-256 `42b08789bdceba188e30d2eeddab3a5d8c349e8aaddce8beb41c6e9ddb6c41ff`, `RELEASE_HASH_MATCH=True`, `RELEASE_SUMS_CRLF=0`). Isolated silent E2E PASS (`ISO_INSTALL_EXIT=0`, `ISO_EXES=10`, `ISO_SKILLS=18`, `ALL_10_HASH_MATCH=True`, `--version` `54`, `--pqc-status` `26/26`, `--ambient-snapshot` `winrt-ocr`, `--discover-models claude-cli` `14`, daemon `--self-test` `ok:true`, `ISO_P0={"ok":true}`, `ISO_HL boot_ms:1539`, `ISO_UNINSTALL_EXIT=0`, `LEFTOVER_COMPANION=0`, `DIR_STILL_EXISTS=False`).
+
 ## 2026-12-24 (Lume `2026.51.30` Upgrade — `std/totp`, `std/pq`, `std/ocr`, `std/oauth`, `hash_version: 2` Certs & Release `1.0.0`)
 
 - **Toolchain Verified (`C:\Lume`, delivery `2026.51.30` / `2e4a3b63`):** `lume self verify` PASS (`431` files, `manifest_verified: true`, `zero_c_required: true`). Confirmed fixed: `pendência 564` (`/c/...` in `std/pty`), `pendência 571` (`hmac_sha1` `[C0009]` + native CT `std/totp`), incremental `lume check` `[R0200]` `_tyann_` (`6/6` exit `0`), all 6–7 stdlib test failures + 5 `embed.src` failures (`12/12`), and `[K0014]` in `lcrypto_tls.src`/`uibase.src`. Remaining: 10 `runtime_checked` obligations in `std/deflate` blocking `verify-binary` on CLI/Desktop, and `•` glyph rendering as `□` in `uisoft`.

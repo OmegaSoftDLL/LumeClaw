@@ -101,6 +101,10 @@
           - **New Modules Used:** `std/pq` (`ML-KEM`, `ML-DSA`, `SLH-DSA`, `pq_kat()` `26/26`), `std/tlskx` (TLS 1.3 `X25519MLKEM768` default), `std/totp` (CT RFC 6238/4226), `std/ocr` (WinRT `Windows.Media.Ocr` via `ocr_pixels`/`ocr_file`), `std/oauth` (OAuth 2.0 PKCE RFC 8252/7636).
           - **Note (`[K0025]`):** Certificates moved to **`hash_version: 2`** covering `assumed`; old v1 `.lcert` files are rejected until rebuilt. `lumeclaw-archmap.exe`, `lumeclaw-installer.exe`, and `lumeclaw-release.exe` all pass `verify-binary` (`badge: "verified"`).
           - **Remaining Observations for Lume Dev:** `lume build --cert` on `cli`/`desktop` exits `0`, but `verify-binary` rejects due to 10 `runtime_checked` obligations inside `std/deflate` (`inflate_buf_max`, `inflate_gives_the_bytes_of_the_stream`, `deflate_stands_for_its_input`, `lbase_*`, `lext_*`, `dbase_*`, `dext_*`, `length_index_in_range`); `uitext.src:153` still uses `•` which renders as `□` in `uisoft`; reserved word `scope` (`[P0002]`) cannot be used as a local variable name.
+      14. **Lume `2026.51.32 (9991786f)` — Both Remaining Points Resolved (2026-12-25):**
+          - **`lume self verify`:** `435` verified files, `manifest_verified: true`, `zero_c_required: true`.
+          - **`std/deflate` + `--except=`:** 8 of 10 `std/deflate` obligations proven; remaining 2 (`inflate_gives_the_bytes_of_the_stream`, `deflate_stands_for_its_input`) accepted cleanly via `lume verify-binary --except=inflate_gives_the_bytes_of_the_stream,deflate_stands_for_its_input` (`badge: "verified-except"`). Result on LUMECLAW: **`10/10` `.lcert`** (`6` `verified` + `4` `verified-except`).
+          - **`std/uisoft` password dots:** round dots (`••••••••••••••`) visually verified in rendered PNG; zero `□` boxes.
 
 ---
 
